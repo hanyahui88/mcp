@@ -21,6 +21,7 @@ import * as z from "zod/v4";
 import { fileStorage } from "./file-storage.js";
 import { warehouseImportClient } from "./warehouse-client.js";
 import { tokenStorage } from "./token-storage.js";
+import { config } from "./config.js";
 
 /**
  * 文件存储接口（依赖抽象）。
