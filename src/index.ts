@@ -46,7 +46,9 @@ app.post("/api/files", upload.single("file"), async (req, res, next) => {
 const skillsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../skills");
 const skills = await loadSkills(skillsDirectory);
 const mcpHandler = createMcpHandler(() => createMcpServer(skills));
-app.all("/mcp", toNodeHandler(mcpHandler));
+const nodeMcpHandler = toNodeHandler(mcpHandler);
+// createMcpExpressApp already runs express.json(); pass the parsed body because the request stream is consumed.
+app.all("/mcp", (req, res) => void nodeMcpHandler(req, res, req.body));
 
 app.use((
   error: unknown,
