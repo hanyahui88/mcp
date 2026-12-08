@@ -49,6 +49,7 @@ npm start
 
 - MCP Streamable HTTP：`http://127.0.0.1:8081/mcp`
 - 文件上传：`http://127.0.0.1:8081/api/files`
+- 本机授权页面：`http://127.0.0.1:8081/auth`
 - 健康检查：`http://127.0.0.1:8081/health`
 
 日志输出到 stderr，不向 stdout 写普通日志，避免破坏 stdio MCP 通道。当前默认部署模式为 Streamable HTTP。注意：`createMcpExpressApp()` 已经安装 `express.json()`，因此 `/mcp` 路由必须使用 `app.all("/mcp", (req, res) => void nodeMcpHandler(req, res, req.body))` 将已解析的请求体传给 `toNodeHandler`；不能直接挂载 `app.all("/mcp", toNodeHandler(handler))`，否则 Express 消耗请求流后 SDK 会收到空请求体并报 `Parse error: Invalid JSON`。
@@ -120,7 +121,7 @@ curl -X POST http://127.0.0.1:8081/api/files \
 }
 ```
 
-只允许 .xls/.xlsx，校验扩展名、大小和文件签名。文件以随机 UUID 命名写入临时目录，权限设为仅当前用户可读写。
+不限制文件扩展名和文件签名，允许上传 Excel、ZIP 及其他业务文件；仍校验文件名、非空内容和大小。文件以随机 UUID 命名写入临时目录，权限设为仅当前用户可读写。具体文件类型是否可导入，由商标仓库后端校验。
 
 ### 5.2 MCP 工具
 
@@ -146,7 +147,7 @@ curl -X POST http://127.0.0.1:8081/api/files \
 | Tasks | 尚未接入 | TypeScript SDK v2.4.0 没有内置 2026 Tasks receiver，但提供实验性的 `ServerExtension` / 自定义方法注册机制，可据官方 `io.modelcontextprotocol/tasks` 规范自行实现 `tools/call` 任务化、`tasks/get`、`tasks/update`、`tasks/cancel`。需要持久化 taskId 和状态；睡眠 demo 可先用内存存储，但不能作为生产实现 |
 | Elicitation | 已实现并通过 CI | 导入工具先请求用户明确确认；2026-07-28 使用 input_required，兼容旧协议通过 SDK legacy shim |
 | Progress | 已实现并通过 CI | 通过 notifications/progress 报告读取文件、提交后端、返回结果三个阶段；不会伪造后端内部处理百分比 |
-| Authentication | 待实现 | 当前仅绑定 localhost，不可直接暴露公网 |
+| Authentication | 已实现本机手动 Token 授权代码，待本机验收 | URL Elicitation 打开 /auth；Token 以 Qdstoken 请求头发送；凭证文件 0600/目录 0700；不等于磁盘加密 |
 | 持久化上传元数据 | 待实现 | 当前 fileId 元数据保存在内存 |
 
 ## 7. Claude 文件上传的真实限制
@@ -166,9 +167,12 @@ curl -X POST http://127.0.0.1:8081/api/files \
 ## 8. 安全与可靠性
 
 - 默认只监听 127.0.0.1，不要未经认证就改为 0.0.0.0 或公网暴露。
-- 公网部署前必须实现身份认证、授权、HTTPS、上传限流、审计和文件访问隔离。
+- 当前 Token 手动授权入口仅支持服务绑定 localhost/127.0.0.1 的本机开发模式；公网部署前必须重新设计 HTTPS、身份认证、授权、上传限流、审计和文件访问隔离，不得直接暴露本机明文授权流程。
+- 授权流程：用户在商标仓库登录页登录后，从浏览器 Console 执行 `copy(localStorage.getItem("Qdstoken"))`，再粘贴到 MCP 的 `/auth` 页面。Token 不经过 MCP Tool 参数、Prompt、URL 或工具结果；`/api/auth/status` 只返回授权布尔值，`/api/auth/logout` 清除凭证。
+- Token 存储在 `data/credentials/warehouse-token`，目录权限 0700、文件权限 0600，并由 .gitignore 排除。该方式是本机文件权限保护，不是静态加密；多人共享主机或生产环境应改用操作系统密钥链/密钥管理服务。
+- 商标后端请求使用 `Qdstoken: <token>` 请求头。后端返回 401/403 时清除本机凭证并提示重新授权；不会自动重试导入，避免重复写入。
 - 上传接口当前无身份认证；fileId 是短期引用，不是身份凭证。
-- 上传文件按扩展名、文件大小和文件签名做基础校验；生产环境仍需恶意文件扫描及后端业务校验。
+- 上传层不限制扩展名或文件签名，允许任意业务文件；仍限制文件大小并清理文件名。业务后端必须自行校验实际文件类型和内容，生产环境仍需恶意文件扫描。
 - 当前上传元数据保存在内存。服务重启后旧 fileId 失效，启动时会清理无法恢复映射的孤儿文件。
 - 当前文件导入转发仍需将文件读入 Node 进程内存；20 MiB 限制用于控制内存占用。后续可改为流式转发。
 - 导入属于有副作用操作，当前工具标记为 destructive；生产前需与业务后端确认幂等键和重复导入语义。
@@ -205,7 +209,7 @@ mcp/
 
 - [x] 建立 Node.js + TypeScript 项目配置。
 - [x] 固定官方 MCP TypeScript SDK v2.4.0 依赖。
-- [x] 迁移 Excel 临时文件存储、扩展名/大小/签名校验、TTL 清理。
+- [x] 迁移临时文件存储、文件名/大小校验、TTL 清理；上传层不限制扩展名或签名。
 - [x] 迁移 POST /api/files multipart 上传接口。
 - [x] 迁移商标仓库 multipart API 调用和超时控制。
 - [x] 迁移 ping、商标导入 Tool。
@@ -220,10 +224,12 @@ mcp/
 
 - [x] GitHub Actions Node 22 环境执行 npm install、npm test 成功（Run #46）。
 - [ ] 用户 Mac 本机安装依赖、构建并启动验证。
+- [ ] 验证 URL Elicitation 客户端能力、浏览器授权、真实仓库 Qdstoken 请求头和 401/403 失效处理。
+- [ ] 验证 ZIP 与其他扩展名文件可上传，并确认后端支持对应文件类型。
 - [x] 修复 npm audit 报告的 2 个 high severity 依赖漏洞（Multer 2.5.0、Zod 4.6.7）；升级后审计无漏洞条目。
 - [x] 增加文件存储单元测试和 GitHub Actions Node CI 工作流。
 - [x] 增加 MCP Streamable HTTP 客户端 smoke test，验证工具/资源/提示词发现及 ping 调用。
-- [ ] 核对 Node MCP Server 对接的真实仓库 Controller 参数名、认证方式和响应结构。
+- [x] 确认商标后端认证请求头名称为 Qdstoken；真实 Controller 参数名和响应结构仍待联调。
 - [ ] 在 Claude Desktop 实际连接本机 MCP，验证工具可见和调用。
 - [ ] 端到端验证上传、fileId、导入成功/失败。
 - [x] 从 main 分支移除旧 Java / Gradle 项目文件及 desktop-bridge。
@@ -235,7 +241,7 @@ mcp/
 - [x] Elicitation：按 2026-07-28 `inputRequired` / `acceptedContent` / `inputResponse` 实现导入前确认和拒绝处理。
 - [ ] 跟踪 Claude File Uploads Beta：目前用户自定义 MCP Server 不在支持范围内。
 - [ ] 待客户端开放自定义 MCP 文件传输且扩展稳定/SDK 支持后，实现 MCP 原生 File Uploads。
-- [ ] 正式远程部署前实现 OAuth/Token 认证、用户隔离、审计和限流。
+- [ ] 正式远程部署前重新设计 OAuth/Token 认证、用户隔离、审计和限流；当前仅实现 localhost 手动授权。
 
 ### 最新协议实现调研（2026-12-08）
 
