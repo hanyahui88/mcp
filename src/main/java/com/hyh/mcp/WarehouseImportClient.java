@@ -24,7 +24,6 @@ public class WarehouseImportClient {
     private final String typeField;
 
     public WarehouseImportClient(
-            RestClient.Builder builder,
             @Value("${warehouse.api.base-url}") String baseUrl,
             @Value("${warehouse.api.batch-import-path}") String batchImportPath,
             @Value("${warehouse.import.file-field:file}") String fileField,
@@ -36,7 +35,7 @@ public class WarehouseImportClient {
         requestFactory.setConnectTimeout(connectTimeout);
         requestFactory.setReadTimeout(readTimeout);
 
-        this.restClient = builder
+        this.restClient = RestClient.builder()
                 .baseUrl(baseUrl)
                 .requestFactory(requestFactory)
                 .build();
