@@ -2,7 +2,7 @@
 
 ## 1. 技术路线与迁移决策
 
-项目的 MCP 服务端已确定迁移到 **Node.js 22 + TypeScript + 官方 MCP TypeScript SDK v2**。旧 Java / Spring AI 实现进入迁移淘汰阶段，不再作为新功能的开发入口。
+项目 MCP 服务端已迁移为 **Node.js 22 + TypeScript + 官方 MCP TypeScript SDK v2**。旧 Java / Spring AI 源码、Gradle 构建文件和本地 Node 桥接程序已从 main 分支移除。商标仓库业务后端仍保持原有服务，不在本次迁移范围内。
 
 | 层次 | 技术 | 职责 |
 |---|---|---|
@@ -114,7 +114,7 @@ curl -X POST http://127.0.0.1:8081/api/files \
 | Tools | 已迁移基础功能 | ping、import_trademark_excel |
 | Resources | 已迁移基础功能 | trademark://import-guide |
 | Prompts | 已迁移基础功能 | trademark_excel_import |
-| Skills over MCP | 已接入 SDK 扩展 | skills/trademark-import/SKILL.md；由 SDK Skills Extension 发布 |
+| Skills over MCP | 已接入 SDK 扩展 | skills/trademark-import/SKILL.md；由 SDK Skills Extension 发布（attach API 当前标记为 experimental） |
 | Streamable HTTP | 已实现代码 | SDK v2 createMcpHandler + Express adapter |
 | File Uploads extension | 尚未实现 | 目前 /api/files 是自定义 multipart HTTP 接口，不是 MCP 原生文件传输扩展 |
 | Tasks | 待实现 | 后续用于大文件导入异步任务和任务状态查询 |
@@ -170,6 +170,8 @@ mcp/
 
 ## 10. 迁移任务跟踪
 
+**迁移代码已写入 main，但尚未完成构建和端到端验收。** GitHub Actions 工作流已添加；目前尚未获得成功运行记录，因此不能将本次迁移标记为构建通过。
+
 ### 已完成（代码已写入仓库，尚待本机/CI 验证）
 
 - [x] 建立 Node.js + TypeScript 项目配置。
@@ -181,15 +183,17 @@ mcp/
 - [x] 增加商标导入 Resource 和 Prompt。
 - [x] 增加商标导入 SKILL.md，并接入 SDK Skills Extension。
 - [x] 增加 Node Streamable HTTP 入口。
+- [x] 删除 desktop-bridge，不再要求安装独立 Node 桥接程序。
 - [x] 停止把 desktop-bridge 作为目标架构。
 
 ### 待完成
 
-- [ ] 在 Node.js 22 环境执行 npm install、npm run build。
-- [ ] 增加并运行单元测试和 MCP 客户端 smoke test。
+- [ ] 在 Node.js 22 环境执行 npm install、npm run build（当前未在用户机器或 CI 中验证）。
+- [x] 增加文件存储单元测试和 GitHub Actions Node CI 工作流；
+- [ ] 实际运行并确认 CI 结果，增加 MCP 客户端端到端 smoke test。
 - [ ] 核对 Node MCP Server 对接的真实仓库 Controller 参数名、认证方式和响应结构。
 - [ ] 端到端验证上传、fileId、导入成功/失败。
-- [ ] 迁移验证通过后，删除旧 Java / Gradle 项目文件及 desktop-bridge。
+- [x] 从 main 分支移除旧 Java / Gradle 项目文件及 desktop-bridge。
 - [ ] 增加 Dockerfile、Compose、CI 和部署文档。
 - [ ] 增加持久化文件元数据、启动恢复和文件孤儿清理。
 - [ ] 优化大文件流式上传和转发。
