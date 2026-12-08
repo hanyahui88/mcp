@@ -9,6 +9,7 @@ import { createMcpServer } from "../dist/mcp-server.js";
 
 const skills = await loadSkills(new URL("../skills", import.meta.url).pathname);
 let warehouseImportCount = 0;
+let confirmationAction = "accept";
 const dependencies = {
   fileStorage: {
     async get(fileId) {
@@ -43,7 +44,9 @@ const client = new Client(
 client.setRequestHandler("elicitation/create", async (request) => {
   assert.equal(request.params.mode, "form");
   assert.match(request.params.message, /确认/);
-  return { action: "accept", content: { confirm: true } };
+  return confirmationAction === "accept"
+    ? { action: "accept", content: { confirm: true } }
+    : { action: confirmationAction };
 });
 
 const transport = new StreamableHTTPClientTransport(
@@ -67,16 +70,29 @@ try {
   const { prompts } = await client.listPrompts();
   assert.ok(prompts.some((prompt) => prompt.name === "trademark_excel_import"));
 
+  const progressUpdates = [];
   const imported = await client.callTool({
     name: "import_trademark_excel",
     arguments: {
       fileId: "123e4567-e89b-42d3-a456-426614174000",
       importType: "中圆商标"
     }
-  });
+  }, { onprogress: (progress) => progressUpdates.push(progress) });
   assert.equal(imported.isError, undefined);
   assert.match(imported.content[0].text, /模拟导入成功/);
   assert.equal(warehouseImportCount, 1);
+  assert.deepEqual(progressUpdates.map((item) => item.progress), [1, 2, 3]);
+
+  confirmationAction = "decline";
+  const declined = await client.callTool({
+    name: "import_trademark_excel",
+    arguments: {
+      fileId: "123e4567-e89b-42d3-a456-426614174000",
+      importType: "中圆商标"
+    }
+  });
+  assert.match(declined.content[0].text, /取消/);
+  assert.equal(warehouseImportCount, 1, "declined confirmation must not call the warehouse API");
 } finally {
   await client.close().catch(() => undefined);
   httpServer.closeAllConnections();
