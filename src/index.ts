@@ -11,8 +11,10 @@ import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
 import { config } from "./config.js";
 import { fileStorage } from "./file-storage.js";
 import { createMcpServer } from "./mcp-server.js";
+import { tokenStorage } from "./token-storage.js";
 
 await fileStorage.initialize();
+await tokenStorage.initialize();
 fileStorage.startCleanup();
 
 const app = createMcpExpressApp(
@@ -24,6 +26,74 @@ const app = createMcpExpressApp(
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: config.upload.maxFileSizeBytes, files: 1 }
+});
+
+// 授权页面只服务于本机手动授权流程；公网监听时禁用，避免明文 Token 入口暴露。
+const isLoopbackRequest = (req: express.Request): boolean => {
+  const address = req.socket.remoteAddress ?? "";
+  return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
+};
+
+app.get("/auth", (req, res) => {
+  if (!isLoopbackRequest(req) || (config.host !== "127.0.0.1" && config.host !== "localhost")) {
+    res.status(403).send("本机授权页面仅允许服务绑定 localhost/127.0.0.1 时访问。");
+    return;
+  }
+  res.type("html").send(`<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>商标仓库授权</title>
+<style>body{font:16px system-ui;max-width:560px;margin:48px auto;padding:0 20px}input,button{box-sizing:border-box;width:100%;padding:12px;margin:8px 0}input{font-family:monospace}button{cursor:pointer}#status{white-space:pre-wrap}</style>
+<h1>商标仓库授权</h1>
+<p>先登录 <a href="http://localhost:8082/" target="_blank" rel="noreferrer">商标仓库</a>，在浏览器开发者工具 Console 执行 <code>copy(localStorage.getItem("Qdstoken"))</code>，然后粘贴到下方。</p>
+<form id="form"><label for="token">Qdstoken</label><input id="token" type="password" autocomplete="off" required><button>安全保存 Token</button></form>
+<button id="logout" type="button">清除本机授权</button><p id="status" role="status"></p>
+<script>
+const status=document.querySelector("#status");
+document.querySelector("#form").addEventListener("submit",async e=>{e.preventDefault();const field=document.querySelector("#token");const token=field.value;try{const r=await fetch("/api/auth/token",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token})});const d=await r.json();status.textContent=r.ok?d.message:(d.message||"授权失败");if(r.ok){field.value="";}}catch{status.textContent="请求失败，请确认 MCP 服务仍在运行。"}});
+document.querySelector("#logout").addEventListener("click",async()=>{try{const r=await fetch("/api/auth/logout",{method:"POST"});status.textContent=r.ok?"本机授权已清除。":"清除授权失败。"}catch{status.textContent="请求失败。"}});
+</script></html>`);
+});
+
+const requireLocalOrigin = (req: express.Request, res: express.Response): boolean => {
+  if (!isLoopbackRequest(req) || (config.host !== "127.0.0.1" && config.host !== "localhost")) {
+    res.status(403).json({ message: "仅允许本机访问授权接口。" });
+    return false;
+  }
+  const origin = req.get("origin");
+  const host = req.get("host");
+  try {
+    if (!origin || !host || new URL(origin).host !== host) throw new Error("origin mismatch");
+  } catch {
+    res.status(403).json({ message: "授权请求来源校验失败。" });
+    return false;
+  }
+  return true;
+};
+
+app.post("/api/auth/token", async (req, res, next) => {
+  try {
+    if (!requireLocalOrigin(req, res)) return;
+    const token = req.body?.token;
+    if (typeof token !== "string" || token.trim().length < 8 || token.length > 8192 || /[\\r\\n]/.test(token)) {
+      res.status(400).json({ message: "Token 格式无效，请重新复制 Qdstoken。" });
+      return;
+    }
+    await tokenStorage.setToken(token.trim());
+    res.json({ authorized: true, message: "授权成功，Token 已保存在 MCP 服务端本机。" });
+  } catch (error) { next(error); }
+});
+
+app.get("/api/auth/status", async (_req, res, next) => {
+  try { res.json({ authorized: await tokenStorage.hasToken() }); }
+  catch (error) { next(error); }
+});
+
+app.post("/api/auth/logout", async (req, res, next) => {
+  try {
+    if (!requireLocalOrigin(req, res)) return;
+    await tokenStorage.clear();
+    res.json({ authorized: false, message: "本机授权已清除。" });
+  } catch (error) { next(error); }
 });
 
 app.get("/health", (_req, res) => {
