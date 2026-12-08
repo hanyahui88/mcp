@@ -1,7 +1,6 @@
 package com.hyh.mcp;
 
 import org.springframework.ai.mcp.annotation.McpTool;
-import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Service;
 
 @Service
