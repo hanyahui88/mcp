@@ -2,13 +2,12 @@
 
 ## 1. 项目目标
 
-本项目基于 Java 17、Spring Boot、Spring AI MCP Server，为 AI 客户端提供商标仓库 Excel 导入能力。用户在支持 MCP 的客户端上传 Excel，并表达“上传中圆商标”等明确指令后，AI 客户端调用 MCP 工具，由 MCP 服务将文件转发给仓库后端。
+本项目基于 Java 17、Spring Boot、Spring AI MCP Server，为 AI 客户端提供商标仓库 Excel 导入能力。文件先通过 HTTP multipart 上传到 MCP 服务端临时存储，再由 MCP 工具通过 fileId 引用文件，MCP 服务将文件转发给仓库后端。
 
 当前导入接口：
 
 - 后端地址：`http://127.0.0.1:30600`
 - 请求路径：`/warehouse/warehouse/batchImport`
-- 完整地址：`http://127.0.0.1:30600/warehouse/warehouse/batchImport`
 - 请求方式：POST
 - 请求格式：multipart/form-data
 
@@ -18,46 +17,80 @@
 
 MCP（Model Context Protocol，模型上下文协议）是 AI 应用与外部工具/数据服务之间的标准化通信协议。
 
-可以把它理解为 AI 的“标准工具插座”：
-
-- **MCP Host**：承载 AI 对话的应用，例如 Claude Desktop、Cursor 或其他 MCP 客户端。
+- **MCP Host**：承载 AI 对话的应用，例如 Claude Desktop、Cursor。
 - **MCP Client**：Host 内部负责连接 MCP Server、发现工具并发送调用请求的模块。
 - **MCP Server**：本项目，向 AI 暴露可调用的工具。
 - **Tool**：服务提供的具体能力，例如 `import_trademark_excel`。
 
-MCP 不负责替代大模型，也不负责决定业务规则。模型理解用户意图并选择工具；MCP Server 执行工具代码；真正的数据导入仍由仓库后端完成。
+模型理解用户意图并选择工具；MCP Server 执行工具代码；真正的数据导入由仓库后端完成。
 
-## 3. 一次导入如何工作
+## 3. 文件上传与导入流程
 
-1. 用户在 AI 客户端上传 `trademarks.xlsx`。
-2. 用户说：“上传中圆商标”。
-3. AI 根据用户指令和客户端提供的文件，确定要调用 `import_trademark_excel`，并将文件名、文件 Base64 内容、导入类型组织成工具参数。
-4. MCP Client 通过 Streamable HTTP 协议向本服务的 `/mcp` 端点发送工具调用。
-5. `ExcelMcpTools` 校验扩展名、Base64、文件大小和 Excel 文件签名。
-6. `WarehouseImportClient` 将文件封装为 multipart/form-data。
-7. MCP Server 请求仓库后端的 batchImport 接口。
-8. 后端执行实际导入并返回响应。
-9. MCP Server 将 HTTP 状态和后端响应返回给 AI 客户端，AI 再向用户解释结果。
+当前代码已将 MCP 工具的 Base64 参数改为 fileId 引用，服务端流程如下：
 
-## 4. 当前提供的工具
+1. 客户端通过 `POST /api/files`，以 `multipart/form-data` 上传 Excel 二进制文件。
+2. MCP 服务校验扩展名、文件大小和 Excel 文件签名，将文件保存到本机临时目录。
+3. 服务端返回 `fileId`、文件名、大小和过期时间。
+4. 调用 MCP 工具 `importTrademarkExcel(fileId, importType)`。
+5. `ExcelMcpTools` 根据 fileId 读取服务端临时文件。
+6. `WarehouseImportClient` 将文件以 multipart/form-data 转发到仓库 batchImport 接口。
+7. MCP Server 将仓库响应返回给 MCP 客户端。
+
+**上下文占用说明：** Excel 二进制内容不再作为 Base64 工具参数传给模型。MCP 工具调用只需要 fileId 和 importType。客户端如何把聊天附件送到 `/api/files`，取决于客户端是否支持相应文件上传能力；不能仅凭服务端有上传接口就假设 Claude Desktop 会自动上传附件。
+
+## 4. HTTP 文件上传接口
+
+接口：`POST http://127.0.0.1:8081/api/files`
+
+请求格式：`multipart/form-data`
+
+文件字段名：`file`
+
+仅支持 `.xls`、`.xlsx`，默认最大 20 MB。
+
+使用 curl 测试：
+
+```bash
+curl -X POST http://127.0.0.1:8081/api/files \
+  -F "file=@/absolute/path/to/trademarks.xlsx"
+```
+
+成功响应示例：
+
+```json
+{
+  "fileId": "服务端返回的 UUID",
+  "fileName": "trademarks.xlsx",
+  "sizeBytes": 123456,
+  "expiresAt": "2026-12-08T12:00:00Z"
+}
+```
+
+将响应中的 `fileId` 作为 MCP 工具参数：
+
+- `fileId`：上传接口返回的 UUID。
+- `importType`：商标导入类型，例如“中圆商标”。
+
+> 当前上传接口是给本机或受控客户端使用的 HTTP 上传入口，不是 MCP 协议原生 File Uploads 扩展的实现。Claude Desktop 聊天附件自动直传需要客户端/协议支持或额外的本地上传桥接；目前不能保证自动发生。可先用 curl 或自建上传页面完成上传，再把 fileId 交给 MCP 工具联调。
+
+## 5. 当前提供的工具
 
 ### ping
 
 检查 MCP 服务是否正常运行。
 
-### import_trademark_excel
+### importTrademarkExcel
 
 参数：
 
 | 参数 | 含义 | 示例 |
 |---|---|---|
-| fileName | Excel 文件名 | trademarks.xlsx |
-| contentBase64 | 文件二进制内容的标准 Base64 | UEsDB... |
+| fileId | `POST /api/files` 返回的文件 ID | UUID |
 | importType | 导入类型 | 中圆商标 |
 
-只允许 xls、xlsx 文件。默认最大文件大小为 20 MB。
+工具不再接收 fileName 或 contentBase64。文件内容留在 MCP 服务端，不进入工具参数。
 
-## 5. MCP 服务配置
+## 6. MCP 服务配置
 
 配置文件：`src/main/resources/application.yaml`
 
@@ -65,6 +98,7 @@ MCP 不负责替代大模型，也不负责决定业务规则。模型理解用�
 
 - 服务监听地址：`127.0.0.1:8081`
 - MCP endpoint：`http://127.0.0.1:8081/mcp`
+- 文件上传 endpoint：`http://127.0.0.1:8081/api/files`
 - 传输协议：`STREAMABLE`
 
 本地启动：
@@ -76,7 +110,7 @@ MCP 不负责替代大模型，也不负责决定业务规则。模型理解用�
 
 可在支持 Streamable HTTP 的 MCP 客户端中配置服务地址 `http://127.0.0.1:8081/mcp`。客户端具体配置格式因产品而异。
 
-## 6. 仓库接口配置
+## 7. 仓库接口与文件存储配置
 
 配置文件：`src/main/resources/application.yaml`
 
@@ -91,6 +125,9 @@ warehouse:
     file-field: file
     type-field: type
     max-file-size: 20MB
+    storage-directory: ./data/uploads
+    file-ttl: 2h
+    cleanup-interval: 10m
 ```
 
 字段说明：
@@ -100,11 +137,14 @@ warehouse:
 - `file-field`：后端接收文件的 multipart 参数名，默认 file。
 - `type-field`：后端接收导入类型的 multipart 参数名，默认 type；后端不需要类型字段时设置为空字符串。
 - `max-file-size`：MCP 接受的最大文件大小。
+- `storage-directory`：服务端临时文件目录，默认 `./data/uploads`。
+- `file-ttl`：文件引用有效期，默认 2 小时。
+- `cleanup-interval`：过期文件清理周期，默认 10 分钟。
 - `connect-timeout` / `read-timeout`：连接和读取超时。
 
-请对照后端 Controller 的实际定义核对 multipart 参数名。例如后端是 `@RequestParam("excelFile") MultipartFile file`，就应将 `file-field` 改成 `excelFile`。
+上传文件的元数据当前保存在内存中，服务重启后此前的 fileId 将失效；磁盘中的残留文件需要部署清理策略。生产环境建议进一步使用持久化元数据、对象存储、用户隔离和任务状态管理。
 
-## 7. 网络与 Docker 注意事项
+## 8. 网络与 Docker 注意事项
 
 `127.0.0.1` 永远指当前进程所在网络命名空间。
 
@@ -113,66 +153,67 @@ warehouse:
 - MCP 和仓库后端都在 Docker 网络：使用后端容器的服务名和容器端口，不要使用 127.0.0.1。
 - 当前 MCP 服务绑定在 127.0.0.1，只允许本机连接。如需其他机器访问，需要调整监听地址，并在反向代理或网关上配置身份认证、访问控制和 HTTPS。
 
-## 8. 安全与限制
+## 9. 安全与限制
 
 - MCP 工具只应在用户明确要求导入时调用。
-- 不要把 Base64 文件内容写入日志。
-- 当前 HTTP MCP endpoint 默认没有内置身份认证。不要未经保护就暴露到公网或不可信网络；即使只监听 localhost，也应考虑浏览器跨源请求和 DNS rebinding 风险。
-- 当前实现对文件扩展名、Base64、大小和 Excel 文件签名做基础校验；这不能替代后端的业务校验、恶意文件扫描和导入权限校验。
-- Base64 会增加约三分之一的数据体积，且大文件可能受到 AI 客户端上下文、工具参数大小和传输实现的限制。生产环境的大文件场景建议升级为受控文件上传/临时文件引用方案，而不是让模型处理文件全文。
-- 当前实现将后端响应原样作为文本返回，后续可根据实际响应 JSON 结构整理成功条数、失败条数和错误明细。
+- 上传接口当前没有身份认证，不要未经保护就暴露到公网或不可信网络。
+- 服务端只使用随机 UUID 作为存储文件名，不直接使用用户文件名构造路径。
+- 当前对扩展名、大小和 Excel 文件签名做基础校验；这不能替代恶意文件扫描、内容解析安全检查和后端业务校验。
+- fileId 当前是内存映射中的随机引用，不是身份认证凭证；生产环境需要绑定用户/会话并实施访问控制。
+- 临时文件默认 2 小时过期，定时任务每 10 分钟清理一次。
+- 文件上传后不再经过模型上下文，但 MCP Server 仍会在调用仓库接口时读取文件到服务端内存；当前转发客户端使用 byte[]，后续可优化为流式转发。
+- 当前实现不等于 MCP 协议原生 File Uploads 扩展，也不保证 Claude Desktop 聊天附件自动上传。
+- 当前后端响应原样作为文本返回，后续可根据实际响应 JSON 结构整理成功条数、失败条数和错误明细。
 
-## 9. 正式联调前必须确认
+## 10. 正式联调前必须确认
 
 1. 文件 multipart 字段名是否为 `file`。
 2. 是否需要传入导入类型字段，字段名是否为 `type`，值是否接受“中圆商标”。
 3. 接口是否还需要认证请求头、Cookie 或其他业务参数。
 4. 后端响应 JSON 的成功标识、成功数量、失败数量和错误明细字段。
 5. batchImport 是否同步完成，还是仅创建异步任务。
+6. Claude Desktop 当前版本和连接方式是否具备附件上传到自定义 HTTP endpoint 的能力。
 
 这些参数应以仓库后端 Controller 和实际接口契约为准，不能仅凭 MCP 侧推断。
 
+## 11. Claude 新一代 MCP 能力学习路线
 
-## 10. Claude 新一代 MCP 能力学习路线
-
-参考 Anthropic 2026-11-24 发布的 “MCP servers can now ship skills, run tasks, and more with Claude”。这篇文章介绍的不是一个单独功能，而是 MCP Server 可逐步提供的多层能力。需要区分 Claude 客户端支持、MCP 协议定义和 Spring AI 当前实现，不能仅升级依赖就认为全部自动可用。
-
-### 能力分层
+参考 Anthropic 关于 Skills over MCP、Tasks 和文件上传等能力的介绍。需要区分 Claude 客户端支持、MCP 协议定义和 Spring AI 当前实现，不能仅升级依赖就认为全部自动可用。
 
 | 能力 | 作用 | 在本项目中的落地目标 | 当前状态 |
 |---|---|---|---|
 | Tools | 执行业务动作 | Excel 导入、商标查询、导入任务查询 | 已有基础导入工具 |
 | Resources | 提供可读取的数据 | 商标类型、字段映射、接口说明、导入模板 | 待实现 |
 | Prompts | 提供可复用提示模板 | 导入前检查、商标数据分析、失败数据解释 | 待实现 |
-| Skills over MCP | 向 Claude 分发工作流知识 | 发布“商标 Excel 导入”“数据校验”“导入失败排查”等 SKILL.md | 待实现；需实现 skills/list、skills/get 与资源读取，并验证 Claude 客户端支持 |
-| Tasks | 长时间任务后台执行，稍后查询结果 | 大 Excel 导入转为异步任务，返回 taskId，支持查询进度/结果 | 待实现；需核对所选 MCP 协议版本与 Java SDK 能力 |
-| Elicitation | 工具执行中向用户征求补充输入或确认 | 导入类型不明确时询问；覆盖/删除等高风险操作前二次确认 | 待实现 |
-| File Uploads | 让客户端把文件本体传给 MCP Server，避免将 Base64 塞入模型上下文/工具参数 | 接收 Excel 文件上传，校验后交给导入任务 | 待实现；需客户端、协议扩展和服务端三方兼容 |
-| Progress | 向客户端报告执行进度 | 展示解析、校验、提交、完成等阶段 | 待实现 |
-| MCP Apps | 在 Claude 中展示交互式界面 | 导入预览、字段映射、失败明细和任务状态面板 | 后续扩展 |
-| Tool Search | 工具较多时按需发现工具，降低上下文占用 | 工具规模扩大后再启用 | 后续评估 |
-| Authentication | 对 MCP 客户端进行身份认证和授权 | 本机先限制 localhost；远程部署增加 OAuth/API Key、角色权限和审计 | 生产前必须完成 |
+| Skills over MCP | 向 Claude 分发工作流知识 | 发布商标导入、数据校验等 SKILL.md | 待实现，需验证客户端扩展支持 |
+| Tasks | 长时间任务后台执行 | 大 Excel 导入返回 taskId，支持查询进度/结果 | 待实现 |
+| Elicitation | 向用户征求补充输入或确认 | 导入类型不明确时询问；高风险操作前确认 | 待实现 |
+| File Uploads | 客户端将文件本体传给 MCP Server | 让客户端附件绕过模型上下文直传 | 原生扩展待实现；当前已有普通 HTTP 上传入口 |
+| Progress | 报告执行进度 | 展示解析、校验、提交、完成等阶段 | 待实现 |
+| MCP Apps | 交互式界面 | 导入预览、字段映射、失败明细面板 | 后续扩展 |
+| Tool Search | 按需发现工具 | 工具规模扩大后再启用 | 后续评估 |
+| Authentication | 身份认证和授权 | 远程部署增加认证、角色权限和审计 | 生产前必须完成 |
 
-### 推荐学习与开发顺序
+### 推荐开发顺序
 
-1. **MCP 基础原语**：先掌握 Tools、Resources、Prompts，理解工具调用与只读上下文的区别。
-2. **Skills over MCP**：为商标业务编写独立的 `SKILL.md`，把操作步骤、字段规则、异常处理和示例与工具代码分离；随后实现 Skills 扩展的发现和读取协议。
-3. **Elicitation**：把缺少导入类型、字段映射不确定、重复导入等场景变成结构化确认，不要让模型猜测关键参数。
-4. **Tasks + Progress**：将耗时导入改为后台任务，工具快速返回 taskId，客户端随后读取任务状态、进度和最终报告。
-5. **File Uploads**：用文件上传扩展替代 Base64 参数。文件本体应由 MCP 客户端传输到服务端，服务端进行大小、类型、权限、病毒扫描和临时存储控制。
-6. **MCP Apps**：为复杂导入流程提供预览、映射、确认和错误明细界面。
-7. **安全与运维**：补充认证授权、幂等键、审计日志、限流、超时、重试、任务持久化和指标监控。
+1. 完成普通 HTTP 文件上传与 fileId 引用联调。
+2. 为 Claude Desktop 增加可用的本地上传桥接或确认其原生文件上传扩展支持。
+3. 实现 MCP Resources 和 Prompts。
+4. 使用 Skills over MCP 发布商标导入工作流知识。
+5. 将耗时导入改为 Tasks，并增加 Progress。
+6. 实现 Elicitation，让关键参数通过结构化交互确认。
+7. 使用 MCP Apps 提供导入预览、映射和错误明细。
+8. 补充认证授权、幂等、审计、限流、重试、任务持久化和监控。
 
-### 重要兼容性说明
+### 兼容性说明
 
-- Skills over MCP 是独立扩展，不等同于普通 MCP Resource。只暴露一个 `skill://...` Resource，并不代表实现了 `skills/list` 和 `skills/get`。
-- Tasks、Elicitation、File Uploads 需要客户端和服务端都支持相应协议能力。Claude 文章提到 File Uploads 当时仍在逐步推出，不能假设每个 Claude Desktop 版本都可用。
-- Spring AI 2.1.0 已提供现代 MCP 协议服务器能力，包括现代协议的多轮输入（可用于 Elicitation）、进度通知和 Tools/Resources/Prompts；但不能据此推断 Skills 扩展和文件上传扩展已经由当前项目自动实现。
-- 当前项目仍使用 `protocol: STREAMABLE`。切换到现代协议 `MODERN` 前，必须先确认 Claude Desktop 及其连接方式支持对应协议版本；新旧协议不能直接互通。
-- 当前 Excel 工具仍使用 Base64 参数。真正的 File Uploads 支持完成前，不应在文档或工具描述中宣称 Claude 附件会自动作为文件流传到服务端。
+- Skills over MCP 是独立扩展，不等同于普通 MCP Resource。
+- Tasks、Elicitation、File Uploads 需要客户端和服务端都支持相应协议能力。
+- 当前项目使用 Spring AI 2.1.0 和 `protocol: STREAMABLE`。切换协议版本或实现扩展前，必须确认 Claude Desktop 及连接方式支持对应能力。
+- 当前普通 HTTP 上传接口只是本项目自定义的文件接收 API，不应宣称已经实现 MCP 原生 File Uploads 扩展。
 
-### 官方学习资料
+### 学习资料
 
-- [Anthropic：MCP servers can now ship skills, run tasks, and more with Claude](https://claude.com/resources/articles/skills-over-mcp-tasks-and-more)
+- [Anthropic：Skills over MCP, Tasks and more](https://claude.com/resources/articles/skills-over-mcp-tasks-and-more)
 - [MCP Skills Extension](https://skills.extensions.modelcontextprotocol.io/)
 - [Spring AI MCP 文档](https://docs.spring.io/spring-ai/reference/api/mcp/mcp-modern-server-boot-starter-docs.html)
