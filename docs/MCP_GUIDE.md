@@ -144,8 +144,8 @@ curl -X POST http://127.0.0.1:8081/api/files \
 | Streamable HTTP | 已实现代码 | SDK v2 createMcpHandler + Express adapter |
 | File Uploads extension | 尚未实现 | 目前 /api/files 是自定义 multipart HTTP 接口，不是 MCP 原生文件传输扩展 |
 | Tasks | 暂缓：等待服务端 SDK 支持 | 2026-07-28 Tasks 是官方扩展；当前 TypeScript SDK v2.4.0 尚无该扩展的服务端接收实现，`@modelcontextprotocol/ext-tasks` 0.2.2 主要提供 requester 客户端 API 和 2025 版 receiver。不能把旧 Tasks API 或自定义状态工具冒充新 Tasks 扩展 |
-| Elicitation | 已实现代码，CI 待验证 | 导入工具先请求用户明确确认；2026-07-28 使用 input_required，兼容旧协议通过 SDK legacy shim |
-| Progress | 已实现代码，CI 待验证 | 通过 notifications/progress 报告读取文件、提交后端、返回结果三个阶段；不会伪造后端内部处理百分比 |
+| Elicitation | 已实现并通过 CI | 导入工具先请求用户明确确认；2026-07-28 使用 input_required，兼容旧协议通过 SDK legacy shim |
+| Progress | 已实现并通过 CI | 通过 notifications/progress 报告读取文件、提交后端、返回结果三个阶段；不会伪造后端内部处理百分比 |
 | Authentication | 待实现 | 当前仅绑定 localhost，不可直接暴露公网 |
 | 持久化上传元数据 | 待实现 | 当前 fileId 元数据保存在内存 |
 
@@ -199,7 +199,7 @@ mcp/
 
 ## 10. 迁移任务跟踪
 
-**Node.js 构建、文件存储单元测试及 MCP Streamable HTTP 客户端 smoke test 已通过 GitHub Actions。** 这证明 CI 环境内 MCP Client 可以连接服务、列出 Tools/Resources/Prompts 并调用 ping；尚未证明用户 Mac 上 Claude Desktop 已实际连接，也未验证真实仓库导入。
+**Node.js 构建、文件存储单元测试及 MCP Streamable HTTP 客户端 smoke test 已通过 GitHub Actions Run #46。** 测试还验证了 Elicitation 用户确认/拒绝、Progress 阶段通知，以及拒绝时不调用仓库 API。尚未证明用户 Mac 上 Claude Desktop 已实际连接，也未验证真实仓库导入。npm install 报告 2 个 high severity 依赖漏洞，已加入审计明细输出步骤，待识别并修复。
 
 ### 已完成（代码已写入仓库，尚待本机/CI 验证）
 
@@ -218,8 +218,9 @@ mcp/
 
 ### 待完成
 
-- [x] GitHub Actions Node 22 环境执行 npm install、npm test 成功（Run #36）。
+- [x] GitHub Actions Node 22 环境执行 npm install、npm test 成功（Run #46）。
 - [ ] 用户 Mac 本机安装依赖、构建并启动验证。
+- [ ] 审查 npm audit 报告中的 2 个 high severity 漏洞并升级受影响依赖。
 - [x] 增加文件存储单元测试和 GitHub Actions Node CI 工作流。
 - [x] 增加 MCP Streamable HTTP 客户端 smoke test，验证工具/资源/提示词发现及 ping 调用。
 - [ ] 核对 Node MCP Server 对接的真实仓库 Controller 参数名、认证方式和响应结构。
