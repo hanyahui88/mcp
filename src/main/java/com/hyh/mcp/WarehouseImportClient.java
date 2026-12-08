@@ -3,12 +3,12 @@ package com.hyh.mcp;
 import java.time.Duration;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.web.client.RestClientBuilderConfigurer;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -32,8 +32,13 @@ public class WarehouseImportClient {
             @Value("${warehouse.api.connect-timeout:5s}") Duration connectTimeout,
             @Value("${warehouse.api.read-timeout:10m}") Duration readTimeout) {
 
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(connectTimeout);
+        requestFactory.setReadTimeout(readTimeout);
+
         this.restClient = builder
                 .baseUrl(baseUrl)
+                .requestFactory(requestFactory)
                 .build();
         this.batchImportPath = batchImportPath;
         this.fileField = fileField;
