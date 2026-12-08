@@ -165,7 +165,10 @@ mcp/
 │   └── MCP_GUIDE.md
 ├── package.json
 ├── tsconfig.json
-└── .env.example
+├── Dockerfile
+├── .dockerignore
+├── .env.example
+└── tests/
 ```
 
 ## 10. 迁移任务跟踪
@@ -183,6 +186,7 @@ mcp/
 - [x] 增加商标导入 Resource 和 Prompt。
 - [x] 增加商标导入 SKILL.md，并接入 SDK Skills Extension。
 - [x] 增加 Node Streamable HTTP 入口。
+- [x] 增加 Node 22 多阶段 Dockerfile 和 .dockerignore。
 - [x] 删除 desktop-bridge，不再要求安装独立 Node 桥接程序。
 - [x] 停止把 desktop-bridge 作为目标架构。
 
