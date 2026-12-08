@@ -71,7 +71,7 @@ curl -X POST http://127.0.0.1:8081/api/files \
 - `fileId`：上传接口返回的 UUID。
 - `importType`：商标导入类型，例如“中圆商标”。
 
-> 当前上传接口是给本机或受控客户端使用的 HTTP 上传入口，不是 MCP 协议原生 File Uploads 扩展的实现。Claude Desktop 聊天附件自动直传需要客户端/协议支持或额外的本地上传桥接；目前不能保证自动发生。可先用 curl 或自建上传页面完成上传，再把 fileId 交给 MCP 工具联调。
+> 当前上传接口是给本机或受控客户端使用的 HTTP 上传入口，不是 MCP 协议原生 File Uploads 扩展的实现。项目已增加 macOS 本地文件选择上传桥接（见第 12 节）：用户通过系统文件选择窗口选择文件，桥接上传并返回 fileId；它不会自动读取 Claude 聊天输入框中的附件缓存。也可以继续使用 curl 或自建上传页面。
 
 ## 5. 当前提供的工具
 
@@ -197,7 +197,7 @@ warehouse:
 ### 推荐开发顺序
 
 1. 完成普通 HTTP 文件上传与 fileId 引用联调。
-2. 为 Claude Desktop 增加可用的本地上传桥接或确认其原生文件上传扩展支持。
+2. 验收 Claude Desktop 本地上传桥接；后续再评估原生文件上传扩展支持。
 3. 实现 MCP Resources 和 Prompts。
 4. 使用 Skills over MCP 发布商标导入工作流知识。
 5. 将耗时导入改为 Tasks，并增加 Progress。
