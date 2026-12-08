@@ -26,7 +26,7 @@ const dependencies = {
       return "模拟导入成功";
     }
   }
-});
+};
 
 const handler = createMcpHandler(() => createMcpServer(skills, dependencies));
 const app = express();
