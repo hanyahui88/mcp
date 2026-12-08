@@ -1,6 +1,6 @@
 ---
 name: trademark-import
-description: Upload an Excel file to the trademark warehouse and trigger backend import without reading or analyzing the spreadsheet contents.
+description: Use this skill when the user asks to import a trademark Excel spreadsheet, especially when an uploaded .xls or .xlsx filename contains 导入商标 (for example 导入商标.xlsx). Follow the trademark warehouse upload-and-import workflow without reading, parsing, summarizing, or analyzing spreadsheet contents.
 ---
 
 # 商标 Excel 导入
