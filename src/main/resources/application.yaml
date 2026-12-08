@@ -9,6 +9,10 @@ spring:
         protocol: STREAMABLE
         streamable-http:
           mcp-endpoint: /mcp
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 21MB
 
 server:
   address: 127.0.0.1
@@ -28,3 +32,6 @@ warehouse:
     # 如果后端不需要导入类型参数，将此项设置为空字符串。
     type-field: type
     max-file-size: 20MB
+    storage-directory: ./data/uploads
+    file-ttl: 2h
+    cleanup-interval: 10m
