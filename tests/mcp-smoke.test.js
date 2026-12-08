@@ -8,7 +8,26 @@ import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
 import { createMcpServer } from "../dist/mcp-server.js";
 
 const skills = await loadSkills(new URL("../skills", import.meta.url).pathname);
-const handler = createMcpHandler(() => createMcpServer(skills));
+let warehouseImportCount = 0;
+const server = createMcpServer(skills, {
+  fileStorage: {
+    async get(fileId) {
+      assert.equal(fileId, "123e4567-e89b-42d3-a456-426614174000");
+      return { file: { originalName: "sample.xlsx" }, bytes: Buffer.from("private spreadsheet bytes") };
+    }
+  },
+  warehouseImportClient: {
+    async importExcel(fileName, bytes, importType) {
+      warehouseImportCount++;
+      assert.equal(fileName, "sample.xlsx");
+      assert.equal(bytes.toString(), "private spreadsheet bytes");
+      assert.equal(importType, "中圆商标");
+      return "模拟导入成功";
+    }
+  }
+});
+
+const handler = createMcpHandler(() => server);
 const app = express();
 app.all("/mcp", toNodeHandler(handler));
 
@@ -17,7 +36,16 @@ await once(httpServer, "listening");
 const address = httpServer.address();
 assert.ok(address && typeof address === "object");
 
-const client = new Client({ name: "trademark-warehouse-smoke-test", version: "1.0.0" });
+const client = new Client(
+  { name: "trademark-warehouse-smoke-test", version: "1.0.0" },
+  { capabilities: { elicitation: { form: {} } }, versionNegotiation: { mode: "auto" } }
+);
+client.setRequestHandler("elicitation/create", async (request) => {
+  assert.equal(request.params.mode, "form");
+  assert.match(request.params.message, /确认/);
+  return { action: "accept", content: { confirm: true } };
+});
+
 const transport = new StreamableHTTPClientTransport(
   new URL(`http://127.0.0.1:${address.port}/mcp`)
 );
@@ -38,6 +66,17 @@ try {
 
   const { prompts } = await client.listPrompts();
   assert.ok(prompts.some((prompt) => prompt.name === "trademark_excel_import"));
+
+  const imported = await client.callTool({
+    name: "import_trademark_excel",
+    arguments: {
+      fileId: "123e4567-e89b-42d3-a456-426614174000",
+      importType: "中圆商标"
+    }
+  });
+  assert.equal(imported.isError, undefined);
+  assert.match(imported.content[0].text, /模拟导入成功/);
+  assert.equal(warehouseImportCount, 1);
 } finally {
   await client.close().catch(() => undefined);
   httpServer.closeAllConnections();
