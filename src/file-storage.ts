@@ -39,14 +39,9 @@ export class FileStorage {
 
     const safeName = path.posix.basename(originalName.replaceAll("\\", "/")).replace(/[\r\n\0]/g, "");
     const lowerName = safeName.toLowerCase();
-    const extension = path.extname(lowerName);
-    if (extension !== ".xlsx" && extension !== ".xls") {
-      throw new Error("仅支持 .xlsx 和 .xls 格式。");
-    }
-    if (!this.hasExcelSignature(bytes, extension)) {
-      throw new Error("文件内容与 Excel 格式不匹配，文件可能已损坏。");
-    }
-
+    // 上传层不限制文件扩展名或文件签名：允许 Excel、ZIP 及其他业务文件。
+    // 后端是否支持具体文件类型，由实际导入接口负责校验和反馈。
+    const extension = path.extname(safeName).toLowerCase().replace(/[^.a-z0-9_-]/g, "");
     const fileId = randomUUID();
     const filePath = path.join(config.upload.storageDirectory, fileId + extension);
     const expiresAt = new Date(Date.now() + config.upload.fileTtlMs);
@@ -83,15 +78,6 @@ export class FileStorage {
     return timer;
   }
 
-  private hasExcelSignature(bytes: Buffer, extension: string): boolean {
-    if (extension === ".xlsx") {
-      return bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b
-        && bytes[2] === 0x03 && bytes[3] === 0x04;
-    }
-    return bytes.length >= 8 && bytes[0] === 0xd0 && bytes[1] === 0xcf
-      && bytes[2] === 0x11 && bytes[3] === 0xe0 && bytes[4] === 0xa1
-      && bytes[5] === 0xb1 && bytes[6] === 0x1a && bytes[7] === 0xe1;
-  }
 }
 
 export const fileStorage = new FileStorage();
