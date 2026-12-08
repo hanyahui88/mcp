@@ -53,6 +53,32 @@ npm start
 
 日志输出到 stderr，不向 stdout 写普通日志，避免破坏 stdio MCP 通道。当前默认部署模式为 Streamable HTTP。
 
+### Claude Desktop（本机开发）
+
+本服务监听本机 HTTP Streamable MCP。Claude Desktop 的本地配置使用 stdio 进程，因此通过 `mcp-remote` 将本地 stdio 客户端连接转发到 HTTP MCP 端点；这只是协议传输代理，不会读取 Claude 聊天附件，也不会替代 `/api/files` 上传接口。
+
+macOS 配置文件：`~/Library/Application Support/Claude/claude_desktop_config.json`。先在终端执行 `which npx`，建议把结果中的绝对路径写入 `command`，避免 GUI 启动时找不到 npx。合并下面的 server 项，不要覆盖已有的 `mcpServers`：
+
+```json
+{
+  "mcpServers": {
+    "trademark-warehouse": {
+      "command": "/绝对路径/npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "http://127.0.0.1:8081/mcp",
+        "--allow-http"
+      ]
+    }
+  }
+}
+```
+
+开发时先启动 `npm start`，再完全退出并重启 Claude Desktop。在 Settings → Developer 中确认服务状态；打开工具列表应看到 `ping` 和 `import_trademark_excel`。可先让 Claude 调用 `ping`，不要直接用真实 Excel 测试导入。
+
+> 注意：`mcp-remote` 是第三方 stdio↔HTTP 代理，需要首次运行时通过 npx 下载。使用本机明文 HTTP 时才加 `--allow-http`，不要把这个配置原样用于公网服务。
+
 ## 4. 环境变量
 
 | 变量 | 默认值 | 说明 |
@@ -173,7 +199,7 @@ mcp/
 
 ## 10. 迁移任务跟踪
 
-**迁移代码已写入 main，但尚未完成构建和端到端验收。** GitHub Actions 工作流已添加；目前尚未获得成功运行记录，因此不能将本次迁移标记为构建通过。
+**Node.js 构建、文件存储单元测试及 MCP Streamable HTTP 客户端 smoke test 已通过 GitHub Actions。** 这证明 CI 环境内 MCP Client 可以连接服务、列出 Tools/Resources/Prompts 并调用 ping；尚未证明用户 Mac 上 Claude Desktop 已实际连接，也未验证真实仓库导入。
 
 ### 已完成（代码已写入仓库，尚待本机/CI 验证）
 
@@ -192,10 +218,12 @@ mcp/
 
 ### 待完成
 
-- [ ] 在 Node.js 22 环境执行 npm install、npm run build（当前未在用户机器或 CI 中验证）。
-- [x] 增加文件存储单元测试和 GitHub Actions Node CI 工作流；
-- [ ] 实际运行并确认 CI 结果，增加 MCP 客户端端到端 smoke test。
+- [x] GitHub Actions Node 22 环境执行 npm install、npm test 成功（Run #36）。
+- [ ] 用户 Mac 本机安装依赖、构建并启动验证。
+- [x] 增加文件存储单元测试和 GitHub Actions Node CI 工作流。
+- [x] 增加 MCP Streamable HTTP 客户端 smoke test，验证工具/资源/提示词发现及 ping 调用。
 - [ ] 核对 Node MCP Server 对接的真实仓库 Controller 参数名、认证方式和响应结构。
+- [ ] 在 Claude Desktop 实际连接本机 MCP，验证工具可见和调用。
 - [ ] 端到端验证上传、fileId、导入成功/失败。
 - [x] 从 main 分支移除旧 Java / Gradle 项目文件及 desktop-bridge。
 - [ ] 增加 Dockerfile、Compose、CI 和部署文档。
