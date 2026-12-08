@@ -20,6 +20,7 @@ import type { SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
 import * as z from "zod/v4";
 import { fileStorage } from "./file-storage.js";
 import { warehouseImportClient } from "./warehouse-client.js";
+import { tokenStorage } from "./token-storage.js";
 
 /**
  * 文件存储接口（依赖抽象）。
@@ -51,9 +52,14 @@ interface WarehouseImportPort {
  * 正常运行时不传 dependencies，使用项目真正的 fileStorage 和 warehouseImportClient；
  * 自动化测试时可以传入假的存储和假的仓库客户端，避免测试真的读取文件或写入业务数据库。
  */
+interface TokenStoragePort {
+  hasToken(): Promise<boolean>;
+}
+
 interface McpServerDependencies {
   fileStorage?: FileStoragePort;
   warehouseImportClient?: WarehouseImportPort;
+  tokenStorage?: TokenStoragePort;
 }
 
 /**
@@ -86,6 +92,7 @@ export function createMcpServer(
   // 如果调用方传入了测试替身，就使用测试替身；否则使用项目真实的业务依赖。
   const storage = dependencies.fileStorage ?? fileStorage;
   const warehouse = dependencies.warehouseImportClient ?? warehouseImportClient;
+  const credentials = dependencies.tokenStorage ?? tokenStorage;
 
   // 创建 MCP Server，并声明服务名称和版本。
   // 客户端初始化连接时会看到这两个信息。
@@ -127,7 +134,7 @@ export function createMcpServer(
   server.registerTool("import_trademark_excel", {
     title: "导入商标 Excel",
     description: [
-      "将已上传到 MCP 服务端的 Excel 文件导入商标仓库。",
+      "将已上传到 MCP 服务端的业务文件提交给商标仓库导入接口。",
       "必须先通过 POST /api/files 上传文件并取得 fileId。",
       "本工具只接收 fileId 和导入类型，不接收、解析或返回 Excel 内容。",
       "调用后会先请求用户确认，只有用户明确确认才会执行导入。"
@@ -147,7 +154,25 @@ export function createMcpServer(
       openWorldHint: true
     }
   }, async ({ fileId, importType }, ctx): Promise<CallToolResult | InputRequiredResult> => {
-    // 第一步：读取本轮请求中，客户端针对 confirmImport 提交的 Elicitation 响应。
+    // 第一步：确认是否已经完成商标仓库授权。
+    // Token 属于敏感凭证，只能通过 URL Elicitation 引导用户在服务端授权页输入，
+    // 绝不能使用 form Elicitation 收集，也不能把 Token 放入工具参数或模型上下文。
+    if (!(await credentials.hasToken())) {
+      const authResponse = inputResponse(ctx.mcpReq.inputResponses, "warehouseSignIn");
+      if (authResponse.kind === "elicit" && authResponse.action !== "accept") {
+        return { content: [{ type: "text", text: "用户取消了商标仓库授权，尚未执行导入。" }] };
+      }
+      return inputRequired({
+        inputRequests: {
+          warehouseSignIn: inputRequired.elicitUrl({
+            message: "导入前需要先登录商标仓库。请在本机授权页面完成 Qdstoken 授权，然后重试导入。",
+            url: "http://127.0.0.1:" + config.port + "/auth"
+          })
+        }
+      });
+    }
+
+    // 第二步：读取本轮请求中，客户端针对 confirmImport 提交的 Elicitation 响应。
     // 如果此前没有请求过确认，inputResponse 会告诉我们当前没有可用的确认结果。
     const confirmation = inputResponse(ctx.mcpReq.inputResponses, "confirmImport");
 
@@ -189,7 +214,7 @@ export function createMcpServer(
       return inputRequired({
         inputRequests: {
           confirmImport: inputRequired.elicit({
-            message: "请确认是否将已上传的 Excel 文件导入商标仓库。确认后将调用业务后端并写入数据。",
+            message: "请确认是否将已上传的文件提交给商标仓库导入。确认后将调用业务后端并写入数据。",
             requestedSchema: {
               type: "object",
               properties: {
@@ -290,10 +315,11 @@ export function createMcpServer(
         text: [
           "# 商标 Excel 导入",
           "",
-          "1. 使用 POST /api/files，以 multipart/form-data 的 file 字段上传 .xls 或 .xlsx。",
+          "1. 使用 POST /api/files，以 multipart/form-data 的 file 字段上传文件（不限制扩展名）。",
           "2. 上传成功后取得 fileId。",
-          "3. 调用 import_trademark_excel(fileId, importType)，服务会先向用户请求确认。",
-          "4. 只有用户明确确认后，MCP 服务才会将文件转发给商标仓库后端。",
+          "3. 首次导入前按 URL Elicitation 打开本机 /auth 页面，粘贴从商标仓库 localStorage 复制的 Qdstoken。",
+          "4. 调用 import_trademark_excel(fileId, importType)，服务会先向用户请求确认。",
+          "5. 只有用户明确确认后，MCP 服务才会将文件转发给商标仓库后端。",
           "5. Excel 内容不会作为工具参数发送给模型。",
           "",
           "文件默认最大 20 MiB，有效期 2 小时。服务重启会使内存中的 fileId 失效。"
