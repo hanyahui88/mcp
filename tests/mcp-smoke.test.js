@@ -9,7 +9,7 @@ import { createMcpServer } from "../dist/mcp-server.js";
 
 const skills = await loadSkills(new URL("../skills", import.meta.url).pathname);
 let warehouseImportCount = 0;
-const server = createMcpServer(skills, {
+const dependencies = {
   fileStorage: {
     async get(fileId) {
       assert.equal(fileId, "123e4567-e89b-42d3-a456-426614174000");
@@ -27,7 +27,7 @@ const server = createMcpServer(skills, {
   }
 });
 
-const handler = createMcpHandler(() => server);
+const handler = createMcpHandler(() => createMcpServer(skills, dependencies));
 const app = express();
 app.all("/mcp", toNodeHandler(handler));
 
