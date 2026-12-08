@@ -127,7 +127,7 @@ curl -X POST http://127.0.0.1:8081/api/files \
 - `ping`：检查服务。
 - `import_trademark_excel(fileId, importType)`：根据 fileId 读取服务端文件，使用 multipart/form-data 转发到商标仓库后端。
 
-导入工具只接收 fileId 和导入类型，不接收 Excel 内容或 Base64。文件内容不会作为 MCP 工具参数发送给模型；服务端仍会读取文件并将它发送给业务后端。
+导入工具只接收 fileId 和导入类型，不接收 Excel 内容或 Base64。工具执行前会通过 MCP Elicitation 请求用户确认；用户拒绝或取消时不会调用仓库后端。确认后才读取服务端文件并转发。文件内容不会作为 MCP 工具参数发送给模型；服务端仍会读取文件并将它发送给业务后端。客户端请求进度时，工具会报告读取文件、提交后端、后端返回三个阶段。
 
 ### 5.3 网络拓扑
 
@@ -144,8 +144,8 @@ curl -X POST http://127.0.0.1:8081/api/files \
 | Streamable HTTP | 已实现代码 | SDK v2 createMcpHandler + Express adapter |
 | File Uploads extension | 尚未实现 | 目前 /api/files 是自定义 multipart HTTP 接口，不是 MCP 原生文件传输扩展 |
 | Tasks | 暂缓：等待服务端 SDK 支持 | 2026-07-28 Tasks 是官方扩展；当前 TypeScript SDK v2.4.0 尚无该扩展的服务端接收实现，`@modelcontextprotocol/ext-tasks` 0.2.2 主要提供 requester 客户端 API 和 2025 版 receiver。不能把旧 Tasks API 或自定义状态工具冒充新 Tasks 扩展 |
-| Elicitation | 待实现 | 后续用于导入类型、字段和高风险操作确认 |
-| Progress | 待实现 | 后续报告解析、校验、提交等阶段 |
+| Elicitation | 已实现代码，CI 待验证 | 导入工具先请求用户明确确认；2026-07-28 使用 input_required，兼容旧协议通过 SDK legacy shim |
+| Progress | 已实现代码，CI 待验证 | 通过 notifications/progress 报告读取文件、提交后端、返回结果三个阶段；不会伪造后端内部处理百分比 |
 | Authentication | 待实现 | 当前仅绑定 localhost，不可直接暴露公网 |
 | 持久化上传元数据 | 待实现 | 当前 fileId 元数据保存在内存 |
 
@@ -230,8 +230,8 @@ mcp/
 - [ ] 增加持久化文件元数据、启动恢复和文件孤儿清理。
 - [ ] 优化大文件流式上传和转发。
 - [ ] Tasks：跟进官方 TypeScript 服务端适配器；在支持前不伪造 `io.modelcontextprotocol/tasks` 能力。
-- [ ] Progress：使用 SDK v2 `ctx.mcpReq.notify` 和 `notifications/progress` 为导入阶段发送真实阶段进度。
-- [ ] Elicitation：按 2026-07-28 `inputRequired` / `acceptedContent` 方式实现导入类型确认。
+- [x] Progress：使用 SDK v2 `ctx.mcpReq.notify` 和 `notifications/progress` 报告实际阶段节点。
+- [x] Elicitation：按 2026-07-28 `inputRequired` / `acceptedContent` / `inputResponse` 实现导入前确认和拒绝处理。
 - [ ] 跟踪 Claude File Uploads Beta：目前用户自定义 MCP Server 不在支持范围内。
 - [ ] 待客户端开放自定义 MCP 文件传输且扩展稳定/SDK 支持后，实现 MCP 原生 File Uploads。
 - [ ] 正式远程部署前实现 OAuth/Token 认证、用户隔离、审计和限流。
