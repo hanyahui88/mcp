@@ -6,8 +6,12 @@ spring:
       server:
         name: trademark-warehouse-mcp
         version: 1.0.0
+        protocol: STREAMABLE
+        streamable-http:
+          mcp-endpoint: /mcp
 
 server:
+  address: 127.0.0.1
   port: 8081
 
 warehouse:
