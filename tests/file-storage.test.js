@@ -27,15 +27,16 @@ test("stores a valid xlsx and retrieves it by fileId", async () => {
   assert.deepEqual(stored.bytes, bytes);
 });
 
-test("rejects unsupported extensions and invalid signatures", async () => {
-  await assert.rejects(
-    storage.store("trademarks.csv", Buffer.from("not excel")),
-    /仅支持/
-  );
-  await assert.rejects(
-    storage.store("broken.xlsx", Buffer.from("not excel")),
-    /格式不匹配/
-  );
+test("accepts ZIP and arbitrary extensions without inspecting file signatures", async () => {
+  const zipBytes = Buffer.from("arbitrary zip payload");
+  const zip = await storage.store("archive.zip", zipBytes);
+  assert.equal(zip.fileName, "archive.zip");
+  assert.deepEqual((await storage.get(zip.fileId)).bytes, zipBytes);
+
+  const binaryBytes = Buffer.from([0x00, 0x01, 0xff, 0x7f]);
+  const binary = await storage.store("payload.bin", binaryBytes);
+  assert.equal(binary.fileName, "payload.bin");
+  assert.deepEqual((await storage.get(binary.fileId)).bytes, binaryBytes);
 });
 
 test("rejects files larger than configured limit", async () => {
