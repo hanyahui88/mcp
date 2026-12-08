@@ -38,7 +38,6 @@ export class FileStorage {
     if (bytes.length > config.upload.maxFileSizeBytes) throw new Error("文件大小超过限制。");
 
     const safeName = path.posix.basename(originalName.replaceAll("\\", "/")).replace(/[\r\n\0]/g, "");
-    const lowerName = safeName.toLowerCase();
     // 上传层不限制文件扩展名或文件签名：允许 Excel、ZIP 及其他业务文件。
     // 后端是否支持具体文件类型，由实际导入接口负责校验和反馈。
     const extension = path.extname(safeName).toLowerCase().replace(/[^.a-z0-9_-]/g, "");
