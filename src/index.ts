@@ -46,10 +46,7 @@ app.post("/api/files", upload.single("file"), async (req, res, next) => {
 const skillsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../skills");
 const skills = await loadSkills(skillsDirectory);
 const mcpHandler = createMcpHandler(() => createMcpServer(skills));
-const nodeHandler = toNodeHandler(mcpHandler);
-app.all("/mcp", (req, res) => {
-  void nodeHandler(req, res, req.body);
-});
+app.all("/mcp", toNodeHandler(mcpHandler));
 
 app.use((
   error: unknown,
