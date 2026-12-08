@@ -209,7 +209,7 @@ mcp/
 - [x] 迁移 POST /api/files multipart 上传接口。
 - [x] 迁移商标仓库 multipart API 调用和超时控制。
 - [x] 迁移 ping、商标导入 Tool。
-- [x] 增加商标导入 Resource 和 Prompt。
+- [x] 增加商标导入 Resource 和 Prompt；Prompt 参数 Schema 使用完整 `z.object()` 形式。
 - [x] 增加商标导入 SKILL.md，并接入 SDK Skills Extension。
 - [x] 增加 Node Streamable HTTP 入口。
 - [x] 增加 Node 22 多阶段 Dockerfile 和 .dockerignore。
