@@ -217,3 +217,212 @@ warehouse:
 - [Anthropic：Skills over MCP, Tasks and more](https://claude.com/resources/articles/skills-over-mcp-tasks-and-more)
 - [MCP Skills Extension](https://skills.extensions.modelcontextprotocol.io/)
 - [Spring AI MCP 文档](https://docs.spring.io/spring-ai/reference/api/mcp/mcp-modern-server-boot-starter-docs.html)
+
+
+## 12. Claude Desktop 本地文件上传桥接（macOS）
+
+### 12.1 方案与边界
+
+Claude Desktop 支持启动本机 stdio MCP Server。本项目增加独立 Node.js MCP Server 作为本地上传桥接：它打开 macOS 系统文件选择窗口，让用户选择 Excel，再将文件二进制以 multipart/form-data 上传到 Java 服务的 POST /api/files。上传成功后只返回 fileId、文件名、大小和过期时间，不返回文件内容、Base64 或本地完整路径。
+
+这不是读取 Claude 聊天输入框附件的内部缓存。用户需要在系统文件选择窗口中再次选择本地文件。这样不依赖 Claude Desktop 暴露附件缓存路径，也不会把 Excel 内容放进模型工具参数。
+
+两个 MCP Server 分工：
+
+- trademark-warehouse：Java Spring AI Streamable HTTP MCP，提供 importTrademarkExcel(fileId, importType)。
+- trademark-warehouse-local-upload：Claude Desktop 启动的本地 Node.js stdio MCP，提供 select_and_upload_excel()。
+
+### 12.2 完整流程
+
+1. 启动 Java MCP 服务，确认本机 127.0.0.1:8081 可访问。
+2. 用户在 Claude 中提出导入 Excel 的请求。
+3. Claude 调用本地工具 select_and_upload_excel。
+4. macOS 弹出系统文件选择窗口，用户选择并确认 Excel。
+5. 本地桥接校验文件并直接上传二进制到 Java 的 POST /api/files。
+6. 本地桥接只向 Claude 返回 fileId 和文件元数据。
+7. Claude 调用 Java MCP 工具 importTrademarkExcel(fileId, importType)。
+8. Java 服务读取临时文件并转发到仓库 batchImport 接口。
+
+### 12.3 安装本地桥接
+
+要求 macOS、Node.js 20 或更高版本。
+
+在项目根目录执行：
+
+~~~bash
+cd desktop-bridge
+npm install
+node --version
+which node
+~~~
+
+which node 输出的是本机 Node 可执行文件路径。Claude Desktop 是图形界面应用，可能不会继承 shell 中 nvm 初始化后的 PATH，因此建议在配置中使用绝对路径。项目脚本也必须使用绝对路径。
+
+### 12.4 Claude Desktop 配置
+
+macOS 配置文件：
+
+~~~text
+~/Library/Application Support/Claude/claude_desktop_config.json
+~~~
+
+保留原有 mcpServers 中的其他配置，并合并以下两个服务。将 Node 路径和项目路径替换为本机实际绝对路径：
+
+~~~json
+{
+  "mcpServers": {
+    "trademark-warehouse": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "http://127.0.0.1:8081/mcp"
+      ]
+    },
+    "trademark-warehouse-local-upload": {
+      "command": "/绝对路径/到/node",
+      "args": [
+        "/绝对路径/到/mcp/desktop-bridge/src/index.js"
+      ],
+      "env": {
+        "MCP_UPLOAD_URL": "http://127.0.0.1:8081/api/files",
+        "MCP_MAX_FILE_SIZE_BYTES": "20971520",
+        "MCP_UPLOAD_TIMEOUT_MS": "120000"
+      }
+    }
+  }
+}
+~~~
+
+保存后完全退出并重新启动 Claude Desktop。在 Connectors/本地 MCP 工具列表中确认同时出现本地上传工具和 Java 导入工具。不要用示例覆盖已有的其他 MCP Server 配置。
+
+### 12.5 本地桥接配置
+
+| 环境变量 | 默认值 | 说明 |
+|---|---|---|
+| MCP_UPLOAD_URL | http://127.0.0.1:8081/api/files | Java 文件上传接口 |
+| MCP_MAX_FILE_SIZE_BYTES | 20971520 | 本地最大文件字节数，默认 20 MiB |
+| MCP_UPLOAD_TIMEOUT_MS | 120000 | 上传超时，默认 2 分钟 |
+
+本地桥接不接收模型提供的任意文件路径，而是弹出系统文件选择窗口。仅支持 xls/xlsx，且默认最大 20 MiB。MCP stdio 的 stdout 专用于协议消息，日志写入 stderr。
+
+### 12.6 手工测试与排错
+
+启动 Java 服务：
+
+~~~bash
+./gradlew bootRun
+~~~
+
+正常情况下由 Claude Desktop 自动启动本地桥接。单独诊断时：
+
+~~~bash
+cd desktop-bridge
+npm install
+npm start
+~~~
+
+程序会等待 MCP stdio 输入，不是命令行交互程序。建议从 Claude Desktop 调用工具进行端到端测试。
+
+排错顺序：
+
+1. 确认 Java 服务已启动。
+2. 确认 Claude Desktop 配置中的 Node 和 index.js 路径存在。
+3. 确认 Node 版本至少为 20。
+4. 确认 macOS 允许文件选择器访问所选文件。
+5. 确认文件格式、签名和大小符合要求。
+6. 确认上传成功返回 fileId。
+7. 使用刚返回的 fileId 调用导入工具，且文件尚未过期。
+
+### 12.7 安全边界
+
+- 本地桥接通过 stdio 工作，不额外开放 TCP 监听端口。
+- 默认只上传到本机回环地址 127.0.0.1。
+- 用户通过系统文件选择窗口明确选择文件；桥接不扫描目录，也不允许模型任意指定本地路径。
+- 文件内容、Base64 和本地完整路径不会作为工具结果返回给模型。
+- Java /api/files 当前没有身份认证，只应在 localhost 和可信本机使用，不要暴露公网。
+- fileId 是短期文件引用，不是身份凭证，默认有效期 2 小时。
+- 用户仅把文件拖入 Claude 聊天输入框，不代表本地桥接能够读取该附件；当前方案要求在文件选择窗口中重新选择。
+
+## 13. 项目决策、完成情况与待办清单
+
+### 13.1 已确定的项目约束
+
+- GitHub 仓库：https://github.com/hanyahui88/mcp。
+- 开发分支：main。
+- Java 17、Spring Boot 4.2.0、Spring AI 2.1.0。
+- Java MCP 使用 Streamable HTTP，端点 /mcp，默认监听 127.0.0.1:8081。
+- 商标仓库接口：http://127.0.0.1:30600/warehouse/warehouse/batchImport。
+- 默认 multipart 字段为 file 和 type，必须与仓库后端 Controller 的实际参数一致。
+- Excel 默认最大 20 MB。
+- 最终目标是 Claude 调用本地选择上传工具，文件二进制直传服务端，导入工具只传 fileId 和 importType。
+
+### 13.2 已完成（代码已提交，尚不代表本机验收通过）
+
+| 事项 | 状态 | 说明 |
+|---|---|---|
+| Java MCP 基础服务 | 已实现 | Spring Boot + Spring AI，Streamable HTTP |
+| 商标 Excel 导入 | 已实现 | multipart 转发仓库 batchImport |
+| RestClient.Builder Bean 问题 | 已修复并提交 | 改用 RestClient.builder()，提交 e990534 |
+| 服务端文件上传 | 已实现 | POST /api/files |
+| 临时文件存储 | 已实现 | 默认 ./data/uploads，UUID 文件名 |
+| 文件校验 | 已实现 | xls/xlsx 扩展名、文件签名、20 MB |
+| fileId 导入 | 已实现 | 工具参数改为 fileId/importType，不再接收 Base64 |
+| 过期文件清理 | 已实现 | 默认 2 小时有效，每 10 分钟清理 |
+| macOS 本地上传桥接 | 已提交 | Node.js stdio MCP、系统文件选择器、multipart 直传 |
+| Claude Desktop 双 MCP 配置 | 已写入文档 | Java MCP + 本地上传桥接 |
+| MCP 学习路线 | 已写入文档 | Tools、Resources、Prompts、Skills、Tasks、Elicitation、File Uploads、Progress、MCP Apps、Tool Search、Authentication |
+
+### 13.3 最近相关提交
+
+以下提交均在 main 分支：
+
+- e990534：修复 RestClient.Builder Bean 缺失。
+- 15bd6bf：新增服务端临时文件存储。
+- 3dc6451：新增 HTTP multipart 上传接口。
+- e4c2e48：导入工具改为接收 fileId。
+- efd6367：启用过期文件定时清理。
+- 6d52a4f：增加文件上传配置。
+- 20ea6df：更新服务端文件上传文档。
+- 600c187：新增本地桥接 Node 项目依赖配置。
+- 3e2dfe4：新增本地桥接忽略规则。
+- 637dd56：新增 macOS 文件选择与上传 MCP 工具。
+
+### 13.4 尚待完成/验收
+
+| 优先级 | 待办 | 验收标准 |
+|---|---|---|
+| P0 | Java 本机构建和启动 | 用户 Mac 上 ./gradlew clean test 与 ./gradlew bootRun 成功 |
+| P0 | Node 本地桥接安装 | npm install 成功，Node >=20 |
+| P0 | Claude Desktop 双 MCP 接入 | 工具列表同时出现本地上传和 Java 导入工具 |
+| P0 | 文件选择与上传联调 | 选择 Excel 后取得 fileId，工具参数不包含文件内容 |
+| P0 | 仓库真实导入联调 | 使用 fileId/importType 导入成功并核对后端结果 |
+| P1 | 核对仓库 multipart 契约 | 确认 file/type 字段、认证、额外参数和响应格式 |
+| P1 | 上传接口身份认证 | 防止本机其他进程或网页滥用上传接口 |
+| P1 | fileId 用户/会话隔离 | 文件引用只能由授权会话使用 |
+| P1 | 文件元数据持久化 | 解决服务重启后 fileId 失效 |
+| P1 | 孤儿文件清理 | 清理服务重启后遗留的临时文件 |
+| P1 | 流式转发 | 避免 byte[] 读取整个文件造成额外内存占用 |
+| P2 | Tasks + Progress | 大文件导入返回 taskId，支持进度和结果查询 |
+| P2 | 导入预览和校验 | 导入前查看行数、字段映射和错误 |
+| P2 | Resources / Prompts / Skills | 发布商标类型、字段规范和可复用工作流 |
+| P2 | Elicitation | 类型不明确或高风险操作时向用户确认 |
+| P2 | MCP Apps | 交互式导入预览、任务状态和失败明细 |
+| P2 | 原生 File Uploads 扩展 | 客户端和服务端支持时再评估替换本地选择器 |
+
+### 13.5 已知问题与风险
+
+1. Java 和 Node 代码尚未在用户 Mac 完成端到端实测。
+2. 本地桥接目前仅支持 macOS AppleScript 文件选择器。
+3. 本地桥接要求用户重新选择文件，不会自动读取聊天输入框附件缓存。
+4. Java 上传元数据保存在内存，服务重启后此前 fileId 失效。
+5. 清理任务只知道当前进程登记的文件；重启后磁盘残留文件需要额外清理。
+6. Java 转发目前使用 byte[]，文件会占用服务端内存。
+7. Java 上传接口没有身份认证，当前只适合 localhost。
+8. 尚未确认仓库后端 multipart 字段是否确实为 file 和 type。
+9. 尚未确认 batchImport 是同步执行还是创建后台任务。
+10. 尚未运行真实 Excel 导入测试；不能将“代码已提交”描述为“构建和联调已通过”。
+
+### 13.6 每次开发后的文档维护要求
+
+每完成一个功能或修复，都应同步更新本节：已完成事项和提交 SHA、未完成事项和验收标准、配置/接口契约变化、测试结果、已知风险。只有真实构建、测试或联调通过，才能将事项标记为“已验收”。
