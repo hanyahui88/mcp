@@ -143,7 +143,7 @@ curl -X POST http://127.0.0.1:8081/api/files \
 | Skills over MCP | 已接入 SDK 扩展 | skills/trademark-import/SKILL.md；由 SDK Skills Extension 发布（attach API 当前标记为 experimental） |
 | Streamable HTTP | 已实现代码 | SDK v2 createMcpHandler + Express adapter |
 | File Uploads extension | 尚未实现 | 目前 /api/files 是自定义 multipart HTTP 接口，不是 MCP 原生文件传输扩展 |
-| Tasks | 待实现 | 后续用于大文件导入异步任务和任务状态查询 |
+| Tasks | 暂缓：等待服务端 SDK 支持 | 2026-07-28 Tasks 是官方扩展；当前 TypeScript SDK v2.4.0 尚无该扩展的服务端接收实现，`@modelcontextprotocol/ext-tasks` 0.2.2 主要提供 requester 客户端 API 和 2025 版 receiver。不能把旧 Tasks API 或自定义状态工具冒充新 Tasks 扩展 |
 | Elicitation | 待实现 | 后续用于导入类型、字段和高风险操作确认 |
 | Progress | 待实现 | 后续报告解析、校验、提交等阶段 |
 | Authentication | 待实现 | 当前仅绑定 localhost，不可直接暴露公网 |
@@ -229,10 +229,19 @@ mcp/
 - [ ] 增加 Dockerfile、Compose、CI 和部署文档。
 - [ ] 增加持久化文件元数据、启动恢复和文件孤儿清理。
 - [ ] 优化大文件流式上传和转发。
-- [ ] 实现 Tasks、Elicitation、Progress。
+- [ ] Tasks：跟进官方 TypeScript 服务端适配器；在支持前不伪造 `io.modelcontextprotocol/tasks` 能力。
+- [ ] Progress：使用 SDK v2 `ctx.mcpReq.notify` 和 `notifications/progress` 为导入阶段发送真实阶段进度。
+- [ ] Elicitation：按 2026-07-28 `inputRequired` / `acceptedContent` 方式实现导入类型确认。
 - [ ] 跟踪 Claude File Uploads Beta：目前用户自定义 MCP Server 不在支持范围内。
 - [ ] 待客户端开放自定义 MCP 文件传输且扩展稳定/SDK 支持后，实现 MCP 原生 File Uploads。
 - [ ] 正式远程部署前实现 OAuth/Token 认证、用户隔离、审计和限流。
+
+### 最新协议实现调研（2026-12-08）
+
+- MCP 2026-07-28 已将 Tasks 定义为 `io.modelcontextprotocol/tasks` 扩展，不再使用 2025-11-25 的旧 Tasks 核心 API。
+- TypeScript SDK v2 移除了旧 experimental Tasks API；官方 `@modelcontextprotocol/ext-tasks` 包当前提供 requester 客户端 API、2025 receiver，不等于已提供 2026 server-side task receiver。
+- 本项目下一步先实现 SDK 已支持的 Progress 与 Elicitation；Tasks 采用官方服务端实现可用后再接入，或在单独评审后开发符合规范的 adapter。
+- 官方 File Uploads 仍是实验草案；Claude 文件传输 Beta 当前不支持用户自行添加的自定义 MCP Server。
 
 ### 每次开发后的维护要求
 
