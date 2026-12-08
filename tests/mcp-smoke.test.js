@@ -17,6 +17,7 @@ const dependencies = {
       return { file: { originalName: "sample.xlsx" }, bytes: Buffer.from("private spreadsheet bytes") };
     }
   },
+  tokenStorage: { async hasToken() { return true; } },
   warehouseImportClient: {
     async importExcel(fileName, bytes, importType) {
       warehouseImportCount++;
@@ -41,7 +42,7 @@ assert.ok(address && typeof address === "object");
 
 const client = new Client(
   { name: "trademark-warehouse-smoke-test", version: "1.0.0" },
-  { capabilities: { elicitation: { form: {} } }, versionNegotiation: { mode: "auto" } }
+  { capabilities: { elicitation: { form: {}, url: {} } }, versionNegotiation: { mode: "auto" } }
 );
 client.setRequestHandler("elicitation/create", async (request) => {
   assert.equal(request.params.mode, "form");
