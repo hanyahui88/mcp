@@ -30,7 +30,9 @@ const dependencies = {
 
 const handler = createMcpHandler(() => createMcpServer(skills, dependencies));
 const app = express();
-app.all("/mcp", toNodeHandler(handler));
+app.use(express.json());
+const nodeMcpHandler = toNodeHandler(handler);
+app.all("/mcp", (req, res) => void nodeMcpHandler(req, res, req.body));
 
 const httpServer = app.listen(0, "127.0.0.1");
 await once(httpServer, "listening");
