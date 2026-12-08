@@ -1,5 +1,5 @@
 ---
-name: trademark-excel-import
+name: trademark-import
 description: Upload an Excel file to the trademark warehouse and trigger backend import without reading or analyzing the spreadsheet contents.
 ---
 
