@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 import express from "express";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import multer from "multer";
 import { createMcpExpressApp } from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
+import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
 import { config } from "./config.js";
 import { fileStorage } from "./file-storage.js";
 import { createMcpServer } from "./mcp-server.js";
@@ -39,7 +42,9 @@ app.post("/api/files", upload.single("file"), async (req, res, next) => {
   }
 });
 
-const mcpHandler = createMcpHandler(createMcpServer);
+const skillsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../skills");
+const skills = await loadSkills(skillsDirectory);
+const mcpHandler = createMcpHandler(() => createMcpServer(skills));
 const nodeHandler = toNodeHandler(mcpHandler);
 app.all("/mcp", (req, res) => {
   void nodeHandler(req, res, req.body);
