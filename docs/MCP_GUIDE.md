@@ -22,8 +22,8 @@
 - MCP Express adapter：@modelcontextprotocol/express 2.0.2
 - MCP Node adapter：@modelcontextprotocol/node 2.1.2
 - Express：5.1.0
-- Multer：2.0.2
-- Zod：4.2.1
+- Multer：2.5.0
+- Zod：4.6.7
 
 使用 SDK v2 新包，不再在新代码中导入旧的 @modelcontextprotocol/sdk 1.x。SDK v2 对应 2026-07-28 MCP 协议修订版；Skills over MCP 已由 2.4.0 提供扩展实现。
 
@@ -199,7 +199,7 @@ mcp/
 
 ## 10. 迁移任务跟踪
 
-**Node.js 构建、文件存储单元测试及 MCP Streamable HTTP 客户端 smoke test 已通过 GitHub Actions Run #46。** 测试还验证了 Elicitation 用户确认/拒绝、Progress 阶段通知，以及拒绝时不调用仓库 API。尚未证明用户 Mac 上 Claude Desktop 已实际连接，也未验证真实仓库导入。npm install 报告 2 个 high severity 依赖漏洞，已加入审计明细输出步骤，待识别并修复。
+**Node.js 构建、文件存储单元测试及 MCP Streamable HTTP 客户端 smoke test 已通过 GitHub Actions Run #46。** 测试还验证了 Elicitation 用户确认/拒绝、Progress 阶段通知，以及拒绝时不调用仓库 API。尚未证明用户 Mac 上 Claude Desktop 已实际连接，也未验证真实仓库导入。npm audit 曾发现 Multer 2.0.2 和 Zod 4.2.1 两个 high severity 漏洞，已升级到 2.5.0 和 4.6.7；后续 CI 将再次执行审计确认。
 
 ### 已完成（代码已写入仓库，尚待本机/CI 验证）
 
