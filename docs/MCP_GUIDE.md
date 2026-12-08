@@ -51,7 +51,7 @@ npm start
 - 文件上传：`http://127.0.0.1:8081/api/files`
 - 健康检查：`http://127.0.0.1:8081/health`
 
-日志输出到 stderr，不向 stdout 写普通日志，避免破坏 stdio MCP 通道。当前默认部署模式为 Streamable HTTP。
+日志输出到 stderr，不向 stdout 写普通日志，避免破坏 stdio MCP 通道。当前默认部署模式为 Streamable HTTP。注意：`createMcpExpressApp()` 已经安装 `express.json()`，因此 `/mcp` 路由必须使用 `app.all("/mcp", (req, res) => void nodeMcpHandler(req, res, req.body))` 将已解析的请求体传给 `toNodeHandler`；不能直接挂载 `app.all("/mcp", toNodeHandler(handler))`，否则 Express 消耗请求流后 SDK 会收到空请求体并报 `Parse error: Invalid JSON`。
 
 ### Claude Desktop（本机开发）
 
@@ -141,7 +141,7 @@ curl -X POST http://127.0.0.1:8081/api/files \
 | Resources | 已迁移基础功能 | trademark://import-guide |
 | Prompts | 已迁移基础功能 | trademark_excel_import |
 | Skills over MCP | 已接入 SDK 扩展 | skills/trademark-import/SKILL.md；由 SDK Skills Extension 发布（attach API 当前标记为 experimental） |
-| Streamable HTTP | 已实现代码 | SDK v2 createMcpHandler + Express adapter |
+| Streamable HTTP | 已实现代码 | SDK v2 createMcpHandler + Express adapter；`createMcpExpressApp()` 已内置 `express.json()`，路由必须将 `req.body` 传给 `toNodeHandler`，否则客户端 POST 会因请求流已被解析而收到 `-32700 Invalid JSON` |
 | File Uploads extension | 尚未实现 | 目前 /api/files 是自定义 multipart HTTP 接口，不是 MCP 原生文件传输扩展 |
 | Tasks | 暂缓：等待服务端 SDK 支持 | 2026-07-28 Tasks 是官方扩展；当前 TypeScript SDK v2.4.0 尚无该扩展的服务端接收实现，`@modelcontextprotocol/ext-tasks` 0.2.2 主要提供 requester 客户端 API 和 2025 版 receiver。不能把旧 Tasks API 或自定义状态工具冒充新 Tasks 扩展 |
 | Elicitation | 已实现并通过 CI | 导入工具先请求用户明确确认；2026-07-28 使用 input_required，兼容旧协议通过 SDK legacy shim |
