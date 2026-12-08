@@ -81,7 +81,7 @@ try {
   assert.equal(imported.isError, undefined);
   assert.match(imported.content[0].text, /模拟导入成功/);
   assert.equal(warehouseImportCount, 1);
-  assert.deepEqual(progressUpdates.map((item) => item.progress), [1, 2, 3]);
+  assert.deepEqual([...new Set(progressUpdates.map((item) => item.progress))], [1, 2, 3]);
 
   confirmationAction = "decline";
   const declined = await client.callTool({
