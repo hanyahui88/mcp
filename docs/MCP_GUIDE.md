@@ -19,8 +19,8 @@
 - Node.js：22 或更高版本
 - TypeScript：5.9.3
 - MCP Server SDK：@modelcontextprotocol/server 2.4.0
-- MCP Express adapter：@modelcontextprotocol/express 2.4.0
-- MCP Node adapter：@modelcontextprotocol/node 2.4.0
+- MCP Express adapter：@modelcontextprotocol/express 2.0.2
+- MCP Node adapter：@modelcontextprotocol/node 2.1.2
 - Express：5.1.0
 - Multer：2.0.2
 - Zod：4.2.1
