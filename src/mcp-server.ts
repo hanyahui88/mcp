@@ -1,10 +1,12 @@
 import { McpServer } from "@modelcontextprotocol/server";
+import type { SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
 import * as z from "zod/v4";
 import { fileStorage } from "./file-storage.js";
 import { warehouseImportClient } from "./warehouse-client.js";
 
-export function createMcpServer(): McpServer {
+export function createMcpServer(skills: SkillCatalog): McpServer {
   const server = new McpServer({ name: "trademark-warehouse-mcp", version: "2.0.0" });
+  skills.attach(server);
 
   server.registerTool("ping", {
     title: "检查商标仓库 MCP 服务",
