@@ -1,0 +1,17 @@
+{
+  "name": "trademark-warehouse-desktop-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local Claude Desktop MCP bridge for selecting and uploading Excel files",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "4.2.1"
+  }
+}
