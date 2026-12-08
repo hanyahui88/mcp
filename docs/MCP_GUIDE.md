@@ -131,3 +131,48 @@ warehouse:
 5. batchImport 是否同步完成，还是仅创建异步任务。
 
 这些参数应以仓库后端 Controller 和实际接口契约为准，不能仅凭 MCP 侧推断。
+
+
+## 10. Claude 新一代 MCP 能力学习路线
+
+参考 Anthropic 2026-11-24 发布的 “MCP servers can now ship skills, run tasks, and more with Claude”。这篇文章介绍的不是一个单独功能，而是 MCP Server 可逐步提供的多层能力。需要区分 Claude 客户端支持、MCP 协议定义和 Spring AI 当前实现，不能仅升级依赖就认为全部自动可用。
+
+### 能力分层
+
+| 能力 | 作用 | 在本项目中的落地目标 | 当前状态 |
+|---|---|---|---|
+| Tools | 执行业务动作 | Excel 导入、商标查询、导入任务查询 | 已有基础导入工具 |
+| Resources | 提供可读取的数据 | 商标类型、字段映射、接口说明、导入模板 | 待实现 |
+| Prompts | 提供可复用提示模板 | 导入前检查、商标数据分析、失败数据解释 | 待实现 |
+| Skills over MCP | 向 Claude 分发工作流知识 | 发布“商标 Excel 导入”“数据校验”“导入失败排查”等 SKILL.md | 待实现；需实现 skills/list、skills/get 与资源读取，并验证 Claude 客户端支持 |
+| Tasks | 长时间任务后台执行，稍后查询结果 | 大 Excel 导入转为异步任务，返回 taskId，支持查询进度/结果 | 待实现；需核对所选 MCP 协议版本与 Java SDK 能力 |
+| Elicitation | 工具执行中向用户征求补充输入或确认 | 导入类型不明确时询问；覆盖/删除等高风险操作前二次确认 | 待实现 |
+| File Uploads | 让客户端把文件本体传给 MCP Server，避免将 Base64 塞入模型上下文/工具参数 | 接收 Excel 文件上传，校验后交给导入任务 | 待实现；需客户端、协议扩展和服务端三方兼容 |
+| Progress | 向客户端报告执行进度 | 展示解析、校验、提交、完成等阶段 | 待实现 |
+| MCP Apps | 在 Claude 中展示交互式界面 | 导入预览、字段映射、失败明细和任务状态面板 | 后续扩展 |
+| Tool Search | 工具较多时按需发现工具，降低上下文占用 | 工具规模扩大后再启用 | 后续评估 |
+| Authentication | 对 MCP 客户端进行身份认证和授权 | 本机先限制 localhost；远程部署增加 OAuth/API Key、角色权限和审计 | 生产前必须完成 |
+
+### 推荐学习与开发顺序
+
+1. **MCP 基础原语**：先掌握 Tools、Resources、Prompts，理解工具调用与只读上下文的区别。
+2. **Skills over MCP**：为商标业务编写独立的 `SKILL.md`，把操作步骤、字段规则、异常处理和示例与工具代码分离；随后实现 Skills 扩展的发现和读取协议。
+3. **Elicitation**：把缺少导入类型、字段映射不确定、重复导入等场景变成结构化确认，不要让模型猜测关键参数。
+4. **Tasks + Progress**：将耗时导入改为后台任务，工具快速返回 taskId，客户端随后读取任务状态、进度和最终报告。
+5. **File Uploads**：用文件上传扩展替代 Base64 参数。文件本体应由 MCP 客户端传输到服务端，服务端进行大小、类型、权限、病毒扫描和临时存储控制。
+6. **MCP Apps**：为复杂导入流程提供预览、映射、确认和错误明细界面。
+7. **安全与运维**：补充认证授权、幂等键、审计日志、限流、超时、重试、任务持久化和指标监控。
+
+### 重要兼容性说明
+
+- Skills over MCP 是独立扩展，不等同于普通 MCP Resource。只暴露一个 `skill://...` Resource，并不代表实现了 `skills/list` 和 `skills/get`。
+- Tasks、Elicitation、File Uploads 需要客户端和服务端都支持相应协议能力。Claude 文章提到 File Uploads 当时仍在逐步推出，不能假设每个 Claude Desktop 版本都可用。
+- Spring AI 2.1.0 已提供现代 MCP 协议服务器能力，包括现代协议的多轮输入（可用于 Elicitation）、进度通知和 Tools/Resources/Prompts；但不能据此推断 Skills 扩展和文件上传扩展已经由当前项目自动实现。
+- 当前项目仍使用 `protocol: STREAMABLE`。切换到现代协议 `MODERN` 前，必须先确认 Claude Desktop 及其连接方式支持对应协议版本；新旧协议不能直接互通。
+- 当前 Excel 工具仍使用 Base64 参数。真正的 File Uploads 支持完成前，不应在文档或工具描述中宣称 Claude 附件会自动作为文件流传到服务端。
+
+### 官方学习资料
+
+- [Anthropic：MCP servers can now ship skills, run tasks, and more with Claude](https://claude.com/resources/articles/skills-over-mcp-tasks-and-more)
+- [MCP Skills Extension](https://skills.extensions.modelcontextprotocol.io/)
+- [Spring AI MCP 文档](https://docs.spring.io/spring-ai/reference/api/mcp/mcp-modern-server-boot-starter-docs.html)
