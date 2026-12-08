@@ -28,6 +28,10 @@ export const config = {
     typeField: process.env.WAREHOUSE_IMPORT_TYPE_FIELD ?? "type",
     timeoutMs: positiveInteger("WAREHOUSE_API_TIMEOUT_MS", 600_000)
   },
+  auth: {
+    // Token 文件仅存放在服务端本机数据目录，不通过环境变量配置。
+    credentialsDirectory: path.resolve("./data/credentials")
+  },
   upload: {
     storageDirectory: path.resolve(process.env.UPLOAD_STORAGE_DIRECTORY ?? "./data/uploads"),
     maxFileSizeBytes: positiveInteger("UPLOAD_MAX_FILE_SIZE_BYTES", 20 * 1024 * 1024),
