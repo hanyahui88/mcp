@@ -72,6 +72,14 @@ try {
   const { prompts } = await client.listPrompts();
   assert.ok(prompts.some((prompt) => prompt.name === "trademark_excel_import"));
 
+  // Verify the Prompt accepts its typed argument and returns the expected workflow instructions.
+  const prompt = await client.getPrompt({
+    name: "trademark_excel_import",
+    arguments: { importType: "中圆商标" }
+  });
+  assert.match(prompt.messages[0].content.text, /中圆商标/);
+  assert.match(prompt.messages[0].content.text, /不要要求模型读取或总结 Excel 内容/);
+
   const progressUpdates = [];
   const imported = await client.callTool({
     name: "import_trademark_excel",
