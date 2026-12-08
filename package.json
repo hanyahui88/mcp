@@ -4,7 +4,9 @@
   "private": true,
   "description": "Trademark warehouse MCP server built with the official MCP TypeScript SDK v2",
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev": "tsx watch src/index.ts",
@@ -17,7 +19,8 @@
     "@modelcontextprotocol/server": "2.4.0",
     "express": "5.1.0",
     "multer": "2.0.2",
-    "zod": "4.2.1"
+    "zod": "4.2.1",
+    "dotenv": "17.2.3"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.4.0",
