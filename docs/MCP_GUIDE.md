@@ -142,8 +142,8 @@ curl -X POST http://127.0.0.1:8081/api/files \
 | Prompts | 已迁移基础功能 | trademark_excel_import |
 | Skills over MCP | 已接入 SDK 扩展 | skills/trademark-import/SKILL.md；由 SDK Skills Extension 发布（attach API 当前标记为 experimental） |
 | Streamable HTTP | 已实现代码 | SDK v2 createMcpHandler + Express adapter；`createMcpExpressApp()` 已内置 `express.json()`，路由必须将 `req.body` 传给 `toNodeHandler`，否则客户端 POST 会因请求流已被解析而收到 `-32700 Invalid JSON` |
-| File Uploads extension | 尚未实现 | 目前 /api/files 是自定义 multipart HTTP 接口，不是 MCP 原生文件传输扩展 |
-| Tasks | 暂缓：等待服务端 SDK 支持 | 2026-07-28 Tasks 是官方扩展；当前 TypeScript SDK v2.4.0 尚无该扩展的服务端接收实现，`@modelcontextprotocol/ext-tasks` 0.2.2 主要提供 requester 客户端 API 和 2025 版 receiver。不能把旧 Tasks API 或自定义状态工具冒充新 Tasks 扩展 |
+| File Uploads extension | 尚未实现 | 目前 /api/files 是自定义 multipart HTTP 接口，不是 MCP 原生 `io.modelcontextprotocol/files` 扩展；SDK v2.4.0 文档已有低层支持说明，但 Claude 文件传输要求目录收录的 connector、精确匹配 URL、2026-07-28、HTTPS 公网 host 审批和账号开通，localhost / 手动添加 URL 不满足要求 |
+| Tasks | 尚未接入 | TypeScript SDK v2.4.0 没有内置 2026 Tasks receiver，但提供实验性的 `ServerExtension` / 自定义方法注册机制，可据官方 `io.modelcontextprotocol/tasks` 规范自行实现 `tools/call` 任务化、`tasks/get`、`tasks/update`、`tasks/cancel`。需要持久化 taskId 和状态；睡眠 demo 可先用内存存储，但不能作为生产实现 |
 | Elicitation | 已实现并通过 CI | 导入工具先请求用户明确确认；2026-07-28 使用 input_required，兼容旧协议通过 SDK legacy shim |
 | Progress | 已实现并通过 CI | 通过 notifications/progress 报告读取文件、提交后端、返回结果三个阶段；不会伪造后端内部处理百分比 |
 | Authentication | 待实现 | 当前仅绑定 localhost，不可直接暴露公网 |
