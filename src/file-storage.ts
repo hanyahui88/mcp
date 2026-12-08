@@ -37,7 +37,7 @@ export class FileStorage {
     if (!originalName?.trim()) throw new Error("缺少文件名。");
     if (bytes.length > config.upload.maxFileSizeBytes) throw new Error("文件大小超过限制。");
 
-    const safeName = path.basename(originalName).replace(/[\r\n\0]/g, "");
+    const safeName = path.posix.basename(originalName.replaceAll("\\\\", "/")).replace(/[\r\n\0]/g, "");
     const lowerName = safeName.toLowerCase();
     const extension = path.extname(lowerName);
     if (extension !== ".xlsx" && extension !== ".xls") {
