@@ -159,9 +159,9 @@ curl -X POST http://127.0.0.1:8081/api/files \
 
 前两项并不自动意味着第三项成立。Node.js 语言或 SDK v2 本身不能让 Claude 客户端获得尚未开放的文件传输能力。
 
-截至本次迁移，MCP 官方 File Uploads and Downloads 扩展仍处于实验/草案阶段，官方说明暂无参考实现；Claude 帮助中心也说明自定义 MCP 连接器暂不支持连接器文件传输。故当前可用方式仍是受控客户端调用 /api/files 上传，或 curl/自建上传页面。不能宣称拖入 Claude 对话框的附件已自动直传。
+截至 2026-12-08，MCP 官方 File Uploads and Downloads 扩展仍是实验性草案，官方尚无参考实现。Anthropic 在 2026-11-24 表示 File Uploads 将逐步推出；但当前帮助中心明确指出：文件传输 Beta 只适用于目录内已支持文件传输的连接器，用户自行添加的自定义连接器和 MCP Server 暂不支持。故本项目即使实现草案协议，也不能保证 Claude Desktop 当前会把聊天附件直接传给本项目。当前可用方式仍是独立上传页面/API，或等待 Claude 对自定义 MCP 的文件传输开放。
 
-后续当 Claude 客户端、连接器资格和 MCP 文件扩展实现可用时，再按正式扩展协议增加 FileInput 参数、上传握手和带外传输；不要用普通 URL/fileId 参数伪装成原生扩展。
+后续当 Claude 对自定义 MCP Server 开放文件传输、MCP 文件扩展稳定且 SDK 支持后，再按正式扩展协议增加 FileInput 参数、上传握手和带外传输；不要用普通 URL/fileId 参数伪装成原生扩展。
 
 ## 8. 安全与可靠性
 
@@ -230,7 +230,8 @@ mcp/
 - [ ] 增加持久化文件元数据、启动恢复和文件孤儿清理。
 - [ ] 优化大文件流式上传和转发。
 - [ ] 实现 Tasks、Elicitation、Progress。
-- [ ] 评估并在客户端具备能力后实现 MCP 原生 File Uploads 扩展。
+- [ ] 跟踪 Claude File Uploads Beta：目前用户自定义 MCP Server 不在支持范围内。
+- [ ] 待客户端开放自定义 MCP 文件传输且扩展稳定/SDK 支持后，实现 MCP 原生 File Uploads。
 - [ ] 正式远程部署前实现 OAuth/Token 认证、用户隔离、审计和限流。
 
 ### 每次开发后的维护要求
