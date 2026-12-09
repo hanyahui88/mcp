@@ -3,6 +3,7 @@
  *
  * POST /api/agent 接收任务并连接配置的 MCP Server。默认仅监听 127.0.0.1；
  * 远程部署必须在反向代理层配置 TLS、身份认证、限流和访问审计。
+ * HTTP 模式不具备交互式确认 UI，因此所有 Elicitation 默认拒绝，不执行副作用操作。
  */
 import "dotenv/config";
 import express from "express";
@@ -21,8 +22,10 @@ app.post("/api/agent", async (req, res) => {
     return;
   }
   const controller = new AbortController();
-  // Express 请求关闭时中止尚未完成的模型/MCP 操作；副作用是否已提交仍以服务端结果为准。
-  req.on("close", () => controller.abort(new Error("客户端已断开连接。")));
+  // 仅在响应连接异常关闭时取消，避免正常接收完请求体后误取消任务。
+  res.on("close", () => {
+    if (!res.writableEnded) controller.abort(new Error("客户端已断开连接。"));
+  });
   let connection: Awaited<ReturnType<typeof connectMcp>> | undefined;
   try {
     connection = await connectMcp(
