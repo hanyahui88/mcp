@@ -373,3 +373,10 @@ HTTP 入口仅适合本机/受控内网集成；公网部署前必须补齐 TLS�
 - Provider 的自动化测试只证明协议转换和工具调用历史格式，不证明真实服务商可用。
 - 必须在部署者自己的环境配置 Key 后分别执行真实 API 联调；CI 不读取或要求提交真实密钥。
 - 真实商标导入仍需由用户在 CLI 明确确认，MCP Server 的 Qdstoken 不进入模型上下文。
+
+
+### Claude Provider 补充
+
+已增加 `src/providers/claude.ts`，直接适配 Anthropic 原生 Messages API（`POST /v1/messages`），不是把 Claude 当成 OpenAI 兼容接口处理。该适配器负责 system 字段、`input_schema` 工具定义、assistant `tool_use` block 与 user `tool_result` block 的消息转换。配置项为 `MODEL_PROVIDER=claude`、`ANTHROPIC_API_KEY`、`ANTHROPIC_MODEL`，可选 `ANTHROPIC_BASE_URL`。
+
+新增 `tests/claude-provider.test.js` 覆盖 Claude 原生工具调用消息往返，`tests/runtime-mcp.test.js` 使用官方 InMemoryTransport 验证 MCP Client Tool Executor。测试仍使用 Mock/内存服务，不等于真实 Claude API 或真实商标仓库导入验收。
