@@ -26,7 +26,14 @@ export const config = {
     batchImportPath: nonEmpty("WAREHOUSE_API_BATCH_IMPORT_PATH", "/warehouse/warehouse/batchImport"),
     fileField: nonEmpty("WAREHOUSE_IMPORT_FILE_FIELD", "file"),
     typeField: process.env.WAREHOUSE_IMPORT_TYPE_FIELD ?? "type",
-    timeoutMs: positiveInteger("WAREHOUSE_API_TIMEOUT_MS", 600_000)
+    timeoutMs: positiveInteger("WAREHOUSE_API_TIMEOUT_MS", 600_000),
+    // 后端 batchImportCheck 强制要求的导入身份，缺失会返回 A0004 而不是解析文件。
+    // userId 为 SwAesUtils 加密后的密文；userPhone 属敏感信息，仅存于本机 .env。
+    identity: {
+      userId: (process.env.WAREHOUSE_IMPORT_USER_ID ?? "").trim(),
+      agencyId: (process.env.WAREHOUSE_IMPORT_AGENCY_ID ?? "").trim(),
+      agencyName: (process.env.WAREHOUSE_IMPORT_AGENCY_NAME ?? "").trim()
+    }
   },
   auth: {
     // Token 文件仅存放在服务端本机数据目录，不通过环境变量配置。
