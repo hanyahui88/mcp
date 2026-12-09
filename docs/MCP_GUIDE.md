@@ -468,4 +468,4 @@ curl http://127.0.0.1:8090/api/skills
 
 ### 回归约束
 
-新增 `tests/provider-factory.test.js` 验证未设置 `MODEL_PROVIDER` 时不创建 Provider，只有显式选择供应商后才校验对应 Key。MCP Server 入口不得引入 Provider Factory 或任何供应商适配器。
+新增 `tests/provider-factory.test.js` 验证未设置 `MODEL_PROVIDER` 时不创建 Provider，只有显式选择供应商后才校验对应 Key；同时检查编译后的 MCP Server 入口不包含 Provider Factory、供应商适配器或模型密钥环境变量引用。
