@@ -5,6 +5,7 @@
 import { DeepSeekProvider } from "../providers/deepseek.js";
 import { ClaudeProvider } from "../providers/claude.js";
 import { QwenProvider } from "../providers/qwen.js";
+import { OpenAICompatibleProvider } from "../providers/openai-compatible.js";
 import type { ModelProvider } from "./types.js";
 
 function required(name: string): string {
@@ -28,6 +29,13 @@ export function createProviderFromEnv(): ModelProvider {
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 600000) {
     throw new Error("MODEL_TIMEOUT_MS 必须是 1000 到 600000 之间的整数。");
   }
+  // 通用兼容模式：新增兼容 OpenAI Chat Completions 的服务商只需填 Base URL/Key/模型名。
+  if (provider === "openai-compatible") return new OpenAICompatibleProvider({
+    apiKey: required("OPENAI_COMPATIBLE_API_KEY"),
+    model: required("OPENAI_COMPATIBLE_MODEL"),
+    baseUrl: required("OPENAI_COMPATIBLE_BASE_URL"),
+    timeoutMs
+  });
   if (provider === "qwen") return new QwenProvider({
     apiKey: required("QWEN_API_KEY"), model: required("QWEN_MODEL"),
     baseUrl: required("QWEN_BASE_URL"), timeoutMs
@@ -48,5 +56,5 @@ export function createProviderFromEnv(): ModelProvider {
       reasoningEffort: effort
     });
   }
-  throw new Error("MODEL_PROVIDER 仅支持 qwen、deepseek 或 claude。");
+  throw new Error("MODEL_PROVIDER 支持 openai-compatible、qwen、deepseek 或 claude。");
 }
