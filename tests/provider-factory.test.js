@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { createProviderFromEnv, hasModelProviderConfigured } from "../dist/runtime/provider-factory.js";
 
 // 验证默认环境不启用任何模型厂商，避免 MCP/Runtime 的基础能力被模型 Key 阻断。
@@ -8,6 +9,11 @@ const previousQwenModel = process.env.QWEN_MODEL;
 const previousQwenUrl = process.env.QWEN_BASE_URL;
 
 try {
+  // MCP Server 编译入口不得引用 Runtime Provider 或模型厂商配置，防止依赖边界回退。
+  const mcpEntrypoint = await readFile(new URL("../dist/index.js", import.meta.url), "utf8");
+  assert.doesNotMatch(mcpEntrypoint, /provider-factory|providers\\//);
+  assert.doesNotMatch(mcpEntrypoint, /MODEL_PROVIDER|QWEN_API_KEY|DEEPSEEK_API_KEY|ANTHROPIC_API_KEY/);
+
   delete process.env.MODEL_PROVIDER;
   delete process.env.QWEN_API_KEY;
   delete process.env.QWEN_MODEL;
