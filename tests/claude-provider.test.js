@@ -30,9 +30,9 @@ async function testClaudeToolUseAndResultMapping() {
     assert.equal(result.toolCalls?.[0]?.id, "toolu_1");
     assert.equal(captured.system, "safe");
     assert.equal(captured.tools[0].input_schema.type, "object");
-    assert.equal(captured.messages[1].content[0].type, "tool_use");
-    assert.equal(captured.messages[2].content[0].type, "tool_result");
-    assert.equal(captured.messages[2].content[0].tool_use_id, "toolu_old");
+    assert.equal(captured.messages[0].content[0].type, "tool_use");
+    assert.equal(captured.messages[1].content[0].type, "tool_result");
+    assert.equal(captured.messages[1].content[0].tool_use_id, "toolu_old");
   } finally {
     globalThis.fetch = originalFetch;
   }
