@@ -5,6 +5,7 @@
  * Qwen Base URL 由部署者按百炼 Workspace/地域填写。
  */
 import { DeepSeekProvider } from "../providers/deepseek.js";
+import { ClaudeProvider } from "../providers/claude.js";
 import { QwenProvider } from "../providers/qwen.js";
 import type { ModelProvider } from "./types.js";
 
@@ -29,6 +30,14 @@ export function createProviderFromEnv(): ModelProvider {
       timeoutMs
     });
   }
+  if (provider === "claude") {
+    return new ClaudeProvider({
+      apiKey: required("ANTHROPIC_API_KEY"),
+      model: required("ANTHROPIC_MODEL"),
+      baseUrl: process.env.ANTHROPIC_BASE_URL?.trim() || "https://api.anthropic.com",
+      timeoutMs
+    });
+  }
   if (provider === "deepseek") {
     return new DeepSeekProvider({
       apiKey: required("DEEPSEEK_API_KEY"),
@@ -37,5 +46,5 @@ export function createProviderFromEnv(): ModelProvider {
       timeoutMs
     });
   }
-  throw new Error("MODEL_PROVIDER 仅支持 qwen 或 deepseek。");
+  throw new Error("MODEL_PROVIDER 仅支持 qwen、deepseek 或 claude。");
 }
