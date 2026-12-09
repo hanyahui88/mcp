@@ -51,3 +51,74 @@ async function testProviderPreservesToolCallPairing() {
 }
 await testProviderMapsToolCallsAndHistory();
 await testProviderPreservesToolCallPairing();
+
+
+import { DeepSeekProvider } from "../dist/providers/deepseek.js";
+
+/** Mock SSE 测试覆盖分片文本与函数参数拼接，不调用真实模型服务。 */
+async function testOpenAICompatibleStreaming() {
+  const frames = [
+    { choices: [{ delta: { content: "你好" } }] },
+    { choices: [{ delta: { tool_calls: [{ index: 0, id: "call_", type: "function", function: { name: "pi", arguments: "{\\"v\\"" } }] } }] },
+    { choices: [{ delta: { tool_calls: [{ index: 0, id: "1", function: { name: "ng", arguments: ":1}" } }] } }] },
+    { choices: [{ finish_reason: "tool_calls", delta: {} }] }
+  ].map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join("") + "data: [DONE]\n\n";
+  globalThis.fetch = async (_url, init) => {
+    assert.equal(JSON.parse(init.body).stream, true);
+    return new Response(frames, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  };
+  try {
+    const provider = new OpenAICompatibleProvider({
+      apiKey: "test-only-secret", baseUrl: "https://example.test/v1", model: "mock"
+    });
+    const deltas = [];
+    const result = await provider.stream({
+      messages: [{ role: "user", content: "ping" }],
+      tools: [{ name: "ping", description: "ping", inputSchema: { type: "object" } }],
+      onEvent: (event) => deltas.push(event.delta)
+    });
+    assert.equal(deltas.join(""), "你好");
+    assert.equal(result.toolCalls?.[0]?.name, "ping");
+    assert.deepEqual(result.toolCalls?.[0]?.arguments, { v: 1 });
+  } finally { globalThis.fetch = originalFetch; }
+}
+
+/** DeepSeek 思考模式必须保留 reasoning_content，并在后续工具轮次原样回传。 */
+async function testDeepSeekThinkingRoundTrip() {
+  const requests = [];
+  globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    requests.push(body);
+    return new Response(JSON.stringify({ choices: [{
+      finish_reason: "tool_calls",
+      message: {
+        content: "准备查询",
+        reasoning_content: "private-reasoning-fragment",
+        tool_calls: [{ id: "call-1", type: "function", function: { name: "ping", arguments: "{}" } }]
+      }
+    }] }), { status: 200 });
+  };
+  try {
+    const provider = new DeepSeekProvider({
+      apiKey: "test-only-secret", model: "deepseek-flash", thinkingEnabled: true, reasoningEffort: "high"
+    });
+    const first = await provider.generate({
+      messages: [{ role: "user", content: "ping" }],
+      tools: [{ name: "ping", description: "ping", inputSchema: { type: "object" } }]
+    });
+    assert.equal(first.reasoningContent, "private-reasoning-fragment");
+    await provider.generate({
+      messages: [
+        { role: "user", content: "ping" },
+        { role: "assistant", content: first.content ?? "", reasoningContent: first.reasoningContent, toolCalls: first.toolCalls },
+        { role: "tool", toolCallId: "call-1", content: "pong" }
+      ],
+      tools: [{ name: "ping", description: "ping", inputSchema: { type: "object" } }]
+    });
+    assert.deepEqual(requests[0].thinking, { type: "enabled" });
+    assert.equal(requests[0].reasoning_effort, "high");
+    assert.equal(requests[1].messages[1].reasoning_content, "private-reasoning-fragment");
+  } finally { globalThis.fetch = originalFetch; }
+}
+await testOpenAICompatibleStreaming();
+await testDeepSeekThinkingRoundTrip();
