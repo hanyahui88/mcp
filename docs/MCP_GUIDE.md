@@ -189,6 +189,18 @@ src/
 
 后续新增或修改的代码、接口、类型、测试必须提供充分准确的中文注释，说明模块职责、关键参数/返回值、业务流程、安全边界、协议兼容原因和重要断言。无需为显而易见的简单语句添加冗余注释；注释必须与实现一致，且不得包含密钥或 Token。具体规范见架构决策文档。
 
+### 本轮 Runtime 核心实现进展
+
+本轮已开始落地模型无关 Runtime 的第一阶段：
+
+- 新增 `src/skills/runtime.ts`：通过官方 `SkillsClient` 发现并读取远端 Skill，不手工实现协议请求；读取时由 SDK 校验文件摘要和 frontmatter。
+- 新增 `src/runtime/types.ts`：定义与模型厂商无关的消息、工具、响应、Provider 和 Tool Executor 契约。
+- 新增 `src/runtime/agent.ts`：实现有最大轮数限制的模型工具调用循环；只允许调用显式声明的工具，并在每轮调用前检查取消信号。
+- 新增 `tests/runtime.test.js`：使用 Mock Provider 验证工具调用循环、拒绝未声明工具和基础 Skill 匹配。
+- 更新 `tests/mcp-smoke.test.js`：通过官方 `SkillsClient` 验证服务端能力声明、`skills/list`、`SKILL.md` 读取和 SDK 摘要验证。
+
+当前 Runtime 仍是可测试的核心骨架，不包含真实 Qwen/DeepSeek API Provider，也未提供完整 CLI/HTTP Agent 入口。真实模型 API 的工具调用行为必须单独联调后才能标记为支持。
+
 ## 8. Claude 文件上传的真实限制
 
 
