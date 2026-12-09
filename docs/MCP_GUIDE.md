@@ -150,7 +150,47 @@ curl -X POST http://127.0.0.1:8081/api/files \
 | Authentication | 已实现本机手动 Token 授权代码，待本机验收 | URL Elicitation 打开 /auth；Token 以 Qdstoken 请求头发送；凭证文件 0600/目录 0700；不等于磁盘加密 |
 | 持久化上传元数据 | 待实现 | 当前 fileId 元数据保存在内存 |
 
-## 7. Claude 文件上传的真实限制
+
+## 7. 模型无关 MCP Skills 平台（方案 C）
+
+本项目已确定采用 **标准 MCP Skills 发布 + 独立模型无关 Skill Runtime** 的双轨架构。目标是既保留标准 MCP 客户端直接连接 MCP Server 的能力，也通过独立 Runtime 让 Qwen、DeepSeek、Claude 等不同模型使用同一套 Skill。
+
+### 架构职责
+
+- **MCP Server**：负责发布 Skills、Tools、Resources、Prompts；执行业务参数校验、认证、授权、用户确认和副作用控制。不负责选择模型，也不保存模型供应商 API Key。
+- **Skill Runtime**：作为 MCP Client 连接 Server，负责 Skills 发现、匹配、加载、上下文构造、模型调用和 MCP Tool 执行编排。
+- **Provider Adapter**：隔离不同模型 API 的请求/响应差异。Qwen、DeepSeek 和 OpenAI-compatible API 是目标接入对象，但必须逐一通过真实 API 集成测试后才能标记为已验证。
+- **Skill**：提供任务指引，不是权限凭证。加载 Skill 不会绕过 Tool 的认证、授权和用户确认。
+
+模型本身通常不直接连接 MCP Server；由 Runtime/MCP Client 处理协议交互，再把必要的 Skill 指令和工具结果交给模型。不同客户端是否能直接加载服务端 Skills，取决于客户端是否实现对应 Skills 扩展，不能仅凭服务端已发布就推断所有客户端均支持。
+
+详细架构、协议边界、安全要求、中文注释规范和分阶段实施计划见 [模型无关 MCP Skills 平台架构决策](./SKILL_RUNTIME_ARCHITECTURE.md)。
+
+### 当前实现状态
+
+- MCP Server 已使用官方 SDK Skills Extension 加载 `skills/trademark-import/SKILL.md` 并执行 `skills.attach(server)`。
+- 当前 MCP smoke test 已覆盖 Tools、Resources、Prompts、导入确认和 Progress。
+- **Skills discovery/get 自动化测试尚未实现**，不能把现有 Prompt 测试视为 Skills 协议验收。
+- 独立 Skill Runtime、Provider Adapter、Qwen/DeepSeek 模型接入尚未实现。
+- Claude Code + 第三方 API 中转 + Qwen 的原生 Skill 加载能力不能仅凭版本号推断；需依据客户端实际支持条件验证。Runtime 将提供不依赖 Claude Code 原生 Skill 机制的替代路径。
+
+### 目标目录结构（规划）
+
+```text
+src/
+├── skills/       # Skills 发现、加载与匹配
+├── runtime/      # Agent 执行循环、上下文构造、工具执行
+└── providers/    # 模型适配接口及 Qwen、DeepSeek 等 Provider
+```
+
+以上为目标规划，不代表目录或功能已实现。实施时按阶段提交并逐项验收。
+
+### 代码注释要求
+
+后续新增或修改的代码、接口、类型、测试必须提供充分准确的中文注释，说明模块职责、关键参数/返回值、业务流程、安全边界、协议兼容原因和重要断言。无需为显而易见的简单语句添加冗余注释；注释必须与实现一致，且不得包含密钥或 Token。具体规范见架构决策文档。
+
+## 8. Claude 文件上传的真实限制
+
 
 必须区分三件事：
 
