@@ -385,3 +385,46 @@ HTTP 入口仅适合本机/受控内网集成；公网部署前必须补齐 TLS�
 ### 自动化测试补充
 
 Claude Provider 的消息顺序测试覆盖 Runtime 内部消息映射到 Anthropic 对话消息后的真实索引顺序；MCP Executor 使用内存 MCP Server 验证工具调用与错误处理。CI 结果以 PR 最新提交对应的 Actions 为准。
+
+
+## 13. 模型通用接入、流式响应与 DeepSeek 思考模式
+
+### 通用模型接入
+
+新增 `MODEL_PROVIDER=openai-compatible` 通用 Provider。凡是兼容 OpenAI Chat Completions function calling 子集的服务商，通常只需配置：
+
+```bash
+MODEL_PROVIDER=openai-compatible
+OPENAI_COMPATIBLE_API_KEY=...
+OPENAI_COMPATIBLE_MODEL=模型名称
+OPENAI_COMPATIBLE_BASE_URL=https://服务商地址/v1
+```
+
+无需为每个兼容模型新增 TypeScript 代码。若服务商使用 Anthropic Messages、OpenAI Responses 或其他非兼容协议，则需要对应协议适配器；不能仅通过修改 Base URL 假设协议兼容。
+
+### 流式输出
+
+- OpenAI Chat Completions 兼容 Provider（包括 Qwen、DeepSeek 和通用兼容 Provider）支持 SSE 流式响应。
+- CLI 自动逐段打印最终回答；不支持 stream 的 Provider 自动回退非流式请求。
+- HTTP 新增 `POST /api/agent/stream`，使用 SSE 的 `token`、`done`、`error` 事件。
+- 模型流式工具调用参数会先按 index 拼接完整，完成 JSON 解析和工具名校验后才调用 MCP Tool；不会把不完整 JSON 传给工具。
+- DeepSeek reasoning_content 不通过 CLI/SSE 暴露，只作为多轮工具调用的协议续接字段保存。
+
+### DeepSeek 思考模式
+
+```bash
+MODEL_PROVIDER=deepseek
+DEEPSEEK_API_KEY=...
+DEEPSEEK_MODEL=deepseek-flash
+DEEPSEEK_THINKING_ENABLED=true
+DEEPSEEK_REASONING_EFFORT=high # low / high / max
+```
+
+思考模式默认开启。关闭时设置 `DEEPSEEK_THINKING_ENABLED=false`。启用时 Provider 保存响应中的 `reasoning_content`，并在后续携带 tools 的请求中回传；不得只保存普通 content，否则 DeepSeek 思考模式下的多轮工具调用可能被 API 拒绝。
+
+### 当前协议支持边界
+
+- Qwen / DeepSeek / OpenAI-compatible：支持 Chat Completions SSE 与 function tool calling；具体服务商是否完整支持工具流式调用仍需真实 API 验证。
+- Claude 原生 Messages Provider：目前仍走非流式调用，尚未实现 Anthropic SSE 事件解析。
+- DeepSeek 思考内容只在内部按 API 协议续接，不对用户端展示。
+- Mock SSE 和 reasoning round-trip 测试不等于真实模型 API E2E。
