@@ -4,6 +4,10 @@
 - 日期：2026-12-09
 - 关联：SPEC V2.7、DATABASE-DESIGN V2.7
 
+## 状态说明
+
+PostgreSQL + Drizzle 是已确认的目标工程基础设施，但当前仓库尚未完成数据库依赖、Schema、迁移和 RLS 实现；这些工作由独立工程 PR 落地。
+
 ## 背景
 
 公共 SaaS 采用共享应用和共享 PostgreSQL，需要在 Repository 条件之外提供数据库层租户隔离，并保证连接池复用不会串租户。
