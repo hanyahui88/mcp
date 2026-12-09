@@ -199,7 +199,9 @@ src/
 - 新增 `tests/runtime.test.js`：使用 Mock Provider 验证工具调用循环、拒绝未声明工具和基础 Skill 匹配。
 - 更新 `tests/mcp-smoke.test.js`：通过官方 `SkillsClient` 验证服务端能力声明、`skills/list`、`SKILL.md` 读取和 SDK 摘要验证。
 
-当前 Runtime 仍是可测试的核心骨架，不包含真实 Qwen/DeepSeek API Provider，也未提供完整 CLI/HTTP Agent 入口。真实模型 API 的工具调用行为必须单独联调后才能标记为支持。
+当前 Runtime 是可测试的核心骨架，不包含真实 Qwen/DeepSeek API Provider，也未提供完整 CLI/HTTP Agent 入口。真实模型 API 的工具调用行为必须单独联调后才能标记为支持。
+
+本轮 GitHub Actions Node 22 CI Run #80 已通过：TypeScript 构建成功，Skills 协议 Smoke Test、Runtime Mock Provider 测试和原有文件存储测试全部通过（Node Test 汇总 6 项通过，0 项失败）；npm audit 报告 0 vulnerabilities。
 
 ## 8. Claude 文件上传的真实限制
 
