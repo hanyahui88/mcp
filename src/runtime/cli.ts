@@ -43,8 +43,20 @@ if (!userMessage) {
     }
   );
   try {
-    const result = await runSkillTask(connection.client, createProviderFromEnv(), userMessage);
-    process.stdout.write(result.answer + "\n");
+    // 支持 stream 的 Provider 逐段输出最终文本；不支持的 Provider 自动回退普通响应。
+    let streamed = false;
+    const result = await runSkillTask(
+      connection.client,
+      createProviderFromEnv(),
+      userMessage,
+      undefined,
+      (event) => {
+        streamed = true;
+        process.stdout.write(event.delta);
+      }
+    );
+    if (!streamed) process.stdout.write(result.answer);
+    process.stdout.write("\n");
   } finally {
     await connection.close();
     terminal.close();
