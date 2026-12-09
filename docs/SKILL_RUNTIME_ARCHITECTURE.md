@@ -199,3 +199,27 @@ src/
 - 已新增 Runtime 基础模块：远端 Skill 发现/加载、模型无关 Provider/Tool 类型、受轮数限制的 Agent 工具调用循环及确定性 Skill 匹配。
 - Mock Provider 自动化测试已加入；真实 Qwen/DeepSeek Provider、CLI/HTTP Agent 入口和真实模型联调仍未实现。
 - Claude Code 使用第三方中转和 Qwen 时，不能据此推断 Claude Code 原生 Skills 一定可用；应以实际客户端支持矩阵和协议测试为准。
+
+
+## 11. 当前实现进展（2026-12-09）
+
+在阶段 1 的 Runtime 核心基础上，已新增：
+
+- Qwen Provider、DeepSeek Provider，以及共享的 OpenAI Chat Completions 兼容协议适配器。
+- 官方 MCP Client Streamable HTTP 连接工厂和 MCP Tool Executor。
+- 远端 Skills 发现、确定性匹配、服务端工具清单读取和 Agent 运行服务。
+- 交互式 CLI 与独立 HTTP 入口。
+- MCP Elicitation 处理：CLI 通过终端让用户确认；HTTP 无交互 UI 时默认 cancel；任何入口都不得自动批准有副作用的商标导入。
+- Tool Call 历史按 Chat Completions 要求保留 assistant tool_calls 与紧随其后的 tool 结果消息。
+- Provider mock 测试覆盖工具定义、工具调用解析和多轮工具调用消息配对。
+
+### 尚未验收/当前限制
+
+1. 当前 Qwen/DeepSeek 仅实现 Chat Completions 非流式工具调用子集；尚未实现 Responses API、流式事件、Claude 原生 Messages API、图像/文件输入。
+2. DeepSeek 默认关闭 thinking；若将来支持 thinking，必须扩展 RuntimeMessage 以无损保存 reasoning_content 和其他必要响应字段。
+3. Qwen Base URL 需按用户的百炼 Workspace 和地域配置；不能用一个通用域名猜测所有地域。
+4. HTTP API 当前无用户身份认证，仅默认 loopback 监听；不可直接暴露公网。
+5. HTTP 入口无交互式确认界面，因此需要 Elicitation 的有副作用工具调用会被取消；CLI 提供明确终端确认。
+6. Provider 自动化测试使用 Mock fetch，不是 Qwen/DeepSeek 真实 API E2E；真实联调待用户在本机配置密钥后执行。
+7. Runtime 目前每个 HTTP 请求新建 MCP Client 连接，不维护持久会话和多轮用户对话状态。
+8. 工具参数由模型返回后会做 JSON 对象与工具名检查，但当前尚未在 Runtime 端对 JSON Schema 做二次验证；MCP Server 仍负责最终参数校验。后续应增加 Schema 验证或复用 SDK 工具定义校验。
