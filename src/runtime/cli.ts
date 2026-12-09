@@ -3,9 +3,11 @@
  * Runtime CLI 入口。
  *
  * 用法：npm run runtime:cli -- "请检查 MCP 服务状态"
- * 连接地址、模型和密钥通过环境变量提供；不会把密钥写入命令行参数。
+ * 模型密钥只通过环境变量配置；Elicitation 在终端中逐次征求用户确认。
  */
 import "dotenv/config";
+import { createInterface } from "node:readline/promises";
+import { stdin, stdout } from "node:process";
 import { connectMcp } from "./connect.js";
 import { createProviderFromEnv } from "./provider-factory.js";
 import { runSkillTask } from "./service.js";
@@ -15,14 +17,36 @@ if (!userMessage) {
   console.error('用法：npm run runtime:cli -- "请输入要执行的任务"');
   process.exitCode = 2;
 } else {
+  const terminal = createInterface({ input: stdin, output: stdout });
   const connection = await connectMcp(
     process.env.MCP_SERVER_URL ?? "http://127.0.0.1:8081/mcp",
-    process.env.MCP_BEARER_TOKEN
+    process.env.MCP_BEARER_TOKEN,
+    async (request) => {
+      const params = request.params;
+      console.error("\nMCP 服务请求用户操作：", params.message);
+      if (params.mode === "url") {
+        if (!params.url) return { action: "cancel" };
+        console.error("请在浏览器打开以下地址完成安全授权：", params.url);
+        const answer = (await terminal.question("完成授权后输入 yes 继续，其他输入取消：")).trim().toLowerCase();
+        return answer === "yes" ? { action: "accept" } : { action: "cancel" };
+      }
+
+      const answer = (await terminal.question("确认执行该操作？输入 yes 才会继续：")).trim().toLowerCase();
+      if (answer !== "yes") return { action: "decline" };
+      // 当前商标导入确认表单只包含 confirm 布尔字段；不对任意表单猜测并填充内容。
+      const schema = params.requestedSchema;
+      const properties = schema && typeof schema === "object"
+        ? (schema as { properties?: Record<string, unknown> }).properties
+        : undefined;
+      if (!properties || !("confirm" in properties)) return { action: "decline" };
+      return { action: "accept", content: { confirm: true } };
+    }
   );
   try {
     const result = await runSkillTask(connection.client, createProviderFromEnv(), userMessage);
     process.stdout.write(result.answer + "\n");
   } finally {
     await connection.close();
+    terminal.close();
   }
 }
