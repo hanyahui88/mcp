@@ -1,9 +1,8 @@
 /**
- * 独立 Runtime HTTP API 入口。
+ * 独立 Runtime HTTP API。
  *
- * POST /api/agent 接收任务并连接配置的 MCP Server。默认仅监听 127.0.0.1；
- * 远程部署必须在反向代理层配置 TLS、身份认证、限流和访问审计。
- * HTTP 模式不具备交互式确认 UI，因此所有 Elicitation 默认拒绝，不执行副作用操作。
+ * 默认仅监听 loopback；公网部署必须增加 TLS、身份认证、限流和审计。
+ * 普通 HTTP 与 SSE 两种入口均不提供用户确认 UI，Elicitation 默认取消。
  */
 import "dotenv/config";
 import express from "express";
@@ -15,32 +14,75 @@ const app = express();
 app.use(express.json({ limit: "64kb" }));
 app.get("/health", (_req, res) => res.json({ status: "ok", service: "mcp-skill-runtime" }));
 
-app.post("/api/agent", async (req, res) => {
-  const message = req.body?.message;
-  if (typeof message !== "string" || !message.trim() || message.length > 20_000) {
-    res.status(400).json({ error: "message 必须是 1 到 20000 字符的字符串。" });
-    return;
-  }
+/** 校验统一的用户任务输入，限制长度以控制上下文与资源消耗。 */
+function readMessage(body: unknown): string | undefined {
+  if (!body || typeof body !== "object") return undefined;
+  const message = (body as { message?: unknown }).message;
+  return typeof message === "string" && message.trim() && message.length <= 20_000
+    ? message.trim()
+    : undefined;
+}
+
+/** 绑定响应断开取消信号，避免客户端已离开后继续请求模型。 */
+function abortOnDisconnect(res: express.Response): AbortController {
   const controller = new AbortController();
-  // 仅在响应连接异常关闭时取消，避免正常接收完请求体后误取消任务。
   res.on("close", () => {
     if (!res.writableEnded) controller.abort(new Error("客户端已断开连接。"));
   });
+  return controller;
+}
+
+app.post("/api/agent", async (req, res) => {
+  const message = readMessage(req.body);
+  if (!message) { res.status(400).json({ error: "message 必须是 1 到 20000 字符的字符串。" }); return; }
+  const controller = abortOnDisconnect(res);
   let connection: Awaited<ReturnType<typeof connectMcp>> | undefined;
   try {
     connection = await connectMcp(
       process.env.MCP_SERVER_URL ?? "http://127.0.0.1:8081/mcp",
       process.env.MCP_BEARER_TOKEN
     );
-    const result = await runSkillTask(connection.client, createProviderFromEnv(), message.trim(), controller.signal);
+    const result = await runSkillTask(connection.client, createProviderFromEnv(), message, controller.signal);
     if (!res.headersSent) res.json({ answer: result.answer, toolCalls: result.toolCalls });
   } catch (error) {
-    if (!res.headersSent) res.status(502).json({
-      error: error instanceof Error ? error.message : "Runtime 执行失败。"
-    });
-  } finally {
-    await connection?.close().catch(() => undefined);
-  }
+    if (!res.headersSent) res.status(502).json({ error: error instanceof Error ? error.message : "Runtime 执行失败。" });
+  } finally { await connection?.close().catch(() => undefined); }
+});
+
+/** SSE 端点只发送最终回答文本增量，不向客户端发送 DeepSeek reasoning_content。 */
+app.post("/api/agent/stream", async (req, res) => {
+  const message = readMessage(req.body);
+  if (!message) { res.status(400).json({ error: "message 必须是 1 到 20000 字符的字符串。" }); return; }
+  const controller = abortOnDisconnect(res);
+  let connection: Awaited<ReturnType<typeof connectMcp>> | undefined;
+  try {
+    connection = await connectMcp(
+      process.env.MCP_SERVER_URL ?? "http://127.0.0.1:8081/mcp",
+      process.env.MCP_BEARER_TOKEN
+    );
+    res.status(200);
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders();
+    const result = await runSkillTask(
+      connection.client,
+      createProviderFromEnv(),
+      message,
+      controller.signal,
+      (event) => res.write(`event: token\ndata: ${JSON.stringify(event)}\n\n`)
+    );
+    if (!controller.signal.aborted) {
+      res.write(`event: done\ndata: ${JSON.stringify({ answer: result.answer, toolCalls: result.toolCalls })}\n\n`);
+      res.end();
+    }
+  } catch (error) {
+    if (!res.headersSent) res.status(502).json({ error: error instanceof Error ? error.message : "Runtime 执行失败。" });
+    else if (!controller.signal.aborted) {
+      res.write(`event: error\ndata: ${JSON.stringify({ error: error instanceof Error ? error.message : "Runtime 执行失败。" })}\n\n`);
+      res.end();
+    }
+  } finally { await connection?.close().catch(() => undefined); }
 });
 
 const host = process.env.RUNTIME_HOST ?? "127.0.0.1";
