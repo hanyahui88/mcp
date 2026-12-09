@@ -11,7 +11,7 @@
 ## 决策
 
 1. PostgreSQL 为业务主数据库。
-2. Drizzle ORM 作为目标 ORM 和迁移工具；具体 Driver/连接池需先验证事务能力。
+2. Drizzle ORM 作为目标 ORM 和唯一 Schema 迁移工具；具体 Driver/连接池需先验证事务能力。PostgreSQL + Drizzle 属于目标工程基础设施，当前尚未落地。
 3. 租户表使用 tenant_id、复合唯一约束和复合外键。
 4. 使用 RLS，事务内 SET LOCAL app.current_tenant_id。
 5. 所有租户访问通过 withTenantContext(tenantId, tx) 执行。
