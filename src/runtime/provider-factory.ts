@@ -23,8 +23,26 @@ function booleanEnv(name: string, fallback: boolean): boolean {
   throw new Error(`${name} 必须是 true/false。`);
 }
 
-export function createProviderFromEnv(): ModelProvider {
-  const provider = (process.env.MODEL_PROVIDER ?? "qwen").toLowerCase();
+/**
+ * 检测是否显式启用了模型适配器。
+ *
+ * 未设置 MODEL_PROVIDER 表示 Runtime 处于“仅 MCP 客户端”模式；
+ * 这种情况下可连接服务端并发现 Skills，但不会初始化任何模型 Provider。
+ */
+export function hasModelProviderConfigured(): boolean {
+  return Boolean(process.env.MODEL_PROVIDER?.trim());
+}
+
+/**
+ * 根据环境变量按需创建模型 Provider。
+ *
+ * @returns 未启用模型适配器时返回 undefined；显式启用后返回对应 Provider。
+ * @throws 已选择模型但缺少必要配置、配置格式无效或供应商不受支持时抛出异常。
+ */
+export function createProviderFromEnv(): ModelProvider | undefined {
+  const configuredProvider = process.env.MODEL_PROVIDER?.trim();
+  if (!configuredProvider) return undefined;
+  const provider = configuredProvider.toLowerCase();
   const timeoutMs = Number(process.env.MODEL_TIMEOUT_MS ?? "90000");
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 600000) {
     throw new Error("MODEL_TIMEOUT_MS 必须是 1000 到 600000 之间的整数。");
