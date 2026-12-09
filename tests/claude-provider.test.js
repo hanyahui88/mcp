@@ -38,3 +38,39 @@ async function testClaudeToolUseAndResultMapping() {
   }
 }
 await testClaudeToolUseAndResultMapping();
+
+
+/** Mock Anthropic SSE 测试验证文本增量和分片 tool_use JSON 的拼接。 */
+async function testClaudeStreaming() {
+  const frames = [
+    ["message_start", { type: "message_start", message: { id: "m1" } }],
+    ["content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }],
+    ["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Hello" } }],
+    ["content_block_start", { type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "toolu_2", name: "ping", input: {} } }],
+    ["content_block_delta", { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: '{"v' } }],
+    ["content_block_delta", { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: '":2}' } }],
+    ["message_delta", { type: "message_delta", delta: { stop_reason: "tool_use" } }],
+    ["message_stop", { type: "message_stop" }]
+  ].map(([event, payload]) => `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`).join("");
+  globalThis.fetch = async (_url, init) => {
+    assert.equal(JSON.parse(init.body).stream, true);
+    return new Response(frames, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  };
+  try {
+    const provider = new ClaudeProvider({
+      apiKey: "test-only-secret", model: "test-claude", baseUrl: "https://example.test"
+    });
+    const deltas = [];
+    const result = await provider.stream({
+      messages: [{ role: "user", content: "ping" }],
+      tools: [{ name: "ping", description: "ping", inputSchema: { type: "object" } }],
+      onEvent: (event) => deltas.push(event.delta)
+    });
+    assert.equal(deltas.join(""), "Hello");
+    assert.equal(result.toolCalls?.[0]?.id, "toolu_2");
+    assert.deepEqual(result.toolCalls?.[0]?.arguments, { v: 2 });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+await testClaudeStreaming();
