@@ -43,11 +43,16 @@ if (!userMessage) {
     }
   );
   try {
+    // CLI 的模型调用是可选能力；未配置 Provider 时明确提示，不影响 MCP Server 独立运行。
+    const provider = createProviderFromEnv();
+    if (!provider) {
+      throw new Error("未启用模型适配器。MCP Server 可独立使用；如需 Runtime 代为调用模型，请在 Runtime 进程配置 MODEL_PROVIDER 和对应 API Key。");
+    }
     // 支持 stream 的 Provider 逐段输出最终文本；不支持的 Provider 自动回退普通响应。
     let streamed = false;
     const result = await runSkillTask(
       connection.client,
-      createProviderFromEnv(),
+      provider,
       userMessage,
       undefined,
       (event) => {
