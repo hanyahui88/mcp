@@ -431,3 +431,41 @@ DEEPSEEK_REASONING_EFFORT=high # low / high / max
 
 
 Claude 流式补充：Claude Provider 现支持 Anthropic Messages SSE。CLI/HTTP 共用 Agent 流式回调；Claude 的 tool_use 输入 JSON 分片在收齐后才会执行。新增 Mock SSE 测试验证文本增量及工具参数拼接。
+
+## 13. MCP Server 与模型适配器彻底解耦（2026-12-09）
+
+### 必须遵守的运行边界
+
+- **MCP Server 是独立服务**：`npm start` 只启动 MCP Server，不导入 `src/runtime/provider-factory.ts`、`src/providers/*`，也不读取 `MODEL_PROVIDER`、任何模型 API Key 或模型 Base URL。
+- **模型适配器是可选能力**：Qwen、DeepSeek、Claude、OpenAI-compatible 只由独立 Runtime 入口使用。未设置 `MODEL_PROVIDER` 时，Provider Factory 返回 `undefined`，不会默认选择 Qwen，也不会在启动时校验模型凭证。
+- **MCP 能力不依赖模型**：MCP Server 的 Tools、Resources、Prompts、Skills、文件上传、商标后台鉴权和 Elicitation 均可在没有任何模型 API Key 的情况下运行。
+- **Runtime 的无模型模式**：Runtime 可不配置模型凭证而启动；`GET /api/skills` 通过 MCP Client 发现并读取远端 Skills，`GET /api/runtime/status` 返回 `mcp-client-only`。这两个接口不调用模型。
+- **模型任务按需启用**：`POST /api/agent` 和 `POST /api/agent/stream` 只有在显式设置 `MODEL_PROVIDER` 并提供所选 Provider 的必需配置后才能运行。未启用时返回 HTTP 503 和明确提示，不影响 MCP Server。
+- **凭证隔离**：模型 API Key 只应配置在独立 Runtime 进程环境中；不得复制到 MCP Server 的生产环境变量、MCP Tool 参数、Skill 正文、日志或模型上下文。
+
+### 启动方式
+
+只运行 MCP Server（不需要任何模型 Key）：
+
+```bash
+npm install
+cp .env.example .env
+npm run build
+npm start
+```
+
+可选启动 Runtime（同样可以先不配置模型 Key）：
+
+```bash
+npm run runtime:http
+# 查询 Runtime 模式
+curl http://127.0.0.1:8090/api/runtime/status
+# 发现 MCP Server 发布的 Skills
+curl http://127.0.0.1:8090/api/skills
+```
+
+只有需要 Runtime 自己调用模型时，才在 Runtime 进程环境中取消注释并配置对应供应商变量，例如 `MODEL_PROVIDER=deepseek` 和 `DEEPSEEK_API_KEY`。这些变量不是 MCP Server 的配置项。
+
+### 回归约束
+
+新增 `tests/provider-factory.test.js` 验证未设置 `MODEL_PROVIDER` 时不创建 Provider，只有显式选择供应商后才校验对应 Key。MCP Server 入口不得引入 Provider Factory 或任何供应商适配器。
