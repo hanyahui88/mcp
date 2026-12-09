@@ -4,6 +4,7 @@
 - 基线规格：docs/SPEC.md V2.7
 - 数据库：PostgreSQL
 - ORM/迁移：Drizzle ORM（目标选型，尚未加入当前仓库）
+- 对象存储：ObjectStorage Provider 抽象；支持阿里云 OSS、AWS S3、Cloudflare R2（部署配置选择）
 - 状态：逻辑模型设计；物理 Schema 需在实现阶段验证
 
 ## 1. 设计原则
@@ -304,7 +305,7 @@ OAuth Token 本身由身份平台管理时，本地只存授权关联和审计�
 - created_at, completed_at NULL
 - INDEX(tenant_id, status, created_at)
 
-原始文档若需保留，应放 S3 且按租户授权和生命周期管理，不将大文档长期放 JSONB。
+原始文档若需保留，应通过 ObjectStorage Port 存入当前配置的 OSS/S3/R2 Provider，并按租户授权和生命周期管理，不将大文档长期放 JSONB。
 
 #### skills
 - id UUID PK
@@ -362,7 +363,11 @@ OAuth Token 本身由身份平台管理时，本地只存授权关联和审计�
 #### files
 - id UUID PK
 - tenant_id UUID FK tenants.id
-- object_key TEXT UNIQUE
+- storage_provider VARCHAR(24)：aliyun_oss / s3 / cloudflare_r2 / local（local 仅开发/测试）
+- bucket TEXT（或逻辑容器标识）
+- object_key TEXT
+- region TEXT NULL（适用时）
+- etag TEXT NULL
 - original_name TEXT
 - content_type VARCHAR(160)
 - size_bytes BIGINT
@@ -547,6 +552,7 @@ withTenantContext(tenantId, callback):
 ## 8. 迁移与备份
 
 - Drizzle migrations 是唯一 Schema 迁移来源。
+- 对象存储 Provider 的配置由受控部署配置管理；数据库文件元数据记录实际 Provider 与对象定位信息，切换 Provider 时必须通过显式迁移任务更新，不能只改全局配置导致旧对象不可读。
 - 迁移文件不可修改已部署历史；新增向前迁移。
 - 大表变更采用 expand → migrate/backfill → contract。
 - 破坏性变更先部署兼容代码，完成回填后再移除旧列。
