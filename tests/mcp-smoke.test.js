@@ -69,7 +69,7 @@ try {
   assert.ok(trademarkSkill, "skills/list 必须返回 trademark-import");
   const skillFile = await skillsClient.read(trademarkSkill);
   assert.equal(skillFile.verified, true, "SDK 必须验证 Skill 文件大小和摘要");
-  assert.match(skillFile.text, /不要读取、解析、总结或分析 Excel 单元格内容/);
+  assert.match(skillFile.text, /不读取、解析、总结或分析 Excel 单元格内容/);
 
   // 验证 Runtime 的加载入口复用官方 SkillsClient，且只向模型层返回已校验的文本。
   const runtimeSkills = await discoverSkills(client);
