@@ -195,6 +195,7 @@ src/
 
 - MCP Server 已通过官方 SDK Skills Extension 加载 `skills/trademark-import/SKILL.md` 并调用 `skills.attach(server)`。
 - 现有 smoke test 已覆盖 Tools、Resources、Prompts、导入确认和 Progress。
-- 现有 smoke test **尚未覆盖 Skills discovery/get**。
-- 独立 Skill Runtime、Provider Adapter、Qwen/DeepSeek 集成均尚未实现。
+- 已在 Smoke Test 中增加官方 SkillsClient 能力检测、skills/list、SKILL.md 读取及摘要校验。
+- 已新增 Runtime 基础模块：远端 Skill 发现/加载、模型无关 Provider/Tool 类型、受轮数限制的 Agent 工具调用循环及确定性 Skill 匹配。
+- Mock Provider 自动化测试已加入；真实 Qwen/DeepSeek Provider、CLI/HTTP Agent 入口和真实模型联调仍未实现。
 - Claude Code 使用第三方中转和 Qwen 时，不能据此推断 Claude Code 原生 Skills 一定可用；应以实际客户端支持矩阵和协议测试为准。
