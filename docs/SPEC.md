@@ -100,10 +100,12 @@ Worker 与 Next.js 应用共享代码仓库、领域模块、数据模型和版�
 
 ## 2.1 最终技术栈
 
+本节描述目标工程基线，不代表所有组件已在当前仓库落地。当前实现状态与目标差异必须在实施 PR 中逐项验证并记录。
+
 | 层级 | 最终选型 | 说明 |
 |---|---|---|
-| 运行时 | Node.js 24 LTS | 延续当前工程 |
-| 包管理 | npm | 使用 npm Workspaces |
+| 运行时 | **Node.js 24** | 本地开发、Docker、CI、Web、MCP Server、Worker 和脚本统一版本，不保留 Node.js 22 过渡基线 |
+| 包管理 | **Bun** | 统一使用 Bun Workspaces、Bun 脚本和 `bun.lock` |
 | 服务端语言 | TypeScript | 严格类型检查 |
 | Web 框架 | Next.js App Router | 管理端、SaaS API、BFF |
 | 前端 | React + TypeScript | Next.js 页面和交互 |
@@ -119,7 +121,7 @@ Worker 与 Next.js 应用共享代码仓库、领域模块、数据模型和版�
 | 数据库 | PostgreSQL | 主要持久化存储 |
 | ORM | Drizzle ORM | 数据模型与迁移管理 |
 | 缓存 | Redis | 限流、缓存、队列和任务协调 |
-| 对象存储 | S3 兼容存储 | 文件与对象数据 |
+| 对象存储 | **ObjectStorage 接口 + Provider** | 阿里云 OSS、AWS S3、Cloudflare R2 三选一配置；业务模块不依赖厂商 SDK |
 | 身份认证 | OIDC | 接入成熟身份服务 |
 | MCP 授权 | OAuth 2.1 + PKCE | 标准授权流程 |
 | 模型调用 | BYOK Provider | Qwen、DeepSeek、Claude、OpenAI-compatible |
@@ -139,13 +141,14 @@ Worker 与 Next.js 应用共享代码仓库、领域模块、数据模型和版�
 9. 后台任务采用队列 + Worker 执行。
 10. Worker 与 Next.js 共用业务模块、数据模型、配置和版本。
 11. 对于长时间运行、可靠重试或定时调度的任务，不得依赖 Next.js HTTP 请求生命周期执行。
-12. 不强制迁移到 Bun。
-13. 不强制替换现有 Express 5 MCP Server。
-14. 不因统一技术栈而重写已经正常运行的 MCP Server。
-15. Drizzle ORM 可以作为新增数据库层，但必须先验证与现有 Node.js 运行环境兼容。
-16. 数据库驱动选择应与 Drizzle、连接池和事务隔离方案统一，不混用未经验证的数据库访问方式。
-17. 依赖版本以实际安装、CI 和兼容性验证结果为准。
-18. 不为了追求技术新颖而增加没有业务价值的技术组件。
+12. 整个工程统一使用 Node.js 24；Docker、CI、本地开发、Web、MCP Server、Worker 和脚本不得使用 Node.js 22 作为备用基线。
+13. 统一使用 Bun 管理依赖、Workspace 和脚本，仓库只保留 `bun.lock`；不得混用 npm install/npm ci 或提交第二套锁文件。
+14. 不强制替换现有 Express 5 MCP Server。
+15. 不因统一技术栈而重写已经正常运行的 MCP Server。
+16. PostgreSQL + Drizzle、Redis + BullMQ 是目标工程基础设施；加入工程前需验证 Driver、事务、RLS、队列重试和部署运维。
+17. 对象存储通过 ObjectStorage Port 统一接入，支持阿里云 OSS、AWS S3、Cloudflare R2 Provider；通过部署配置选择具体 Provider，业务层不直接依赖厂商 SDK。
+18. 依赖版本以 Node.js 24、Bun 和各 Provider 的兼容性验证结果为准。
+19. 不为了追求技术新颖而增加没有业务价值的技术组件。
 
 ## 2.2 单仓库架构
 
@@ -195,6 +198,12 @@ mcp/
 这是目标结构，不要求一次性机械搬迁现有代码。
 
 开发前必须先检查当前仓库目录、现有依赖和实际运行入口。逐步迁移，不覆盖已有功能。
+
+### 对象存储 Provider 选择
+
+生产环境通过统一 `ObjectStorage` 接口访问对象存储，提供 `AliyunOssStorageProvider`、`S3StorageProvider`、`CloudflareR2StorageProvider` 三种实现。部署配置选择一个默认 Provider，并配置 Endpoint/Region、Bucket、凭证和路径风格等参数；不得把厂商差异泄漏到业务模块。
+
+数据库文件记录保存 `storage_provider`、`bucket`（或逻辑容器标识）、`object_key`、`region`（适用时）、`etag`、校验和及对象状态。切换 Provider 不等于自动迁移历史对象；需要显式迁移任务、校验、双读/切换策略和回滚方案。Provider 凭证由 Secret Manager/KMS 管理，禁止写入代码和数据库明文。
 
 ### Next.js 应用内部模块边界
 
