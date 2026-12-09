@@ -4,7 +4,7 @@
  * Claude 使用原生 Messages 协议而非 OpenAI Chat Completions：
  * system 独立传递、工具定义使用 input_schema、工具结果作为 user 消息中的 tool_result block。
  */
-import type { ModelProvider, ModelResponse, RuntimeMessage, RuntimeTool } from "../runtime/types.js";
+import type { ModelProvider, ModelResponse, RuntimeMessage, RuntimeTool, ModelStreamEvent } from "../runtime/types.js";
 
 export interface ClaudeProviderConfig {
   apiKey: string;
@@ -140,4 +140,117 @@ export class ClaudeProvider implements ModelProvider {
     }
     return { content: text, finishReason: "stop" };
   }
+
+  /**
+   * Anthropic Messages SSE 流式接口。
+   * 只向 UI 输出 text_delta；thinking_delta 不会暴露，tool_use 的 partial_json
+   * 必须在 content_block_stop 后完整拼接并校验，才交给 Agent 执行。
+   */
+  async stream(input: {
+    messages: RuntimeMessage[];
+    tools: RuntimeTool[];
+    signal?: AbortSignal;
+    onEvent: (event: ModelStreamEvent) => void;
+  }): Promise<ModelResponse> {
+    input.signal?.throwIfAborted();
+    const system = input.messages.filter((message) => message.role === "system").map((message) => message.content).join("\\n\\n");
+    const body: Record<string, unknown> = {
+      model: this.config.model,
+      max_tokens: this.config.maxTokens ?? 4096,
+      stream: true,
+      messages: toAnthropicMessages(input.messages),
+      ...(system ? { system } : {}),
+      ...(input.tools.length ? {
+        tools: input.tools.map((tool) => ({ name: tool.name, description: tool.description, input_schema: tool.inputSchema })),
+        tool_choice: { type: "auto" }
+      } : {})
+    };
+    const timeout = AbortSignal.timeout(this.config.timeoutMs ?? 90_000);
+    const signal = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout;
+    const response = await fetch(this.endpoint, {
+      method: "POST",
+      headers: {
+        "x-api-key": this.config.apiKey,
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+        "accept": "text/event-stream"
+      },
+      body: JSON.stringify(body),
+      signal
+    });
+    if (!response.ok) throw new Error(`Claude API 请求失败（HTTP ${response.status}）。请检查 API Key、模型名称和额度。`);
+    if (!response.body) throw new Error("Claude API 未返回可读取的 SSE 流。");
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let content = "";
+    let stopReason = "";
+    const tools = new Map<number, { id: string; name: string; partialJson: string }>();
+    const consume = (eventName: string, data: string) => {
+      if (!data) return;
+      let payload: any;
+      try { payload = JSON.parse(data); } catch { throw new Error("Claude SSE 返回了无效 JSON 数据帧。"); }
+      if (eventName === "content_block_start" && payload.content_block?.type === "tool_use") {
+        tools.set(payload.index, {
+          id: payload.content_block.id,
+          name: payload.content_block.name,
+          partialJson: ""
+        });
+      }
+      if (eventName === "content_block_delta") {
+        const delta = payload.delta ?? {};
+        if (delta.type === "text_delta" && typeof delta.text === "string") {
+          content += delta.text;
+          input.onEvent({ type: "text_delta", delta: delta.text });
+        }
+        if (delta.type === "input_json_delta" && typeof delta.partial_json === "string") {
+          const tool = tools.get(payload.index);
+          if (tool) tool.partialJson += delta.partial_json;
+        }
+      }
+      if (eventName === "message_delta" && typeof payload.delta?.stop_reason === "string") {
+        stopReason = payload.delta.stop_reason;
+      }
+    };
+
+    try {
+      while (true) {
+        signal.throwIfAborted();
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split(/\\r?\\n\\r?\\n/);
+        buffer = frames.pop() ?? "";
+        for (const frame of frames) {
+          let eventName = "";
+          let data = "";
+          for (const line of frame.split(/\\r?\\n/)) {
+            if (line.startsWith("event:")) eventName = line.slice(6).trim();
+            if (line.startsWith("data:")) data += line.slice(5).trim();
+          }
+          consume(eventName, data);
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+
+    const toolCalls = [...tools.values()].map((tool) => {
+      let args: unknown;
+      try { args = JSON.parse(tool.partialJson || "{}"); } catch { throw new Error(`Claude 流式工具参数不是有效 JSON：${tool.name}`); }
+      if (!tool.id || !tool.name || !args || typeof args !== "object" || Array.isArray(args)) {
+        throw new Error("Claude 流式工具调用缺少 ID、名称或对象参数。");
+      }
+      return { id: tool.id, name: tool.name, arguments: args as Record<string, unknown> };
+    });
+    if (toolCalls.length || stopReason === "tool_use") {
+      return { content, toolCalls, finishReason: "tool_calls" };
+    }
+    if (stopReason !== "end_turn" && stopReason !== "max_tokens") {
+      throw new Error(`Claude 流式响应未正常结束（stop_reason=${stopReason || "unknown"}）。`);
+    }
+    return { content, finishReason: "stop" };
+  }
+
 }
