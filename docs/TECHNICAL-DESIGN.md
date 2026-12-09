@@ -131,8 +131,8 @@ Infrastructure Adapters
 
 | 层 | 目标选择 | 理由与限制 | 替代方案及边界 |
 |---|---|---|---|
-| 运行时 | Node.js 24 LTS（按 SPEC） | 延续 Node 生态；当前 Docker/CI 仍为 Node 22，升级前验证 SDK、依赖和构建 | Node 22 可作过渡，不得宣称 Node 24 已验证 |
-| 包管理 | npm Workspaces | SPEC 明确 npm，统一依赖管理 | pnpm 可替代但会改变锁文件和 CI，本阶段不切换 |
+| 运行时 | **Node.js 24** | 本地开发、Docker、CI、Web、MCP Server、Worker 和全部脚本统一版本 | 不保留 Node.js 22 过渡或回退基线 |
+| 包管理 | **Bun + Bun Workspaces** | 唯一依赖安装、锁文件和脚本执行工具，锁文件为 `bun.lock` | 不混用 npm install/npm ci，不维护多套锁文件 |
 | 语言 | TypeScript strict | 当前项目已采用 | 不引入另一套服务端语言 |
 | Web | Next.js App Router | 一个应用承载管理端、SaaS API、BFF 和 Runtime | React + Vite 需另建 API/BFF，不符合当前决策 |
 | MCP | 现有 Express 5 + 官方 MCP SDK | 保留已有协议入口和能力 | Fastify/Hono 需迁移，当前没有替换收益 |
@@ -140,17 +140,19 @@ Infrastructure Adapters
 | 数据库 | PostgreSQL | 事务、约束、RLS、JSONB 和成熟备份能力 | MySQL 缺少同等 RLS 模型；SQLite 不适合作共享 SaaS 主库 |
 | ORM | Drizzle ORM | TypeScript Schema、SQL 可控、迁移轻量 | Prisma 抽象更重；原生 SQL 可局部使用但不混用迁移系统 |
 | 队列 | Redis + BullMQ | 用户已确认，支持延迟、重试、并发和 Worker | pg-boss 可减少 Redis 队列依赖，但不符合当前确认 |
-| 对象存储 | S3 兼容 API | 文件与应用进程解耦 | 本地磁盘仅开发/过渡 |
+| 对象存储 | **ObjectStorage Port + OSS / S3 / R2 Provider** | 阿里云 OSS、AWS S3、Cloudflare R2 可按部署配置选择；业务层使用统一接口 | 本地文件仅开发/测试适配器 |
 | 身份 | 成熟 OIDC/OAuth 平台 | 不自行实现身份提供方；同一平台优先承担 OIDC 和 MCP OAuth | 缺少 MCP 必需能力时再评估独立 OAuth AS |
 | 凭证加密 | KMS + 信封加密 | 主密钥与数据库分离，支持轮换 | 环境变量主密钥仅用于临时开发 |
 | 模型 | BYOK Provider Adapter | 保留 Qwen、DeepSeek、Claude、OpenAI-compatible | Provider 能力需逐项测试，不能假设完全一致 |
 | 可观测性 | Pino + OpenTelemetry | 结构化日志、跨进程 Trace | 初期不强制商业 APM |
 
-### 4.1 版本与包管理差异
+### 4.1 Node.js 与包管理基线
 
-SPEC 目标为 Node.js 24 LTS；当前 Dockerfile 和 CI 使用 Node.js 22，package.json engines 为 >=22。实际升级应独立验证，更新 Docker、CI 和开发说明并通过 build/test/audit 后再作为运行基线。
+目标工程唯一运行时为 **Node.js 24**，覆盖本地开发、Docker 构建/运行镜像、GitHub Actions、Web、MCP Server、Worker、测试、构建、Lint 和发布脚本。`package.json` 的 `engines`、CI setup、Docker 基础镜像及开发文档必须一致；不保留 Node.js 22 作为过渡版本。
 
-当前仓库同时存在 bun.lock，但 package.json 脚本、Dockerfile 和 CI 使用 npm。目标工程统一 npm Workspaces；迁移时需确认 bun.lock 的来源和是否移除。本设计不擅自删除锁文件或更改当前安装行为。
+目标工程唯一包管理工具为 **Bun**：使用 Bun Workspaces、`bun install`、`bun run` 和 `bun.lock`。迁移完成后移除 npm 安装/CI 流程及其他锁文件；不得同时维护 npm 与 Bun 两套依赖解析结果。Node.js 24 是运行时，Bun 是包管理/脚本工具，二者职责不同。
+
+上述是目标基线；当前仓库尚未完成 Node 24 / Bun 工程迁移。本 PR 只更新设计，不修改 Docker、CI、package.json、锁文件或依赖。
 
 ## 5. 目标目录结构
 
@@ -405,7 +407,15 @@ Provider 调用独立于 Connector。Provider 超时、限流、无效 Key、模
 
 ## 16. 文件存储与资源管理
 
-现有本地 FileStorage 仅作为单机开发/过渡能力。SaaS 生产使用 S3 兼容对象存储，数据库保存元信息和对象 Key。
+现有本地 FileStorage 仅作为单机开发/测试适配器。SaaS 生产通过统一 `ObjectStorage` Port 访问对象存储，提供三个可选 Provider：
+
+- `AliyunOssStorageProvider`：阿里云 OSS。
+- `S3StorageProvider`：AWS S3 及兼容 S3 API 的存储。
+- `CloudflareR2StorageProvider`：Cloudflare R2。
+
+通过部署配置选择一个默认 Provider（Provider、Endpoint/Region、Bucket、凭证等）；业务模块只依赖 `ObjectStorage`，不得直接导入厂商 SDK。各 Provider 统一实现上传、下载/流读取、删除、存在性/元数据查询、短期签名 URL（能力存在时）和分段上传等必要能力；对厂商能力差异通过能力声明处理，不假设完全一致。
+
+数据库保存文件元数据、Provider 标识、Bucket/逻辑容器、Object Key、ETag/校验和与状态。切换 Provider 不会自动搬迁历史对象；必须提供可追踪的迁移任务、完整性校验、切换/回滚策略。租户对象 Key 继续使用 `tenants/{tenantId}/files/{fileId}` 命名空间，授权与配额由平台统一控制。
 
 对象 Key 使用租户前缀 tenants/{tenantId}/files/{fileId}。文件下载必须验证 TenantContext 和文件归属；预签名 URL 短期有效。
 
@@ -421,7 +431,7 @@ Provider 调用独立于 Connector。Provider 超时、限流、无效 Key、模
 4. 建立 PostgreSQL Schema、迁移和 RLS。
 5. 引入身份、租户、连接和凭证服务。
 6. 商标 Token 从本机文件迁移到租户凭证体系前，先定义用户/租户归属；不得自动将本机 Token 视为 SaaS 全局凭证。
-7. 文件存储切换到 S3，保留本地适配器用于开发。
+7. 文件存储接入统一 ObjectStorage Port，提供 OSS、S3、R2 Provider；保留本地适配器用于开发/测试，厂商切换通过配置和显式数据迁移完成。
 8. Runtime 工具执行从 MCP Client 调用迁移为 ToolExecutionService 进程内调用时，保留原 MCP Client 运行模式作为兼容/测试能力，确认行为等价后再调整默认入口。
 9. 迁移使用版本化数据库脚本，先备份、验证、可回滚；不修改已提交历史迁移。
 
@@ -465,13 +475,13 @@ Mock、集成、真实 Provider API E2E 和真实业务系统 E2E 分开报告�
 
 ## 21. 实施前验证项
 
-1. Node.js 24 与现有 MCP SDK、Express、Provider SDK、构建和部署兼容性。
-2. npm Workspaces 迁移和 bun.lock 包管理策略。
+1. Node.js 24 与现有 MCP SDK、Express、Provider SDK、构建和部署兼容性；所有执行环境均统一 Node 24。
+2. Bun Workspaces、`bun.lock`、安装缓存、CI 与 Docker 中 Bun 版本固定和可复现安装策略。
 3. Drizzle Driver 与连接池对事务级 RLS 的支持。
 4. OIDC/OAuth 平台是否满足 MCP Authorization、资源元数据、Audience、Scope、客户端注册和撤销能力。
 5. KMS 供应商、密钥轮换、备份和灾难恢复。
 6. BullMQ Redis 高可用、持久化、任务保留和死信运维。
 7. 内部 API 的 mTLS 或签名令牌、服务身份轮换和重放防护。
-8. S3 供应商、区域、生命周期、加密和数据删除策略。
+8. OSS、AWS S3、Cloudflare R2 的 API 能力、Endpoint/Region、签名 URL、分段上传、生命周期、加密、费用和数据删除策略；Provider 能力差异及切换/迁移方案。
 
 这些是设计落地前置验证项，不代表本次已经实现或通过。
