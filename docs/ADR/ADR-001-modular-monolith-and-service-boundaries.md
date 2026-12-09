@@ -17,7 +17,9 @@
 5. MCP Server 通过私有内部 API 调用 Web 应用服务。
 6. Runtime 在 Web 可信进程内直接调用统一 Application Service。
 7. Worker 通过 Application Service 执行任务。
-8. 领域核心不得依赖 Next.js、Express、BullMQ 或 ORM。
+8. 领域核心不得依赖 Next.js、Express、BullMQ、Drizzle 或具体对象存储厂商 SDK。
+9. 工程统一使用 Node.js 24 与 Bun；Bun 是唯一包管理/脚本工具，锁文件为 `bun.lock`。
+10. 对象存储通过 ObjectStorage Port 接入，OSS、S3、R2 作为可替换 Infrastructure Adapter。
 
 ## 执行边界
 
