@@ -199,3 +199,51 @@ src/
 - 已新增 Runtime 基础模块：远端 Skill 发现/加载、模型无关 Provider/Tool 类型、受轮数限制的 Agent 工具调用循环及确定性 Skill 匹配。
 - Mock Provider 自动化测试已加入；真实 Qwen/DeepSeek Provider、CLI/HTTP Agent 入口和真实模型联调仍未实现。
 - Claude Code 使用第三方中转和 Qwen 时，不能据此推断 Claude Code 原生 Skills 一定可用；应以实际客户端支持矩阵和协议测试为准。
+
+
+## 11. 当前实现进展（2026-12-09）
+
+在阶段 1 的 Runtime 核心基础上，已新增：
+
+- Qwen Provider、DeepSeek Provider，以及共享的 OpenAI Chat Completions 兼容协议适配器。
+- 官方 MCP Client Streamable HTTP 连接工厂和 MCP Tool Executor。
+- 远端 Skills 发现、确定性匹配、服务端工具清单读取和 Agent 运行服务。
+- 交互式 CLI 与独立 HTTP 入口。
+- MCP Elicitation 处理：CLI 通过终端让用户确认；HTTP 无交互 UI 时默认 cancel；任何入口都不得自动批准有副作用的商标导入。
+- Tool Call 历史按 Chat Completions 要求保留 assistant tool_calls 与紧随其后的 tool 结果消息。
+- Provider mock 测试覆盖工具定义、工具调用解析和多轮工具调用消息配对。
+
+### 尚未验收/当前限制
+
+1. 当前 Qwen/DeepSeek 仅实现 Chat Completions 非流式工具调用子集；尚未实现 Responses API、流式事件、Claude 原生 Messages API、图像/文件输入。
+2. DeepSeek 默认关闭 thinking；若将来支持 thinking，必须扩展 RuntimeMessage 以无损保存 reasoning_content 和其他必要响应字段。
+3. Qwen Base URL 需按用户的百炼 Workspace 和地域配置；不能用一个通用域名猜测所有地域。
+4. HTTP API 当前无用户身份认证，仅默认 loopback 监听；不可直接暴露公网。
+5. HTTP 入口无交互式确认界面，因此需要 Elicitation 的有副作用工具调用会被取消；CLI 提供明确终端确认。
+6. Provider 自动化测试使用 Mock fetch，不是 Qwen/DeepSeek 真实 API E2E；真实联调待用户在本机配置密钥后执行。
+7. Runtime 目前每个 HTTP 请求新建 MCP Client 连接，不维护持久会话和多轮用户对话状态。
+8. 工具参数由模型返回后会做 JSON 对象与工具名检查，但当前尚未在 Runtime 端对 JSON Schema 做二次验证；MCP Server 仍负责最终参数校验。后续应增加 Schema 验证或复用 SDK 工具定义校验。
+
+
+### Provider 覆盖补充
+
+已实现 Claude 原生 Messages API Provider，按 Anthropic 的 `tool_use` / `tool_result` block 协议处理多轮工具调用，不再把 Claude 归入 OpenAI-compatible 兼容性假设。自动化测试新增 Claude 消息映射与 MCP Client Executor 内存集成测试。真实 Claude/Qwen/DeepSeek API 联调仍需部署者在本机配置凭证后进行。
+
+
+Claude Provider 的 Mock 测试还校验了 Anthropic assistant tool_use 与 user tool_result 消息的顺序和 ID 配对；MCP Executor 的内存集成测试验证了 Client 调用链路。
+`\n\n## 12. 通用 Provider、流式响应与 DeepSeek 思考模式\n\n- 增加通用 `openai-compatible` Provider。对兼容 Chat Completions function calling 子集的服务商，新增模型通常只需配置 Base URL、API Key 和模型名称，不需要新增代码。非兼容协议（例如 Claude Messages、OpenAI Responses）仍需要独立协议适配器。\n- OpenAI 兼容 Provider 增加 SSE 流式解析，支持文本增量、reasoning_content 收集、分片 tool_calls 拼接和完整 JSON 参数校验。工具调用只有在所有参数分片收齐后才会执行。\n- Runtime Agent 优先使用 Provider.stream；CLI 逐段输出最终文本，HTTP 增加 `POST /api/agent/stream` SSE 接口。无 stream 能力的 Provider 自动回退 generate。\n- DeepSeek 思考模式通过 `DEEPSEEK_THINKING_ENABLED` 和 `DEEPSEEK_REASONING_EFFORT=low|high|max` 配置；默认开启。每轮的 `reasoning_content` 保存在 assistant 消息中，并在携带 tools 的后续请求中原样回传。推理内容不通过用户端 stream 回调输出。\n- Claude 原生 Messages API 已增加 SSE 流式适配，解析 text_delta 和 tool_use/input_json_delta 事件；thinking_delta 不会暴露到用户端。\n- 自动化测试新增 SSE 分片工具调用与 DeepSeek thinking/reasoning 多轮回传 Mock 测试；不能替代真实模型联调。\n
+
+Claude Provider 也实现 Anthropic Messages SSE：按 event/content_block_delta 解析文本与 tool_use 的 partial_json；thinking_delta 不对外暴露，工具参数必须完整解析后才能调用 MCP Tool。
+
+## 13. 模型适配器可选化与 MCP Server 解耦（2026-12-09）
+
+这是对前述双轨架构的强制实现约束：
+
+1. MCP Server 的启动依赖图中不得出现 `runtime/provider-factory`、`providers/*` 或模型厂商 SDK；MCP Server 不读取 `MODEL_PROVIDER`、模型 Key、模型 Base URL。
+2. 模型适配器只由独立 Runtime 入口按需加载。没有 `MODEL_PROVIDER` 时，Provider Factory 返回 `undefined`，不得默认启用某家模型或因缺少 Key 阻断服务。
+3. Runtime 的 MCP 客户端能力与模型执行能力分离：无模型配置时仍可连接 MCP Server、发现/读取 Skills；Agent 任务接口才要求显式启用 Provider。
+4. `/api/runtime/status` 仅报告 `mcp-client-only` 或 `model-enabled`；`/api/skills` 返回远端 Skill 元数据。状态接口不得返回 API Key、Token 或其他秘密。
+5. `/api/agent` 和 `/api/agent/stream` 在 Provider 未启用时返回 HTTP 503，不尝试调用模型或 MCP 工具。
+6. 模型 Key 仅存在于 Runtime 进程的独立配置环境，不得传入 MCP Server 环境、工具参数、Skill、模型上下文或日志。
+
+验收要求：在完全不设置任何模型 API Key 和 `MODEL_PROVIDER` 的情况下，MCP Server 必须能够正常启动并通过 MCP Tools/Resources/Prompts/Skills 协议测试；Runtime 必须能列出 Skills；只有模型 Agent 请求返回“未启用模型适配器”。Provider Factory 自动化测试需覆盖默认关闭及显式启用后缺 Key 的行为。
