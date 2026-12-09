@@ -60,7 +60,7 @@ async function testOpenAICompatibleStreaming() {
   const frames = [
     { choices: [{ delta: { content: "你好" } }] },
     { choices: [{ delta: { tool_calls: [{ index: 0, id: "call_", type: "function", function: { name: "pi", arguments: '{"v' } }] } }] },
-    { choices: [{ delta: { tool_calls: [{ index: 0, id: "1", function: { name: "ng", arguments: ":1}" } }] } }] },
+    { choices: [{ delta: { tool_calls: [{ index: 0, id: "1", function: { name: "ng", arguments: '":1}' } }] } }] },
     { choices: [{ finish_reason: "tool_calls", delta: {} }] }
   ].map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join("") + "data: [DONE]\n\n";
   globalThis.fetch = async (_url, init) => {
