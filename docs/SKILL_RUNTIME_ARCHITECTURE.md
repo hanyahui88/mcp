@@ -228,3 +228,6 @@ src/
 ### Provider 覆盖补充
 
 已实现 Claude 原生 Messages API Provider，按 Anthropic 的 `tool_use` / `tool_result` block 协议处理多轮工具调用，不再把 Claude 归入 OpenAI-compatible 兼容性假设。自动化测试新增 Claude 消息映射与 MCP Client Executor 内存集成测试。真实 Claude/Qwen/DeepSeek API 联调仍需部署者在本机配置凭证后进行。
+
+
+Claude Provider 的 Mock 测试还校验了 Anthropic assistant tool_use 与 user tool_result 消息的顺序和 ID 配对；MCP Executor 的内存集成测试验证了 Client 调用链路。
