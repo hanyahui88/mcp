@@ -7,6 +7,7 @@ import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
 import { createMcpServer } from "../dist/mcp-server.js";
+import { discoverSkills } from "../dist/skills/runtime.js";
 
 const skills = await loadSkills(new URL("../skills", import.meta.url).pathname);
 let warehouseImportCount = 0;
@@ -69,6 +70,11 @@ try {
   const skillFile = await skillsClient.read(trademarkSkill);
   assert.equal(skillFile.verified, true, "SDK 必须验证 Skill 文件大小和摘要");
   assert.match(skillFile.text, /不要读取、解析、总结或分析 Excel 单元格内容/);
+
+  // 验证 Runtime 的加载入口复用官方 SkillsClient，且只向模型层返回已校验的文本。
+  const runtimeSkills = await discoverSkills(client);
+  assert.ok(runtimeSkills.some((skill) => skill.name === "trademark-import" && skill.verified));
+
 
   const { tools } = await client.listTools();
   assert.ok(tools.some((tool) => tool.name === "ping"));
