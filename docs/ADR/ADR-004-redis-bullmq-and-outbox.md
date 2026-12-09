@@ -10,7 +10,7 @@
 
 ## 决策
 
-1. 采用 Redis + BullMQ。
+1. 采用 Redis + BullMQ；这是目标工程基础设施，落地时由独立实施 PR 引入依赖、部署配置和 Worker。
 2. PostgreSQL 保存任务业务记录、尝试历史、幂等记录和 Outbox Event，是任务业务状态权威来源。
 3. Redis/BullMQ 负责调度、投递、延迟、并发和消费。
 4. 通过 Outbox Dispatcher 将数据库事务提交的事件可靠投递到 BullMQ。
