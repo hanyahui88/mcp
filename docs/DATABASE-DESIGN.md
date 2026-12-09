@@ -369,6 +369,7 @@ OAuth Token 本身由身份平台管理时，本地只存授权关联和审计�
 - region TEXT NULL（适用时）
 - etag TEXT NULL
 - original_name TEXT
+- UNIQUE(storage_provider, bucket, object_key)
 - content_type VARCHAR(160)
 - size_bytes BIGINT
 - checksum_sha256 TEXT
