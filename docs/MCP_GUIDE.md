@@ -150,7 +150,61 @@ curl -X POST http://127.0.0.1:8081/api/files \
 | Authentication | 已实现本机手动 Token 授权代码，待本机验收 | URL Elicitation 打开 /auth；Token 以 Qdstoken 请求头发送；凭证文件 0600/目录 0700；不等于磁盘加密 |
 | 持久化上传元数据 | 待实现 | 当前 fileId 元数据保存在内存 |
 
-## 7. Claude 文件上传的真实限制
+
+## 7. 模型无关 MCP Skills 平台（方案 C）
+
+本项目已确定采用 **标准 MCP Skills 发布 + 独立模型无关 Skill Runtime** 的双轨架构。目标是既保留标准 MCP 客户端直接连接 MCP Server 的能力，也通过独立 Runtime 让 Qwen、DeepSeek、Claude 等不同模型使用同一套 Skill。
+
+### 架构职责
+
+- **MCP Server**：负责发布 Skills、Tools、Resources、Prompts；执行业务参数校验、认证、授权、用户确认和副作用控制。不负责选择模型，也不保存模型供应商 API Key。
+- **Skill Runtime**：作为 MCP Client 连接 Server，负责 Skills 发现、匹配、加载、上下文构造、模型调用和 MCP Tool 执行编排。
+- **Provider Adapter**：隔离不同模型 API 的请求/响应差异。Qwen、DeepSeek 和 OpenAI-compatible API 是目标接入对象，但必须逐一通过真实 API 集成测试后才能标记为已验证。
+- **Skill**：提供任务指引，不是权限凭证。加载 Skill 不会绕过 Tool 的认证、授权和用户确认。
+
+模型本身通常不直接连接 MCP Server；由 Runtime/MCP Client 处理协议交互，再把必要的 Skill 指令和工具结果交给模型。不同客户端是否能直接加载服务端 Skills，取决于客户端是否实现对应 Skills 扩展，不能仅凭服务端已发布就推断所有客户端均支持。
+
+详细架构、协议边界、安全要求、中文注释规范和分阶段实施计划见 [模型无关 MCP Skills 平台架构决策](./SKILL_RUNTIME_ARCHITECTURE.md)。
+
+### 当前实现状态
+
+- MCP Server 已使用官方 SDK Skills Extension 加载 `skills/trademark-import/SKILL.md` 并执行 `skills.attach(server)`。
+- 当前 MCP smoke test 已覆盖 Tools、Resources、Prompts、导入确认和 Progress。
+- **Skills discovery/get 自动化测试尚未实现**，不能把现有 Prompt 测试视为 Skills 协议验收。
+- 独立 Skill Runtime、Provider Adapter、Qwen/DeepSeek 模型接入尚未实现。
+- Claude Code + 第三方 API 中转 + Qwen 的原生 Skill 加载能力不能仅凭版本号推断；需依据客户端实际支持条件验证。Runtime 将提供不依赖 Claude Code 原生 Skill 机制的替代路径。
+
+### 目标目录结构（规划）
+
+```text
+src/
+├── skills/       # Skills 发现、加载与匹配
+├── runtime/      # Agent 执行循环、上下文构造、工具执行
+└── providers/    # 模型适配接口及 Qwen、DeepSeek 等 Provider
+```
+
+以上为目标规划，不代表目录或功能已实现。实施时按阶段提交并逐项验收。
+
+### 代码注释要求
+
+后续新增或修改的代码、接口、类型、测试必须提供充分准确的中文注释，说明模块职责、关键参数/返回值、业务流程、安全边界、协议兼容原因和重要断言。无需为显而易见的简单语句添加冗余注释；注释必须与实现一致，且不得包含密钥或 Token。具体规范见架构决策文档。
+
+### 本轮 Runtime 核心实现进展
+
+本轮已开始落地模型无关 Runtime 的第一阶段：
+
+- 新增 `src/skills/runtime.ts`：通过官方 `SkillsClient` 发现并读取远端 Skill，不手工实现协议请求；读取时由 SDK 校验文件摘要和 frontmatter。
+- 新增 `src/runtime/types.ts`：定义与模型厂商无关的消息、工具、响应、Provider 和 Tool Executor 契约。
+- 新增 `src/runtime/agent.ts`：实现有最大轮数限制的模型工具调用循环；只允许调用显式声明的工具，并在每轮调用前检查取消信号。
+- 新增 `tests/runtime.test.js`：使用 Mock Provider 验证工具调用循环、拒绝未声明工具和基础 Skill 匹配。
+- 更新 `tests/mcp-smoke.test.js`：通过官方 `SkillsClient` 验证服务端能力声明、`skills/list`、`SKILL.md` 读取和 SDK 摘要验证。
+
+当前 Runtime 是可测试的核心骨架，不包含真实 Qwen/DeepSeek API Provider，也未提供完整 CLI/HTTP Agent 入口。真实模型 API 的工具调用行为必须单独联调后才能标记为支持。
+
+本轮 GitHub Actions Node 22 CI Run #80 已通过：TypeScript 构建成功，Skills 协议 Smoke Test、Runtime Mock Provider 测试和原有文件存储测试全部通过（Node Test 汇总 6 项通过，0 项失败）；npm audit 报告 0 vulnerabilities。
+
+## 8. Claude 文件上传的真实限制
+
 
 必须区分三件事：
 
@@ -164,7 +218,7 @@ curl -X POST http://127.0.0.1:8081/api/files \
 
 后续当 Claude 对自定义 MCP Server 开放文件传输、MCP 文件扩展稳定且 SDK 支持后，再按正式扩展协议增加 FileInput 参数、上传握手和带外传输；不要用普通 URL/fileId 参数伪装成原生扩展。
 
-## 8. 安全与可靠性
+## 9. 安全与可靠性
 
 - 默认只监听 127.0.0.1，不要未经认证就改为 0.0.0.0 或公网暴露。
 - 当前 Token 手动授权入口仅支持服务绑定 localhost/127.0.0.1 的本机开发模式；公网部署前必须重新设计 HTTPS、身份认证、授权、上传限流、审计和文件访问隔离，不得直接暴露本机明文授权流程。
@@ -178,7 +232,7 @@ curl -X POST http://127.0.0.1:8081/api/files \
 - 导入属于有副作用操作，当前工具标记为 destructive；生产前需与业务后端确认幂等键和重复导入语义。
 - 请求超时不能证明后端未执行成功。超时后应先查询业务结果，避免盲目重复导入。
 
-## 9. 目录结构
+## 10. 目录结构
 
 ```text
 mcp/
@@ -201,7 +255,7 @@ mcp/
 └── tests/
 ```
 
-## 10. 迁移任务跟踪
+## 11. 迁移任务跟踪
 
 **Node.js 构建、文件存储单元测试及 MCP Streamable HTTP 客户端 smoke test 已通过 GitHub Actions Run #46。** 测试还验证了 Elicitation 用户确认/拒绝、Progress 阶段通知，以及拒绝时不调用仓库 API。尚未证明用户 Mac 上 Claude Desktop 已实际连接，也未验证真实仓库导入。npm audit 曾发现 Multer 2.0.2 和 Zod 4.2.1 两个 high severity 漏洞，已升级到 2.5.0 和 4.6.7；升级后 CI 审计步骤未再输出漏洞条目，构建和 4 项测试通过。
 
@@ -255,5 +309,6 @@ mcp/
 1. 先检查 main 分支最新代码，避免覆盖用户的新提交。
 2. 修改代码后运行构建、测试和必要的接口联调。
 3. 明确区分“代码已提交”“构建通过”“单元测试通过”“端到端验收通过”。
-4. 同步更新本指南的已完成、待完成和风险，不得把未测试功能写成已验收。
+4. 同步更新本指南及相关架构文档的已完成、待完成和风险，不得把未测试功能写成已验收。
 5. 重要技术决策记录原因、协议/SDK 版本和官方依据。
+6. 新增或修改代码、接口、类型和测试时，必须添加充分准确的中文注释，说明职责、关键参数/返回值、业务步骤、安全边界和非直观实现原因；避免逐行冗余注释，确保注释与实现同步。
