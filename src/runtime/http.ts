@@ -90,6 +90,11 @@ app.post("/api/agent", async (req, res) => {
 app.post("/api/agent/stream", async (req, res) => {
   const message = readMessage(req.body);
   if (!message) { res.status(400).json({ error: "message 必须是 1 到 20000 字符的字符串。" }); return; }
+  const provider = createProviderFromEnv();
+  if (!provider) {
+    res.status(503).json({ error: "当前 Runtime 未启用模型适配器。MCP Server 和 Skills 仍可独立使用；如需由 Runtime 调用模型，请在 Runtime 进程配置 MODEL_PROVIDER 及对应凭证。" });
+    return;
+  }
   const controller = abortOnDisconnect(res);
   let connection: Awaited<ReturnType<typeof connectMcp>> | undefined;
   try {
