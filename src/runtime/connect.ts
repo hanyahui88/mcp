@@ -18,7 +18,7 @@ export type ElicitationHandler = (request: {
     requestedSchema?: Record<string, unknown>;
   };
 }) => Promise<
-  | { action: "accept"; content?: Record<string, unknown> }
+  | { action: "accept"; content?: Record<string, string | number | boolean | string[]> }
   | { action: "decline" }
   | { action: "cancel" }
 >;
