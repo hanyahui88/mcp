@@ -425,6 +425,9 @@ DEEPSEEK_REASONING_EFFORT=high # low / high / max
 ### 当前协议支持边界
 
 - Qwen / DeepSeek / OpenAI-compatible：支持 Chat Completions SSE 与 function tool calling；具体服务商是否完整支持工具流式调用仍需真实 API 验证。
-- Claude 原生 Messages Provider：目前仍走非流式调用，尚未实现 Anthropic SSE 事件解析。
+- Claude 原生 Messages Provider：支持 Anthropic Messages SSE，解析 text_delta 与 tool_use/input_json_delta；thinking_delta 不向 UI 暴露。
 - DeepSeek 思考内容只在内部按 API 协议续接，不对用户端展示。
 - Mock SSE 和 reasoning round-trip 测试不等于真实模型 API E2E。
+
+
+Claude 流式补充：Claude Provider 现支持 Anthropic Messages SSE。CLI/HTTP 共用 Agent 流式回调；Claude 的 tool_use 输入 JSON 分片在收齐后才会执行。新增 Mock SSE 测试验证文本增量及工具参数拼接。
