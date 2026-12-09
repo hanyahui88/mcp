@@ -223,3 +223,8 @@ src/
 6. Provider 自动化测试使用 Mock fetch，不是 Qwen/DeepSeek 真实 API E2E；真实联调待用户在本机配置密钥后执行。
 7. Runtime 目前每个 HTTP 请求新建 MCP Client 连接，不维护持久会话和多轮用户对话状态。
 8. 工具参数由模型返回后会做 JSON 对象与工具名检查，但当前尚未在 Runtime 端对 JSON Schema 做二次验证；MCP Server 仍负责最终参数校验。后续应增加 Schema 验证或复用 SDK 工具定义校验。
+
+
+### Provider 覆盖补充
+
+已实现 Claude 原生 Messages API Provider，按 Anthropic 的 `tool_use` / `tool_result` block 协议处理多轮工具调用，不再把 Claude 归入 OpenAI-compatible 兼容性假设。自动化测试新增 Claude 消息映射与 MCP Client Executor 内存集成测试。真实 Claude/Qwen/DeepSeek API 联调仍需部署者在本机配置凭证后进行。
