@@ -4,26 +4,18 @@
  * 负责把 Skill 指令与用户请求交给模型，并按模型返回的工具调用请求执行 MCP Tool。
  * 不负责建立网络连接、不解析 Skill 文件，也不实现具体模型 API。
  */
+import type { AgentRunInput, AgentRunResult, ModelProvider, RuntimeMessage, ToolExecutor } from "./types.js";
 
-import type {
-  AgentRunInput,
-  AgentRunResult,
-  ModelProvider,
-  RuntimeMessage,
-  ToolExecutor
-} from "./types.js";
-
-/** 默认限制工具调用轮数，避免模型陷入无限调用循环。 */
 const DEFAULT_MAX_TOOL_ROUNDS = 8;
 
 /**
  * 执行一次 Skill 驱动的 Agent 任务。
  *
- * @param provider 模型适配器，例如 Qwen 或 DeepSeek Provider。
- * @param executor MCP 工具执行器；必须在其内部继续执行服务端权限和确认策略。
+ * @param provider 模型适配器。
+ * @param executor MCP 工具执行器；服务端仍是业务授权的最终边界。
  * @param input 系统指令、用户问题、工具清单及取消信号。
- * @returns 最终回答、完整的非敏感消息轨迹和工具调用次数。
- * @throws 当工具轮数超限、请求被取消或模型/工具执行失败时抛出异常。
+ * @returns 最终回答、消息轨迹和工具调用次数。
+ * @throws 轮数超限、取消、模型协议错误或工具执行失败时抛出异常。
  */
 export async function runAgent(
   provider: ModelProvider,
@@ -42,48 +34,45 @@ export async function runAgent(
   let toolCalls = 0;
 
   for (let round = 0; round < maxRounds; round++) {
-    // 在每轮模型请求前检查取消状态，避免取消后继续触发新一轮副作用。
     input.signal?.throwIfAborted();
+    const response = await provider.generate({ messages: [...messages], tools: input.tools, signal: input.signal });
 
-    const response = await provider.generate({
-      messages: [...messages],
-      tools: input.tools,
-      signal: input.signal
-    });
-
-    if (response.content) {
-      messages.push({ role: "assistant", content: response.content });
-    }
-
-    // 没有工具调用时，本轮模型文本即为最终回答。
     if (!response.toolCalls?.length) {
-      return {
-        answer: response.content ?? "",
-        messages,
-        toolCalls
-      };
+      if (response.finishReason === "tool_calls") {
+        throw new Error("模型声明存在工具调用，但没有返回工具调用列表。");
+      }
+      const answer = response.content ?? "";
+      messages.push({ role: "assistant", content: answer });
+      return { answer, messages, toolCalls };
     }
 
     if (response.finishReason !== "tool_calls") {
       throw new Error("模型返回了工具调用，但 finishReason 不是 tool_calls。");
     }
 
+    // 必须先把 assistant 的 tool_calls 写入历史，再紧跟每个 tool 结果；
+    // Chat Completions API 要求这组消息成对出现，否则后续轮次会被拒绝。
+    messages.push({
+      role: "assistant",
+      content: response.content ?? "",
+      toolCalls: response.toolCalls
+    });
+
+    const seenIds = new Set<string>();
     for (const call of response.toolCalls) {
       input.signal?.throwIfAborted();
+      if (!call.id || seenIds.has(call.id)) throw new Error("模型返回了空或重复的工具调用 ID。");
+      seenIds.add(call.id);
 
-      // 仅允许调用本轮向模型公开的工具，避免模型伪造未授权工具名称。
-      const declaredTool = input.tools.find((tool) => tool.name === call.name);
-      if (!declaredTool) {
-        throw new Error(`模型请求调用未声明的工具：${call.name}`);
+      const declared = input.tools.find((tool) => tool.name === call.name);
+      if (!declared) throw new Error(`模型请求调用未声明的工具：${call.name}`);
+      if (!call.arguments || typeof call.arguments !== "object" || Array.isArray(call.arguments)) {
+        throw new Error(`工具 ${call.name} 的参数必须是 JSON 对象。`);
       }
 
-      // 不在 Runtime 绕过服务端确认；MCP Server 仍是业务授权的最终边界。
+      // 不在 Runtime 自动批准任何操作；服务端 Elicitation 仍必须由客户端真实确认。
       const result = await executor.execute(call.name, call.arguments, input.signal);
-      messages.push({
-        role: "tool",
-        toolCallId: call.id,
-        content: result
-      });
+      messages.push({ role: "tool", toolCallId: call.id, content: result });
       toolCalls++;
     }
   }
