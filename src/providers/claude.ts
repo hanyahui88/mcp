@@ -153,7 +153,7 @@ export class ClaudeProvider implements ModelProvider {
     onEvent: (event: ModelStreamEvent) => void;
   }): Promise<ModelResponse> {
     input.signal?.throwIfAborted();
-    const system = input.messages.filter((message) => message.role === "system").map((message) => message.content).join("\\n\\n");
+    const system = input.messages.filter((message) => message.role === "system").map((message) => message.content).join("\n\n");
     const body: Record<string, unknown> = {
       model: this.config.model,
       max_tokens: this.config.maxTokens ?? 4096,
@@ -220,12 +220,12 @@ export class ClaudeProvider implements ModelProvider {
         const { value, done } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
-        const frames = buffer.split(/\\r?\\n\\r?\\n/);
+        const frames = buffer.split(/\r?\n\r?\n/);
         buffer = frames.pop() ?? "";
         for (const frame of frames) {
           let eventName = "";
           let data = "";
-          for (const line of frame.split(/\\r?\\n/)) {
+          for (const line of frame.split(/\r?\n/)) {
             if (line.startsWith("event:")) eventName = line.slice(6).trim();
             if (line.startsWith("data:")) data += line.slice(5).trim();
           }
