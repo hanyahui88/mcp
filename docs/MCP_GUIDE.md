@@ -312,3 +312,64 @@ mcp/
 4. 同步更新本指南及相关架构文档的已完成、待完成和风险，不得把未测试功能写成已验收。
 5. 重要技术决策记录原因、协议/SDK 版本和官方依据。
 6. 新增或修改代码、接口、类型和测试时，必须添加充分准确的中文注释，说明职责、关键参数/返回值、业务步骤、安全边界和非直观实现原因；避免逐行冗余注释，确保注释与实现同步。
+
+
+## 12. 独立模型无关 Skill Runtime（阶段 2/3 实现）
+
+Runtime 已增加以下可运行模块：
+
+- `src/providers/openai-compatible.ts`：Chat Completions 兼容协议适配器，负责消息、工具 Schema、assistant tool_calls 和 tool 结果的序列化/反序列化。
+- `src/providers/qwen.ts`：Qwen 百炼 OpenAI 兼容 Chat Provider。
+- `src/providers/deepseek.ts`：DeepSeek Chat Completions Provider；默认显式关闭思考模式，避免思考模式下需要跨轮保存并回传 `reasoning_content`，而当前通用消息契约不承载该厂商专有字段。
+- `src/runtime/connect.ts`：官方 MCP Client + Streamable HTTP Transport 连接工厂，支持可选 MCP Bearer Token。
+- `src/runtime/mcp-tool-executor.ts`：调用远端 MCP Tool 并归一化文本结果。
+- `src/runtime/service.ts`：发现/匹配 Skill、读取远端 Tools 清单并运行 Agent。
+- `src/runtime/cli.ts`：交互式 CLI，用户必须明确输入 yes 才能通过导入确认；URL 授权由用户在浏览器完成。
+- `src/runtime/http.ts`：独立 HTTP API（默认 127.0.0.1:8090），无交互 UI 时所有 Elicitation 默认 cancel，不会自动批准副作用操作。
+- `src/runtime/provider-factory.ts`：从环境变量创建 Provider。
+- `tests/providers.test.js`：使用模拟 HTTP 响应测试模型协议映射，不调用真实模型。
+
+### 启动配置
+
+在 MCP Server 运行的基础上，复制 `.env.example` 中 Runtime 配置并填写模型 Key。不要把真实 Key 提交到仓库或粘贴到聊天中。
+
+Qwen：
+```bash
+MODEL_PROVIDER=qwen
+QWEN_API_KEY=...
+QWEN_MODEL=qwen-plus
+QWEN_BASE_URL=https://<WorkspaceId>.<region>.maas.aliyuncs.com/compatible-mode/v1
+```
+
+DeepSeek：
+```bash
+MODEL_PROVIDER=deepseek
+DEEPSEEK_API_KEY=...
+DEEPSEEK_MODEL=deepseek-flash
+DEEPSEEK_BASE_URL=https://api.deepseek.com
+```
+
+CLI：
+```bash
+npm run build
+npm run runtime:cli -- "检查商标仓库 MCP 服务是否正常"
+```
+
+HTTP：
+```bash
+npm run runtime:http
+curl -X POST http://127.0.0.1:8090/api/agent \
+  -H 'Content-Type: application/json' \
+  -d '{"message":"检查 MCP 服务状态"}'
+```
+
+HTTP 入口仅适合本机/受控内网集成；公网部署前必须补齐 TLS、身份认证、限流、审计和用户隔离。HTTP 入口没有确认 UI，因此商标导入等需要用户确认的操作会被取消。CLI 是当前可执行导入确认流程的入口。
+
+### 当前兼容边界与验收状态
+
+- Qwen 适配器依赖阿里云百炼 OpenAI 兼容 Chat Completions 接口；Base URL 必须按 Workspace ID 和地域填写。
+- DeepSeek 适配器依赖官方 Chat Completions 接口；当前明确使用非思考模式。
+- 两者均使用标准 function tool calling 子集；不承诺 Responses API、流式输出、图像/文件输入、DeepSeek 思考模式 reasoning_content 等能力。
+- Provider 的自动化测试只证明协议转换和工具调用历史格式，不证明真实服务商可用。
+- 必须在部署者自己的环境配置 Key 后分别执行真实 API 联调；CI 不读取或要求提交真实密钥。
+- 真实商标导入仍需由用户在 CLI 明确确认，MCP Server 的 Qdstoken 不进入模型上下文。
