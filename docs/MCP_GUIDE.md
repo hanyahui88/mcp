@@ -380,3 +380,8 @@ HTTP 入口仅适合本机/受控内网集成；公网部署前必须补齐 TLS�
 已增加 `src/providers/claude.ts`，直接适配 Anthropic 原生 Messages API（`POST /v1/messages`），不是把 Claude 当成 OpenAI 兼容接口处理。该适配器负责 system 字段、`input_schema` 工具定义、assistant `tool_use` block 与 user `tool_result` block 的消息转换。配置项为 `MODEL_PROVIDER=claude`、`ANTHROPIC_API_KEY`、`ANTHROPIC_MODEL`，可选 `ANTHROPIC_BASE_URL`。
 
 新增 `tests/claude-provider.test.js` 覆盖 Claude 原生工具调用消息往返，`tests/runtime-mcp.test.js` 使用官方 InMemoryTransport 验证 MCP Client Tool Executor。测试仍使用 Mock/内存服务，不等于真实 Claude API 或真实商标仓库导入验收。
+
+
+### 自动化测试补充
+
+Claude Provider 的消息顺序测试覆盖 Runtime 内部消息映射到 Anthropic 对话消息后的真实索引顺序；MCP Executor 使用内存 MCP Server 验证工具调用与错误处理。CI 结果以 PR 最新提交对应的 Actions 为准。
