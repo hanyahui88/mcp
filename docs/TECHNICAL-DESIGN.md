@@ -439,9 +439,9 @@ Provider 调用独立于 Connector。Provider 超时、限流、无效 Key、模
 
 Web、MCP Server、Worker 使用同仓库同版本，但分别设置运行时权限：
 
-- Web：数据库、Redis、KMS、S3、Provider 凭证执行权限。
+- Web：数据库、Redis、KMS、当前 ObjectStorage Provider、Provider 凭证执行权限。
 - MCP Server：MCP OAuth Resource 验证所需公钥/Introspection 权限、内部 API 服务身份；无数据库、KMS 和业务凭证读取权限。
-- Worker：数据库、Redis、按任务所需的 KMS/S3 权限；通过应用服务处理业务。
+- Worker：数据库、Redis、按任务所需的 KMS/当前 ObjectStorage Provider 权限；通过应用服务处理业务。
 - Runtime：在 Web 可信执行边界内读取 Provider Key；不得读取业务 Token。
 - Connector：在受控执行路径内短暂使用业务 Token。
 
