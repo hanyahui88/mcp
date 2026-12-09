@@ -301,7 +301,7 @@ apps/web/src/
 ## 2.4 架构隔离红线
 
 - 浏览器端 React 代码不得直接访问数据库、Redis 或 KMS。
-- 只有受信任服务端进程（Next.js Web 与受控 Worker）可以按最小权限通过受控基础设施层访问数据库、Redis、S3 和 KMS。MCP Server 不得直接访问这些基础设施；Worker 只能获得其任务类型所需的最小权限。
+- 只有受信任服务端进程（Next.js Web 与受控 Worker）可以按最小权限通过受控基础设施层访问数据库、Redis、ObjectStorage Provider 和 KMS。MCP Server 不得直接访问这些基础设施；Worker 只能获得其任务类型所需的最小权限。
 - Next.js SaaS 应用与 MCP Server 必须复用共享领域核心和契约，不得各自复制租户、凭证和工具授权规则。
 - 不允许在不同入口重复实现租户、凭证和工具授权规则。
 - MCP Server 不读取模型 API Key。
@@ -1404,7 +1404,7 @@ Runtime 需要调用业务工具时，必须通过受控工具执行接口和可
 
 文件访问必须验证租户权限。
 
-对象存储使用 S3 兼容接口。
+对象存储通过统一 ObjectStorage 接口接入，生产可配置阿里云 OSS、AWS S3 或 Cloudflare R2 Provider。
 
 ## 11.1 任务管理与执行边界
 
@@ -1850,7 +1850,7 @@ SaaS API 必须随 Next.js 应用统一启动。
 ## 14.1 工程验收
 
 - 单仓库。
-- npm Workspaces。
+- Bun Workspaces，统一使用 bun.lock。
 - Next.js 管理端与 SaaS API 作为一个应用统一构建和部署。
 - MCP Server 独立构建和部署。
 - Runtime 作为 Next.js 应用内模块运行，不要求独立部署。
@@ -1911,7 +1911,7 @@ SaaS API 必须随 Next.js 应用统一启动。
 - 单元测试。
 - 集成测试。
 - 安全测试。
-- npm audit。
+- 依赖安全审计使用与 Bun 工程流程兼容的审计工具，并在 CI 中固定执行。
 - CI 状态。
 
 Mock 测试与真实 API E2E 必须分开报告。
@@ -2019,7 +2019,7 @@ Worker 可以独立进程运行，但初期与 Next.js 共用仓库、业务模�
 
 拆分时必须继续复用领域契约和安全规则，不得复制业务逻辑。
 
-以 Node.js 24 + TypeScript + npm 为现有工程基础，管理端采用 Next.js App Router，渐进建设公共 SaaS MCP 平台。
+以 Node.js 24 + TypeScript + Bun 为目标工程基线，管理端采用 Next.js App Router，渐进建设公共 SaaS MCP 平台。
 
 不为技术栈迁移而迁移。
 
@@ -2079,6 +2079,6 @@ V2.7 在保留 V2.6 产品范围、技术栈方向和安全红线的基础上，
 
 ## 17.6 版本与实施验证
 
-- Node.js 24 LTS 是目标版本；在当前 Node.js 22 Docker/CI 环境完成兼容性验证和升级前，不得宣称 Node.js 24 已成为实际运行基线。
-- npm Workspaces 是目标包管理方式；当前 bun.lock 与 npm 安装流程的并存问题必须在 Workspace 迁移时解决。
-- PostgreSQL、Drizzle、BullMQ、KMS 和 S3 均为目标技术选型；未完成实现和测试前不代表当前仓库已经具备这些能力。
+- Node.js 24 是唯一目标运行时基线；当前仓库 Docker/CI 的实际版本仍需在独立工程迁移 PR 中更新和验证，不保留 Node.js 22 过渡基线。
+- Bun 是唯一目标包管理和脚本工具，统一 Bun Workspaces 与 bun.lock；当前仓库仍需在独立工程迁移 PR 中清理 npm 安装流程。
+- PostgreSQL、Drizzle、Redis、BullMQ、KMS 和 OSS/S3/R2 Provider 均为目标技术选型；未完成实现和测试前不代表当前仓库已经具备这些能力。
