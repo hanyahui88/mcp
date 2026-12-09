@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import express from "express";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
@@ -58,6 +59,16 @@ const transport = new StreamableHTTPClientTransport(
 
 try {
   await client.connect(transport);
+
+  // 验证官方 Skills 扩展能力已协商成功，而不只是本地 loadSkills() 没有报错。
+  const skillsClient = new SkillsClient(client);
+  assert.equal(skillsClient.supported, true, "服务端必须声明 MCP Skills 扩展能力");
+  const skillListing = await skillsClient.list();
+  const trademarkSkill = skillListing.skills.find((skill) => skill.frontmatter.name === "trademark-import");
+  assert.ok(trademarkSkill, "skills/list 必须返回 trademark-import");
+  const skillFile = await skillsClient.read(trademarkSkill);
+  assert.equal(skillFile.verified, true, "SDK 必须验证 Skill 文件大小和摘要");
+  assert.match(skillFile.text, /不要读取、解析、总结或分析 Excel 单元格内容/);
 
   const { tools } = await client.listTools();
   assert.ok(tools.some((tool) => tool.name === "ping"));
