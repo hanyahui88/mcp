@@ -11,8 +11,8 @@
 ## 决策
 
 1. Web 与 Worker 都是受信任的服务端执行进程，可按最小权限访问完成职责所需的基础设施。
-2. MCP Server 不得直接访问 PostgreSQL、Redis、S3 或 KMS。
-3. Web 可访问业务所需数据库、Redis、KMS、S3 和 Provider 凭证执行路径。
+2. MCP Server 不得直接访问 PostgreSQL、Redis、对象存储或 KMS。
+3. Web 可访问业务所需数据库、Redis、当前 ObjectStorage Provider、KMS 和 Provider 凭证执行路径。
 4. Worker 默认访问 PostgreSQL 与 BullMQ Redis；只有任务类型确实需要时才授予当前 ObjectStorage Provider 或 KMS 权限。
 5. Worker 不持有全局业务凭证，不允许任意解密所有租户凭证。
 6. Worker 从 PostgreSQL 任务记录校验 tenant_id、任务类型和状态后，重建可信任务上下文；不能信任队列 payload 的 tenantId/userId。
