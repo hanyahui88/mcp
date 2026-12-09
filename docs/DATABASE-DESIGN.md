@@ -1,0 +1,571 @@
+# MCP SaaS 数据库设计
+
+- 设计版本：V2.7
+- 基线规格：docs/SPEC.md V2.7
+- 数据库：PostgreSQL
+- ORM/迁移：Drizzle ORM（目标选型，尚未加入当前仓库）
+- 对象存储：ObjectStorage Provider 抽象；支持阿里云 OSS、AWS S3、Cloudflare R2（部署配置选择）
+- 状态：逻辑模型设计；物理 Schema 需在实现阶段验证
+
+## 1. 设计原则
+
+1. PostgreSQL 是业务主数据源；Redis 不是业务事实来源。
+2. 所有租户业务记录带 tenant_id，并执行 Repository 条件和 RLS 双重隔离。
+3. 平台全局数据与租户数据明确区分，不能用空 tenant_id 作为模糊权限边界。
+4. 业务 Token 和模型 Provider Key 只保存密文及必要元数据。
+5. 重要关系使用外键、复合唯一约束和检查约束表达。
+6. 所有时间使用 timestamptz，应用层统一 UTC。
+7. 数据迁移版本化；已提交迁移不修改。
+8. 用量、审计、任务历史考虑按时间分区增长；初期不提前分区，达到容量阈值再评估。
+9. JSONB 用于版本化 Schema、配置快照和扩展属性，不替代可查询关系字段。
+
+## 2. ER 关系
+
+~~~text
+users ──< external_identities
+  │
+  └──< tenant_members >── tenants ──< tenant_invitations
+                              │
+                              ├──< business_connections
+                              │      ├──< connection_credentials
+                              │      ├──< user_credential_bindings
+                              │      └──< tools ──< tool_versions
+                              │                         └──< tool_publications
+                              ├──< model_provider_configs
+                              │      └──< model_provider_credentials
+                              ├──< mcp_clients ──< oauth_authorizations
+                              ├──< openapi_imports
+                              ├──< skills ──< skill_versions
+                              ├──< tasks ──< task_attempts
+                              ├──< files
+                              ├──< idempotency_records
+                              ├──< outbox_events
+                              ├──< audit_logs
+                              ├──< tool_call_usage
+                              ├──< model_token_usage
+                              ├──< storage_usage
+                              └──< quota_policies
+
+平台全局：platform_tools / platform_tool_versions / platform_publications
+平台全局：platform_settings
+~~~
+
+平台公共工具独立于租户工具，不使用 NULL tenant_id 伪装为普通租户数据。实际可共用表，但必须使用明确 owner_scope 和对应约束/RLS 策略。
+
+## 3. 核心表结构
+
+以下是逻辑字段建议，具体 SQL 类型和命名以 Drizzle Schema 为准。主键默认 UUID；创建/更新时间使用 timestamptz。
+
+### 3.1 用户和租户
+
+#### users
+- id UUID PK
+- display_name VARCHAR(160)
+- status VARCHAR(24)：active / suspended / deleted
+- created_at, updated_at
+
+#### external_identities
+- id UUID PK
+- user_id UUID FK users.id
+- issuer TEXT
+- subject TEXT
+- email_snapshot TEXT NULL（仅展示/联系快照，不作为身份键）
+- created_at
+- UNIQUE(issuer, subject)
+- INDEX(user_id)
+
+#### tenants
+- id UUID PK
+- name VARCHAR(160)
+- slug VARCHAR(80) UNIQUE
+- status VARCHAR(24)：active / suspended / deleted
+- created_by UUID FK users.id
+- created_at, updated_at, deleted_at NULL
+
+#### tenant_members
+- id UUID PK
+- tenant_id UUID FK tenants.id
+- user_id UUID FK users.id
+- role VARCHAR(32)：owner / admin / member
+- status VARCHAR(24)：active / invited / suspended / removed
+- joined_at NULL
+- created_at, updated_at
+- UNIQUE(tenant_id, user_id)
+- INDEX(user_id, status)
+- INDEX(tenant_id, status)
+
+Owner 数量、最后一个 Owner 不可移除等规则由事务化应用服务保证；需要数据库强保证时，锁定租户行并配合约束策略，不能只靠前端。
+
+#### tenant_invitations
+- id UUID PK
+- tenant_id UUID FK tenants.id
+- email_normalized TEXT
+- role VARCHAR(32)
+- token_hash BYTEA（只存邀请 Token 哈希）
+- expires_at timestamptz
+- accepted_at NULL
+- revoked_at NULL
+- invited_by UUID FK users.id
+- created_at
+- INDEX(tenant_id, expires_at)
+- 唯一约束按租户、邮箱和未完成邀请策略设计，不用简单唯一键阻止历史邀请。
+
+### 3.2 业务连接和业务凭证
+
+#### business_connections
+- id UUID PK
+- tenant_id UUID FK tenants.id
+- name VARCHAR(160)
+- system_type VARCHAR(32)：rest / openapi / adapter
+- environment VARCHAR(24)：production / staging / development
+- base_url TEXT
+- auth_type VARCHAR(32)
+- fallback_policy VARCHAR(40)：user_only / user_then_tenant_shared
+- timeout_ms INTEGER
+- status VARCHAR(24)：active / disabled / unhealthy
+- created_by UUID FK users.id
+- created_at, updated_at
+- UNIQUE(tenant_id, name, environment)
+- INDEX(tenant_id, status)
+
+Base URL 由管理员配置，保存和请求执行时都必须执行 SSRF 校验。不能由模型提交。
+
+#### connection_credentials
+- id UUID PK
+- tenant_id UUID FK tenants.id
+- connection_id UUID FK business_connections.id
+- owner_user_id UUID NULL FK users.id
+- credential_scope VARCHAR(24)：personal / tenant_shared
+- secret_ciphertext BYTEA
+- secret_nonce BYTEA
+- secret_tag BYTEA
+- encrypted_dek BYTEA
+- kms_key_id TEXT
+- key_version VARCHAR(80)
+- algorithm_version VARCHAR(40)
+- status VARCHAR(32)：pending_validation / active / invalid / expired / revoked
+- expires_at NULL
+- last_validated_at NULL
+- created_at, updated_at, revoked_at NULL
+- INDEX(tenant_id, connection_id, status)
+- CHECK：personal 必须 owner_user_id 非空；tenant_shared 必须 owner_user_id 为空。
+- 复合外键确保 connection_id 与 tenant_id 对应同一租户。
+
+#### user_credential_bindings
+- id UUID PK
+- tenant_id UUID FK tenants.id
+- connection_id UUID FK business_connections.id
+- user_id UUID FK users.id
+- credential_id UUID FK connection_credentials.id
+- status VARCHAR(24)：active / revoked
+- created_at, updated_at
+- 部分唯一索引：仅对 status = active 的记录，按 (tenant_id, connection_id, user_id) 唯一；撤销历史记录可保留。替换时在同一事务中切换 active 绑定。
+- INDEX(tenant_id, user_id)
+- 复合外键校验 credential 的 tenant_id、connection_id、owner_user_id 与绑定一致。
+
+凭证选择规则：个人凭证存在且 active 时使用个人凭证；只有个人凭证不存在且连接策略允许时才回退共享凭证。个人凭证 expired/invalid/revoked 时不得回退。
+
+### 3.3 模型 Provider 与 BYOK 凭证
+
+#### model_provider_configs
+- id UUID PK
+- tenant_id UUID FK tenants.id
+- provider VARCHAR(40)：qwen / deepseek / claude / openai-compatible
+- display_name VARCHAR(120)
+- model VARCHAR(160)
+- base_url TEXT NULL
+- enabled BOOLEAN
+- is_default BOOLEAN
+- personal_fallback_policy VARCHAR(32)：disabled / tenant_shared_if_personal_absent
+- timeout_ms INTEGER
+- max_output_tokens INTEGER NULL
+- created_by UUID FK users.id
+- created_at, updated_at
+- UNIQUE(tenant_id, provider, display_name)
+- INDEX(tenant_id, enabled)
+
+#### model_provider_credentials
+- id UUID PK
+- tenant_id UUID FK tenants.id
+- provider_config_id UUID FK model_provider_configs.id
+- owner_user_id UUID NULL FK users.id
+- credential_scope VARCHAR(24)：personal / tenant_shared
+- secret_ciphertext BYTEA
+- secret_nonce BYTEA
+- secret_tag BYTEA
+- encrypted_dek BYTEA
+- kms_key_id TEXT
+- key_version VARCHAR(80)
+- algorithm_version VARCHAR(40)
+- status VARCHAR(32)：pending_validation / active / invalid / expired / revoked
+- expires_at NULL
+- last_validated_at NULL
+- created_at, updated_at, revoked_at NULL
+- CHECK：personal 必须 owner_user_id 非空；tenant_shared 必须 owner_user_id 为空。
+- INDEX(tenant_id, provider_config_id, credential_scope, status)
+- 部分唯一索引：每个 Provider Config、用户和 Scope 仅一个有效个人凭证；租户共享凭证每个配置最多一个有效绑定。
+- 复合外键确保 Provider Config 与 Credential 同租户。
+
+Provider 凭证策略（已确认）：
+1. 当前用户个人 Key active 时使用个人 Key。
+2. 个人 Key 不存在，且租户明确允许共享回退时，使用租户共享 Key。
+3. 个人 Key 已过期、撤销、invalid 或验证失败时，不允许静默回退。
+4. 记录实际使用的 credential scope（personal / tenant_shared）用于审计和用量归属，不记录密钥内容。
+5. Runtime 通过 ProviderCredentialResolver 获取短时执行句柄，不能查询密文或返回明文 Key 给普通业务层。
+
+### 3.4 MCP 客户端和授权
+
+#### mcp_clients
+- id UUID PK
+- owner_scope VARCHAR(16)：platform / tenant
+- tenant_id UUID NULL FK tenants.id（tenant scope 必填）
+- external_client_id TEXT
+- client_name VARCHAR(160)
+- registration_type VARCHAR(24)：pre_registered / dynamic
+- redirect_uris JSONB
+- status VARCHAR(24)：active / disabled
+- created_at, updated_at
+- UNIQUE(external_client_id)
+- 若采用租户私有客户端，唯一约束按授权服务器实际 Client ID 规则设计。
+
+#### oauth_authorizations
+- id UUID PK
+- tenant_id UUID FK tenants.id
+- user_id UUID FK users.id
+- mcp_client_id UUID FK mcp_clients.id
+- authorization_server_issuer TEXT
+- resource_audience TEXT
+- scopes TEXT[]
+- access_token_jti_hash BYTEA NULL（若使用可撤销 JWT，存 JTI 哈希而非 Token）
+- refresh_token_family_id UUID NULL
+- expires_at timestamptz
+- revoked_at timestamptz NULL
+- created_at
+- INDEX(tenant_id, user_id, revoked_at)
+- INDEX(mcp_client_id, expires_at)
+
+OAuth Token 本身由身份平台管理时，本地只存授权关联和审计所需的最小元数据，不重复保存完整 Access Token 或 Refresh Token。
+
+### 3.5 工具、版本和发布
+
+#### tools
+- id UUID PK
+- owner_scope VARCHAR(16)：platform / tenant
+- tenant_id UUID NULL（tenant scope 必填）
+- connection_id UUID NULL
+- namespace VARCHAR(100)
+- internal_name VARCHAR(160)
+- external_name VARCHAR(160)
+- description TEXT
+- status VARCHAR(24)：draft / published / disabled / deprecated
+- risk_level VARCHAR(24)：low / medium / high
+- created_by UUID NULL
+- created_at, updated_at
+- 平台命名空间禁止租户覆盖；唯一约束按 owner_scope、tenant_id、namespace、external_name 定义。
+- INDEX(tenant_id, status)
+
+#### tool_versions
+- id UUID PK
+- tool_id UUID FK tools.id
+- version INTEGER
+- input_schema JSONB
+- execution_config JSONB
+- response_mapping JSONB NULL
+- confirmation_policy JSONB
+- idempotency_policy JSONB
+- created_by UUID
+- created_at
+- UNIQUE(tool_id, version)
+
+#### tool_publications
+- id UUID PK
+- tool_id UUID FK tools.id
+- tool_version_id UUID FK tool_versions.id
+- published_by UUID
+- published_at timestamptz
+- revoked_at timestamptz NULL
+- UNIQUE(tool_id, tool_version_id)
+- INDEX(tool_id, published_at)
+
+执行配置不得存明文凭证。JSONB Schema 必须版本化，并限制 Header、Path 模板、响应映射和超时范围。
+
+### 3.6 OpenAPI、Skills
+
+#### openapi_imports
+- id UUID PK
+- tenant_id UUID FK tenants.id
+- connection_id UUID FK business_connections.id
+- source_type VARCHAR(16)：url / upload
+- source_reference TEXT NULL（URL 需脱敏，上传用 file_id 引用）
+- document_checksum TEXT
+- status VARCHAR(24)：pending / parsing / draft_ready / failed / cancelled
+- result_summary JSONB
+- error_code VARCHAR(80) NULL
+- created_by UUID
+- created_at, completed_at NULL
+- INDEX(tenant_id, status, created_at)
+
+原始文档若需保留，应通过 ObjectStorage Port 存入当前配置的 OSS/S3/R2 Provider，并按租户授权和生命周期管理，不将大文档长期放 JSONB。
+
+#### skills
+- id UUID PK
+- owner_scope VARCHAR(16)：platform / tenant
+- tenant_id UUID NULL（tenant scope 必填）
+- name VARCHAR(160)
+- description TEXT
+- status VARCHAR(24)：draft / published / disabled / deprecated
+- current_version INTEGER
+- created_by UUID NULL
+- created_at, updated_at
+- 唯一约束按平台/租户命名空间隔离。
+
+#### skill_versions
+- id UUID PK
+- skill_id UUID FK skills.id
+- version INTEGER
+- content TEXT
+- content_digest TEXT
+- created_at
+- UNIQUE(skill_id, version)
+
+### 3.7 任务、文件、幂等与 Outbox
+
+#### tasks
+- id UUID PK
+- tenant_id UUID FK tenants.id
+- task_type VARCHAR(80)
+- status VARCHAR(24)：pending / queued / running / retrying / succeeded / failed / cancelled / unknown
+- idempotency_key TEXT
+- payload_reference JSONB（仅安全引用，不保存凭证明文或大文件正文）
+- result_reference JSONB NULL
+- attempt_count INTEGER
+- max_attempts INTEGER
+- scheduled_at timestamptz NULL
+- started_at, completed_at timestamptz NULL
+- created_by UUID
+- created_at, updated_at
+- UNIQUE(tenant_id, task_type, idempotency_key)
+- INDEX(tenant_id, status, created_at)
+
+#### task_attempts
+- id UUID PK
+- tenant_id UUID FK tenants.id
+- task_id UUID FK tasks.id
+- attempt_number INTEGER
+- worker_id TEXT NULL
+- status VARCHAR(24)
+- started_at, completed_at timestamptz NULL
+- error_code VARCHAR(80) NULL
+- safe_error_summary TEXT NULL
+- UNIQUE(task_id, attempt_number)
+- INDEX(tenant_id, task_id)
+
+#### files
+- id UUID PK
+- tenant_id UUID FK tenants.id
+- storage_provider VARCHAR(24)：aliyun_oss / s3 / cloudflare_r2 / local（local 仅开发/测试）
+- bucket TEXT（或逻辑容器标识）
+- object_key TEXT
+- region TEXT NULL（适用时）
+- etag TEXT NULL
+- original_name TEXT
+- UNIQUE(storage_provider, bucket, object_key)
+- content_type VARCHAR(160)
+- size_bytes BIGINT
+- checksum_sha256 TEXT
+- status VARCHAR(24)：pending / available / failed / expired / deleted
+- created_by UUID
+- expires_at timestamptz NULL
+- created_at, updated_at
+- INDEX(tenant_id, status, expires_at)
+
+#### idempotency_records
+- id UUID PK
+- tenant_id UUID FK tenants.id
+- actor_id UUID
+- operation VARCHAR(100)
+- idempotency_key TEXT
+- request_hash TEXT
+- status VARCHAR(24)：in_progress / succeeded / failed / unknown
+- resource_type VARCHAR(80) NULL
+- resource_id UUID NULL
+- response_reference JSONB NULL（不保存敏感响应正文）
+- expires_at timestamptz
+- created_at, updated_at
+- UNIQUE(tenant_id, actor_id, operation, idempotency_key)
+
+#### outbox_events
+- id UUID PK
+- tenant_id UUID NULL
+- aggregate_type VARCHAR(80)
+- aggregate_id UUID
+- event_type VARCHAR(120)
+- payload JSONB（只包含安全业务引用）
+- status VARCHAR(24)：pending / published / failed
+- available_at timestamptz
+- published_at timestamptz NULL
+- attempts INTEGER
+- created_at
+- INDEX(status, available_at)
+- INDEX(tenant_id, created_at)
+
+Outbox 可包含平台级事件，tenant_id 可空；平台级访问必须走专用权限路径。
+
+### 3.8 审计、用量和配额
+
+#### audit_logs
+- id UUID PK
+- tenant_id UUID NULL（平台级事件可空）
+- actor_user_id UUID NULL
+- client_id TEXT NULL
+- connection_id UUID NULL
+- tool_id UUID NULL
+- tool_version INTEGER NULL
+- request_id TEXT
+- action VARCHAR(120)
+- resource_type VARCHAR(80)
+- resource_id TEXT NULL
+- status VARCHAR(24)
+- http_status INTEGER NULL
+- duration_ms BIGINT NULL
+- confirmation_status VARCHAR(24) NULL
+- metadata JSONB（字段白名单，禁止敏感正文）
+- created_at timestamptz
+- INDEX(tenant_id, created_at DESC)
+- INDEX(request_id)
+- INDEX(actor_user_id, created_at DESC)
+
+#### tool_call_usage
+- id UUID PK
+- tenant_id UUID FK tenants.id
+- user_id UUID NULL
+- tool_id UUID
+- tool_version INTEGER
+- connection_id UUID NULL
+- request_id TEXT
+- status VARCHAR(24)
+- duration_ms BIGINT
+- created_at timestamptz
+- INDEX(tenant_id, created_at DESC)
+- UNIQUE(tenant_id, request_id)
+
+#### model_token_usage
+- id UUID PK
+- tenant_id UUID FK tenants.id
+- user_id UUID
+- provider_config_id UUID
+- credential_scope VARCHAR(24)
+- model VARCHAR(160)
+- input_tokens BIGINT
+- output_tokens BIGINT
+- request_id TEXT
+- status VARCHAR(24)
+- created_at timestamptz
+- INDEX(tenant_id, created_at DESC)
+- INDEX(tenant_id, provider_config_id, created_at DESC)
+
+#### storage_usage
+- id UUID PK
+- tenant_id UUID FK tenants.id
+- file_id UUID
+- size_bytes BIGINT
+- operation VARCHAR(24)
+- created_at timestamptz
+- INDEX(tenant_id, created_at DESC)
+
+#### quota_policies
+- id UUID PK
+- tenant_id UUID FK tenants.id
+- metric VARCHAR(80)
+- limit_value BIGINT
+- period VARCHAR(24)
+- enabled BOOLEAN
+- created_at, updated_at
+- UNIQUE(tenant_id, metric, period)
+
+计费暂缓。billing_plan_id 仅作为未来关联扩展，不建立支付或订阅表，除非后续 SPEC 启动计费。
+
+## 4. 关系与约束
+
+1. 所有租户子表使用 tenant_id。
+2. 跨租户关联使用复合外键（如 tenant_id + connection_id），避免仅凭 UUID 建立跨租户关系。
+3. 平台级和租户级资源使用 owner_scope 明确区分。
+4. personal 凭证 owner_user_id 必须存在；tenant_shared 凭证 owner_user_id 必须为空。
+5. 个人绑定唯一性与共享凭证唯一性由部分唯一索引和事务共同保证。
+6. 删除租户采用软删除/受控删除；不能级联删除审计和合规记录。
+7. 凭证密文使用 AES-256-GCM 等认证加密算法，AAD 绑定 tenant_id、credential_id、scope、purpose 和 key_version。
+8. 主密钥只由 KMS/受控密钥服务管理；数据库保存密文、nonce/tag、加密 DEK、KMS Key ID 和版本。
+9. 数据库不保存完整 OAuth Token；只保存身份平台授权关联所需元数据。
+10. JSONB 执行配置必须校验，不能包含 secret、任意 URL 覆盖或危险 Header。
+
+## 5. RLS 与连接池隔离
+
+### 5.1 事务包装器
+
+~~~text
+withTenantContext(tenantId, callback):
+  BEGIN
+  SET LOCAL app.current_tenant_id = validated tenantId
+  callback(tx)
+  COMMIT / ROLLBACK
+~~~
+
+实际实现使用驱动支持的参数化设置方式。SET LOCAL 只在事务有效期内生效，提交或回滚后自动清理。
+
+### 5.2 策略要求
+
+- 应用数据库角色不得有 BYPASSRLS。
+- 处理表所有者绕过 RLS 风险；必要时 FORCE ROW LEVEL SECURITY。
+- RLS Policy 对无上下文访问默认拒绝。
+- 普通应用角色不得切换任意 tenant_id；tenant_id 来源于可信上下文。
+- 平台级查询走独立平台权限路径，不伪造 tenant_id。
+- 连接池复用、事务异常、并发租户访问必须做集成测试。
+- Worker 消费任务后先验证任务归属，再从数据库任务记录重建 tenant context，不能相信队列 payload 自带 tenantId。
+
+## 6. 索引与数据增长
+
+优先索引：
+
+- 所有租户业务表按 tenant_id + 常用过滤字段建索引。
+- 身份映射 (issuer, subject) 唯一。
+- OAuth 授权 (tenant_id, user_id, expires_at, revoked_at)。
+- 连接/凭证 (tenant_id, connection_id, status)。
+- Tool 发布 (tool_id, published_at)。
+- Task (tenant_id, status, created_at)。
+- Audit/Usage (tenant_id, created_at DESC)。
+- Outbox (status, available_at)。
+
+审计和用量预计增长较快。初期使用时间索引和保留策略；达到容量、查询延迟或清理成本阈值后再评估按月分区、归档或冷存储，不在第一版引入不必要的分区运维复杂度。
+
+## 7. 事务与并发
+
+必须事务化：
+
+- 凭证验证成功后的绑定切换。
+- Tool Version 创建与发布指针更新。
+- 成员 Owner/Admin 变更。
+- OAuth 授权撤销的本地状态更新。
+- Task + Idempotency Record + Outbox Event 创建。
+- 文件元数据状态变更和清理任务创建。
+
+不在数据库事务内等待外部 HTTP、Provider API 或长时间文件上传。采用先提交意图、执行外部副作用、再提交结果。无法确认的外部写操作记录 unknown 状态。
+
+## 8. 迁移与备份
+
+- Drizzle migrations 是唯一 Schema 迁移来源。
+- 对象存储 Provider 的配置由受控部署配置管理；数据库文件元数据记录实际 Provider 与对象定位信息，切换 Provider 时必须通过显式迁移任务更新，不能只改全局配置导致旧对象不可读。
+- 迁移文件不可修改已部署历史；新增向前迁移。
+- 大表变更采用 expand → migrate/backfill → contract。
+- 破坏性变更先部署兼容代码，完成回填后再移除旧列。
+- 迁移前备份并验证恢复。
+- 生产执行迁移使用单独身份和最小权限；应用运行角色不应拥有 DDL 权限。
+- PostgreSQL 备份、PITR（如基础设施支持）、恢复演练必须有运维流程。
+
+## 9. 实施阶段验证
+
+- PostgreSQL 版本与 RLS 功能。
+- Drizzle Driver、连接池和事务上下文兼容性。
+- RLS 对平台表、租户表和 Worker 的策略。
+- 部分唯一索引的迁移表达。
+- KMS Envelope Encryption/AAD 实际接口。
+- 审计/用量数据保留期和分区阈值。

@@ -1,11 +1,11 @@
 
-# MCP SaaS 通用接入平台 V2.6
+# MCP SaaS 通用接入平台 V2.7
 
 ## 总体架构决策、管理端产品需求与工程开发规范
 
 **文档状态：正式工程开发基线**
 
-**版本：V2.6**
+**版本：V2.7**
 
 **GitHub 仓库：** https://github.com/hanyahui88/mcp
 
@@ -100,10 +100,12 @@ Worker 与 Next.js 应用共享代码仓库、领域模块、数据模型和版�
 
 ## 2.1 最终技术栈
 
+本节描述目标工程基线，不代表所有组件已在当前仓库落地。当前实现状态与目标差异必须在实施 PR 中逐项验证并记录。
+
 | 层级 | 最终选型 | 说明 |
 |---|---|---|
-| 运行时 | Node.js 24 LTS | 延续当前工程 |
-| 包管理 | npm | 使用 npm Workspaces |
+| 运行时 | **Node.js 24** | 本地开发、Docker、CI、Web、MCP Server、Worker 和脚本统一版本，不保留 Node.js 22 过渡基线 |
+| 包管理 | **Bun** | 统一使用 Bun Workspaces、Bun 脚本和 `bun.lock` |
 | 服务端语言 | TypeScript | 严格类型检查 |
 | Web 框架 | Next.js App Router | 管理端、SaaS API、BFF |
 | 前端 | React + TypeScript | Next.js 页面和交互 |
@@ -119,7 +121,7 @@ Worker 与 Next.js 应用共享代码仓库、领域模块、数据模型和版�
 | 数据库 | PostgreSQL | 主要持久化存储 |
 | ORM | Drizzle ORM | 数据模型与迁移管理 |
 | 缓存 | Redis | 限流、缓存、队列和任务协调 |
-| 对象存储 | S3 兼容存储 | 文件与对象数据 |
+| 对象存储 | **ObjectStorage 接口 + Provider** | 阿里云 OSS、AWS S3、Cloudflare R2 三选一配置；业务模块不依赖厂商 SDK |
 | 身份认证 | OIDC | 接入成熟身份服务 |
 | MCP 授权 | OAuth 2.1 + PKCE | 标准授权流程 |
 | 模型调用 | BYOK Provider | Qwen、DeepSeek、Claude、OpenAI-compatible |
@@ -139,13 +141,14 @@ Worker 与 Next.js 应用共享代码仓库、领域模块、数据模型和版�
 9. 后台任务采用队列 + Worker 执行。
 10. Worker 与 Next.js 共用业务模块、数据模型、配置和版本。
 11. 对于长时间运行、可靠重试或定时调度的任务，不得依赖 Next.js HTTP 请求生命周期执行。
-12. 不强制迁移到 Bun。
-13. 不强制替换现有 Express 5 MCP Server。
-14. 不因统一技术栈而重写已经正常运行的 MCP Server。
-15. Drizzle ORM 可以作为新增数据库层，但必须先验证与现有 Node.js 运行环境兼容。
-16. 数据库驱动选择应与 Drizzle、连接池和事务隔离方案统一，不混用未经验证的数据库访问方式。
-17. 依赖版本以实际安装、CI 和兼容性验证结果为准。
-18. 不为了追求技术新颖而增加没有业务价值的技术组件。
+12. 整个工程统一使用 Node.js 24；Docker、CI、本地开发、Web、MCP Server、Worker 和脚本不得使用 Node.js 22 作为备用基线。
+13. 统一使用 Bun 管理依赖、Workspace 和脚本，仓库只保留 `bun.lock`；不得混用 npm install/npm ci 或提交第二套锁文件。
+14. 不强制替换现有 Express 5 MCP Server。
+15. 不因统一技术栈而重写已经正常运行的 MCP Server。
+16. PostgreSQL + Drizzle、Redis + BullMQ 是目标工程基础设施；加入工程前需验证 Driver、事务、RLS、队列重试和部署运维。
+17. 对象存储通过 ObjectStorage Port 统一接入，支持阿里云 OSS、AWS S3、Cloudflare R2 Provider；通过部署配置选择具体 Provider，业务层不直接依赖厂商 SDK。
+18. 依赖版本以 Node.js 24、Bun 和各 Provider 的兼容性验证结果为准。
+19. 不为了追求技术新颖而增加没有业务价值的技术组件。
 
 ## 2.2 单仓库架构
 
@@ -195,6 +198,12 @@ mcp/
 这是目标结构，不要求一次性机械搬迁现有代码。
 
 开发前必须先检查当前仓库目录、现有依赖和实际运行入口。逐步迁移，不覆盖已有功能。
+
+### 对象存储 Provider 选择
+
+生产环境通过统一 `ObjectStorage` 接口访问对象存储，提供 `AliyunOssStorageProvider`、`S3StorageProvider`、`CloudflareR2StorageProvider` 三种实现。部署配置选择一个默认 Provider，并配置 Endpoint/Region、Bucket、凭证和路径风格等参数；不得把厂商差异泄漏到业务模块。
+
+数据库文件记录保存 `storage_provider`、`bucket`（或逻辑容器标识）、`object_key`、`region`（适用时）、`etag`、校验和及对象状态。切换 Provider 不等于自动迁移历史对象；需要显式迁移任务、校验、双读/切换策略和回滚方案。Provider 凭证由 Secret Manager/KMS 管理，禁止写入代码和数据库明文。
 
 ### Next.js 应用内部模块边界
 
@@ -292,7 +301,7 @@ apps/web/src/
 ## 2.4 架构隔离红线
 
 - 浏览器端 React 代码不得直接访问数据库、Redis 或 KMS。
-- 只有 Next.js 服务端模块可以通过受控基础设施层访问数据库、Redis 和 KMS。
+- 只有受信任服务端进程（Next.js Web 与受控 Worker）可以按最小权限通过受控基础设施层访问数据库、Redis、ObjectStorage Provider 和 KMS。MCP Server 不得直接访问这些基础设施；Worker 只能获得其任务类型所需的最小权限。
 - Next.js SaaS 应用与 MCP Server 必须复用共享领域核心和契约，不得各自复制租户、凭证和工具授权规则。
 - 不允许在不同入口重复实现租户、凭证和工具授权规则。
 - MCP Server 不读取模型 API Key。
@@ -1395,7 +1404,7 @@ Runtime 需要调用业务工具时，必须通过受控工具执行接口和可
 
 文件访问必须验证租户权限。
 
-对象存储使用 S3 兼容接口。
+对象存储通过统一 ObjectStorage 接口接入，生产可配置阿里云 OSS、AWS S3 或 Cloudflare R2 Provider。
 
 ## 11.1 任务管理与执行边界
 
@@ -1841,7 +1850,7 @@ SaaS API 必须随 Next.js 应用统一启动。
 ## 14.1 工程验收
 
 - 单仓库。
-- npm Workspaces。
+- Bun Workspaces，统一使用 bun.lock。
 - Next.js 管理端与 SaaS API 作为一个应用统一构建和部署。
 - MCP Server 独立构建和部署。
 - Runtime 作为 Next.js 应用内模块运行，不要求独立部署。
@@ -1902,7 +1911,7 @@ SaaS API 必须随 Next.js 应用统一启动。
 - 单元测试。
 - 集成测试。
 - 安全测试。
-- npm audit。
+- 依赖安全审计使用与 Bun 工程流程兼容的审计工具，并在 CI 中固定执行。
 - CI 状态。
 
 Mock 测试与真实 API E2E 必须分开报告。
@@ -1915,7 +1924,7 @@ Mock 测试与真实 API E2E 必须分开报告。
 
 # 十五、版本和决策变更规则
 
-V2.6 是当前唯一有效的总体架构与管理端需求基线。
+V2.7 是当前唯一有效的总体架构与管理端需求基线。
 
 V2.5 中与 V2.6 冲突的技术决策，以 V2.6 为准。
 
@@ -2010,7 +2019,7 @@ Worker 可以独立进程运行，但初期与 Next.js 共用仓库、业务模�
 
 拆分时必须继续复用领域契约和安全规则，不得复制业务逻辑。
 
-以 Node.js 24 + TypeScript + npm 为现有工程基础，管理端采用 Next.js App Router，渐进建设公共 SaaS MCP 平台。
+以 Node.js 24 + TypeScript + Bun 为目标工程基线，管理端采用 Next.js App Router，渐进建设公共 SaaS MCP 平台。
 
 不为技术栈迁移而迁移。
 
@@ -2018,4 +2027,58 @@ Worker 可以独立进程运行，但初期与 Next.js 共用仓库、业务模�
 
 不破坏现有业务能力。
 
-**V2.6 是后续所有 PR 开发任务、测试和验收的统一依据。**
+**V2.7 是后续所有 PR 开发任务、测试和验收的统一依据。**
+
+---
+
+# 十七、V2.7 已确认架构决策补充
+
+V2.7 在保留 V2.6 产品范围、技术栈方向和安全红线的基础上，正式补充以下已确认决策。若本节与 V2.6 原有未明确细化的描述存在差异，以本节作为最新明确决策。
+
+## 17.1 MCP Server 与 Web 执行边界
+
+- MCP Server 通过私有内部 API 调用 Next.js Web 应用服务。
+- 内部 API 只允许 MCP Server 服务身份访问，采用 mTLS 或短期、限定 Audience 的服务签名令牌，并防止重放。
+- Web 必须验证内部服务身份，重新检查 OAuth 授权、租户成员关系和撤销状态，再构造可信 TenantContext。
+- MCP Server 不直连数据库、Redis、KMS、S3，不读取业务 Token 或模型 Provider Key。
+- 内部 API 不接受模型自由指定 tenantId、userId、credentialId、Base URL 或 Authorization。
+
+## 17.2 Runtime 工具执行边界
+
+- Runtime 作为 Next.js 应用内模块运行。
+- Runtime 需要执行工具时，直接调用统一 ToolExecutionService/Application Service，不通过 MCP Server 或内部 HTTP API 绕行。
+- Runtime 与 MCP Server 必须复用相同的工具授权、参数校验、凭证选择、Connector、确认策略和审计规则。
+- Runtime 不读取业务系统 Token；业务 Token 只在 Connector 可信执行路径短暂使用。
+
+## 17.3 后台任务队列
+
+- 队列技术正式采用 Redis + BullMQ。
+- PostgreSQL 保存任务业务记录、任务尝试、幂等记录和 Outbox Event，是业务任务状态的权威来源。
+- Redis/BullMQ 负责任务调度、投递、延迟、并发和消费。
+- Worker 与 Web 共用仓库、领域模块、数据模型和版本，可作为独立后台进程运行，不作为初期业务微服务。
+- Worker 是受信任服务端进程，可按任务需要访问 PostgreSQL、Redis、S3 或 KMS；权限必须最小化，不能获得与 Web 相同的无差别权限。
+- Worker 必须从数据库任务记录验证租户归属并重建可信上下文，不信任队列消息中的 tenantId。
+- 采用 Outbox 防止数据库任务记录与队列投递不一致；任务处理器必须幂等。
+
+## 17.4 BYOK 模型凭证归属与回退
+
+- 模型 Provider 凭证支持个人 Key 和租户共享 Key。
+- 当前用户个人 Key 有效时优先使用个人 Key。
+- 只有个人 Key 不存在，且租户明确允许共享 Key 回退时，才使用租户共享 Key。
+- 个人 Key 已过期、撤销、无效或验证失败时，不允许静默回退共享 Key。
+- 业务系统 Token 与模型 Provider API Key 必须分别存储、分别授权、分别加密和分别执行；不得混用凭证解析器。
+- Runtime 通过 ProviderCredentialResolver 获取短时执行凭证句柄；密钥不得进入模型上下文、日志、审计或 MCP Server。
+
+## 17.5 身份平台
+
+- 优先由同一个成熟身份平台承担 OIDC 身份认证和 MCP OAuth Authorization Server 能力。
+- OIDC ID Token 不得直接作为 MCP Access Token。
+- 必须验证该身份平台满足 MCP Authorization、Protected Resource Metadata、Authorization Server Metadata、Audience、Scope、PKCE、客户端注册、撤销和 Refresh Token 轮换要求。
+- 只有当同一身份平台缺少必需能力时，才评估独立 OAuth Authorization Server。
+- 身份唯一映射仍使用 issuer + subject。
+
+## 17.6 版本与实施验证
+
+- Node.js 24 是唯一目标运行时基线；当前仓库 Docker/CI 的实际版本仍需在独立工程迁移 PR 中更新和验证，不保留 Node.js 22 过渡基线。
+- Bun 是唯一目标包管理和脚本工具，统一 Bun Workspaces 与 bun.lock；当前仓库仍需在独立工程迁移 PR 中清理 npm 安装流程。
+- PostgreSQL、Drizzle、Redis、BullMQ、KMS 和 OSS/S3/R2 Provider 均为目标技术选型；未完成实现和测试前不代表当前仓库已经具备这些能力。
