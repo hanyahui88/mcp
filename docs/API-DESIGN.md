@@ -1,7 +1,7 @@
 # MCP SaaS API 设计
 
 - 设计版本：V2.7
-- 基线规格：docs/SPEC.md V2.6
+- 基线规格：docs/SPEC.md V2.7
 - 外部 SaaS API：/api/v1
 - MCP 协议端点：/mcp
 - 状态：接口草案；实现阶段生成并测试最终 OpenAPI 契约

@@ -1,7 +1,7 @@
 # MCP SaaS 数据库设计
 
 - 设计版本：V2.7
-- 基线规格：docs/SPEC.md V2.6
+- 基线规格：docs/SPEC.md V2.7
 - 数据库：PostgreSQL
 - ORM/迁移：Drizzle ORM（目标选型，尚未加入当前仓库）
 - 状态：逻辑模型设计；物理 Schema 需在实现阶段验证
