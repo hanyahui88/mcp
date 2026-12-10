@@ -72,3 +72,26 @@ bun audit
 ```
 
 禁止提交 npm 或其他第二套锁文件。Bun 负责依赖和脚本，生产服务仍由 Node.js 24 运行。
+
+
+## CI 质量门禁
+
+CI 与本地统一使用以下命令：
+
+```bash
+bun run lint
+bun run build:shared
+bun run typecheck
+bun run test
+bun audit
+```
+
+- `lint`：使用固定版本 Biome 2.3.8 检查应用、共享包、Worker、旧 Runtime 和测试代码。
+- `build:shared`：先构建共享包，供 TypeScript Workspace 类型解析使用。
+- `typecheck`：分别检查根 Runtime、Web、MCP Server、共享包和 Worker 的 TypeScript 项目。
+- `test`：构建全部 Workspace 并运行 Node.js `node:test` 回归测试。
+- `bun audit`：检查锁文件中的依赖漏洞；CI 将审计文本作为提交关联的 Artifact 保存 14 天。
+
+GitHub Actions 对 Web、MCP Server、Worker 执行独立构建矩阵，并保留 MCP Server Docker 构建。CI 还会向 Biome 提交故意无效的 TypeScript 片段，确认 Lint 命令确实以非零状态拒绝无效输入。
+
+数据库 COMMENT 覆盖率和 Migration 检查将在数据库 Schema/迁移任务引入后再加入，不在数据库尚不存在时执行空检查。
