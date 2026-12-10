@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "跨应用 Request ID、Trace Context 与结构化日志",
+  "description": "Pino 结构化日志、OpenTelemetry 分布式追踪与请求上下文",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -12,5 +12,12 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "1.9.0",
+    "@opentelemetry/exporter-trace-otlp-http": "0.200.0",
+    "@opentelemetry/resources": "2.0.0",
+    "@opentelemetry/sdk-node": "0.200.0",
+    "pino": "9.6.0"
   }
 }
