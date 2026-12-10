@@ -1,0 +1,10 @@
+{
+  "name": "@mcp/contracts",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "跨应用共享契约",
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  }
+}

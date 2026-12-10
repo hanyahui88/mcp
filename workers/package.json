@@ -1,0 +1,10 @@
+{
+  "name": "@mcp/workers",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "后台 Worker 进程边界",
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  }
+}

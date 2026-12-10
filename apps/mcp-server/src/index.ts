@@ -113,7 +113,7 @@ app.post("/api/files", upload.single("file"), async (req, res, next) => {
   }
 });
 
-const skillsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../skills");
+const skillsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../skills");
 const skills = await loadSkills(skillsDirectory);
 const mcpHandler = createMcpHandler(() => createMcpServer(skills));
 const nodeMcpHandler = toNodeHandler(mcpHandler);

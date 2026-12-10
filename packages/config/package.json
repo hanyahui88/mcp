@@ -1,0 +1,10 @@
+{
+  "name": "@mcp/config",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "共享配置边界",
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  }
+}
