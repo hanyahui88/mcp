@@ -16,6 +16,14 @@
     "./config": {
       "types": "./dist/config.d.ts",
       "import": "./dist/config.js"
+    },
+    "./tenant-context": {
+      "types": "./dist/tenant-context.d.ts",
+      "import": "./dist/tenant-context.js"
+    },
+    "./integrity": {
+      "types": "./dist/integrity.d.ts",
+      "import": "./dist/integrity.js"
     }
   },
   "scripts": {
