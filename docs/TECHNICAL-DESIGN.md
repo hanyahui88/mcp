@@ -25,7 +25,7 @@
 
 INF-02 实施前 main 基线提交：585044b03a8a859c8350db263dd1089ffd35696d。
 
-当前仓库实际包含：
+INF-02 实施前 main 基线实际包含：
 
 - 根目录 package.json、tsconfig.json、Dockerfile、.env.example、bun.lock。
 - src/index.ts、src/mcp-server.ts、src/config.ts。
