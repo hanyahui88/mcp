@@ -61,8 +61,15 @@ bun run test
 bun audit
 ```
 
-默认监听 `127.0.0.1:8081`，MCP 地址为 `http://127.0.0.1:8081/mcp`。\n\n## 请求追踪、日志与错误\n\n- Web 与 MCP Server 共用 `@mcp/observability` 的 Request ID、W3C `traceparent` 和 JSON Lines 结构化日志接口；Worker 启动配置复用相同基础配置与日志接口。\n- 外部 `x-request-id` 和 `traceparent` 必须通过格式校验；不合法值会被替换，不直接信任客户端提供的追踪标识。\n- 下游 HTTP 请求通过 `getPropagationHeaders()` 传递 `x-request-id` 和 `traceparent`。\n- 日志字段自动脱敏 Authorization、Cookie、Token、Secret、Password、API Key、Credential 和密文类字段；禁止记录请求/响应正文和模型上下文。\n- API 错误使用统一 `code`、`message`、`requestId`，内部异常统一返回 `INTERNAL_ERROR`，不返回堆栈、内部路径或上游原始错误正文。\n- `LOG_LEVEL` 支持 trace/debug/info/warn/error/fatal；默认 info。
+默认监听 `127.0.0.1:8081`，MCP 地址为 `http://127.0.0.1:8081/mcp`。\n\n## 请求追踪、日志与错误
 
+- Web、MCP Server、Worker 共用 `@mcp/observability`。
+- 结构化日志使用 **Pino**，输出 JSON Lines，包含 timestamp、level、service、environment、requestId 和当前 Trace 的 traceId/spanId。
+- 日志级别支持 trace/debug/info/warn/error/fatal，由 `LOG_LEVEL` 控制，默认 info。
+- 敏感字段先递归脱敏，再由 Pino redact 二次保护；Authorization、Cookie、Token、Secret、Password、API Key、Credential、密文以及请求/响应正文不得写入日志。
+- 分布式追踪使用 **OpenTelemetry SDK** 和 W3C Trace Context。HTTP 入口创建 Server Span，校验并提取外部 `traceparent`，向下游传递当前 Span 的 `traceparent` 与 `x-request-id`。
+- 配置 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` 或 `OTEL_EXPORTER_OTLP_ENDPOINT` 后，通过 OTLP/HTTP 导出 Trace；可选使用 `OTEL_EXPORTER_OTLP_TRACES_HEADERS` 或 `OTEL_EXPORTER_OTLP_HEADERS` 配置 Collector 认证 Header。未配置 Collector 时服务仍可启动。
+- API 错误使用统一 `code`、`message`、`requestId`；内部异常统一返回 `INTERNAL_ERROR`，不返回堆栈、内部路径或上游原始错误正文。
 ## 兼容性约束
 
 迁移必须保持既有 HTTP 路径、MCP Tools、Resources、Prompts、Skills、Elicitation、文件上传、商标导入和 Runtime 行为。INF-02 不实现 PostgreSQL/Drizzle、Redis/BullMQ、OIDC/OAuth、租户、凭证管理或统一工具执行服务。后续修改协议能力、端点、工具参数或 Skills 时，必须同步更新本指南和自动化测试。
