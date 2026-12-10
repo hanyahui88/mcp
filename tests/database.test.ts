@@ -25,8 +25,9 @@ test("database config validates PostgreSQL URL and pool bounds without exposing 
 });
 
 const testDatabaseUrl = process.env.DATABASE_URL_TEST;
+const identityTables = ["users", "external_identities", "tenants", "tenant_members", "tenant_invitations"];
 
-test("PostgreSQL connection, transaction rollback and Drizzle migrations", {
+test("PostgreSQL connection, transaction rollback and failed migration rollback", {
   skip: !testDatabaseUrl
 }, async () => {
   const connection = createDatabase({
@@ -36,8 +37,7 @@ test("PostgreSQL connection, transaction rollback and Drizzle migrations", {
     DB_CONNECT_TIMEOUT_SECONDS: "5",
     DB_MAX_LIFETIME_SECONDS: "60"
   });
-  const schemaName = `db01_test_${process.pid}`;
-  const failureSchemaName = `${schemaName}_failure`;
+  const failureSchemaName = `db02_failure_${process.pid}`;
 
   try {
     const result = await connection.db.execute(sql`select 1 as value`);
@@ -45,24 +45,119 @@ test("PostgreSQL connection, transaction rollback and Drizzle migrations", {
 
     await assert.rejects(
       connection.db.transaction(async (tx) => {
-        await tx.execute(sql`create temporary table db01_rollback_probe (id integer)`);
+        await tx.execute(sql`create temporary table db02_rollback_probe (id integer)`);
         throw new Error("force transaction rollback");
       }),
       /force transaction rollback/
     );
     const rollbackProbe = await connection.db.execute(
-      sql`select to_regclass('pg_temp.db01_rollback_probe') as relation`
+      sql`select to_regclass('pg_temp.db02_rollback_probe') as relation`
     );
     assert.equal(rollbackProbe[0]?.relation, null);
 
-    await runMigrations(connection.db, {
-      migrationsFolder: resolve(process.cwd(), "packages/database/migrations"),
-      migrationsSchema: schemaName
-    });
-    const migrationTable = await connection.db.execute(
-      sql`select to_regclass(${schemaName + ".__drizzle_migrations"}) as relation`
+    // CI/本地测试前由 db:migrate 执行正式迁移；这里验证迁移结果，避免在已迁移数据库重复建表。
+    const migratedTables = await connection.db.execute(sql`
+      select count(*)::integer as count
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public'
+        and c.relkind = 'r'
+        and c.relname = any(array['users', 'external_identities', 'tenants', 'tenant_members', 'tenant_invitations'])
+    `);
+    assert.equal(Number(migratedTables[0]?.count), identityTables.length);
+
+    // 每张表和每个物理字段都必须有非空中文 COMMENT。
+    const missingTableComments = await connection.db.execute(sql`
+      select count(*)::integer as count
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public'
+        and c.relkind = 'r'
+        and c.relname = any(array['users', 'external_identities', 'tenants', 'tenant_members', 'tenant_invitations'])
+        and obj_description(c.oid, 'pg_class') is null
+    `);
+    assert.equal(Number(missingTableComments[0]?.count), 0, "identity tables must all have Chinese table comments");
+
+    const missingColumnComments = await connection.db.execute(sql`
+      select count(*)::integer as count
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      join pg_attribute a on a.attrelid = c.oid
+      where n.nspname = 'public'
+        and c.relkind = 'r'
+        and c.relname = any(array['users', 'external_identities', 'tenants', 'tenant_members', 'tenant_invitations'])
+        and a.attnum > 0
+        and not a.attisdropped
+        and col_description(c.oid, a.attnum) is null
+    `);
+    assert.equal(Number(missingColumnComments[0]?.count), 0, "identity columns must all have Chinese column comments");
+
+    const foreignKeys = await connection.db.execute(sql`
+      select count(*)::integer as count
+      from pg_constraint constraint_row
+      join pg_class table_row on table_row.oid = constraint_row.conrelid
+      join pg_namespace namespace_row on namespace_row.oid = table_row.relnamespace
+      where namespace_row.nspname = 'public'
+        and table_row.relname = any(array['users', 'external_identities', 'tenants', 'tenant_members', 'tenant_invitations'])
+        and constraint_row.contype = 'f'
+    `);
+    assert.equal(Number(foreignKeys[0]?.count), 0, "identity schema must not create physical foreign keys");
+
+    const userRows = await connection.client`
+      insert into users (display_name) values ('DB-02 Integration User') returning id
+    `;
+    const userId = userRows[0]?.id;
+    assert.ok(userId);
+
+    const tenantRows = await connection.client`
+      insert into tenants (name, slug, created_by)
+      values ('DB-02 Integration Tenant', ${`db02-${process.pid}`}, ${userId})
+      returning id
+    `;
+    const tenantId = tenantRows[0]?.id;
+    assert.ok(tenantId);
+
+    await connection.client`
+      insert into external_identities (user_id, issuer, subject, email_snapshot)
+      values (${userId}, 'https://issuer.example.test', 'subject-db02', 'same@example.test')
+    `;
+    await assert.rejects(
+      connection.client`
+        insert into external_identities (user_id, issuer, subject, email_snapshot)
+        values (${userId}, 'https://issuer.example.test', 'subject-db02', 'different@example.test')
+      `,
+      (error: unknown) => (error as { code?: string }).code === "23505"
     );
-    assert.ok(migrationTable[0]?.relation);
+
+    await connection.client`
+      insert into tenant_members (tenant_id, user_id, role, status, joined_at)
+      values (${tenantId}, ${userId}, 'owner', 'active', now())
+    `;
+    await assert.rejects(
+      connection.client`
+        insert into tenant_members (tenant_id, user_id, role, status)
+        values (${tenantId}, ${userId}, 'member', 'active')
+      `,
+      (error: unknown) => (error as { code?: string }).code === "23505"
+    );
+
+    await connection.client`
+      insert into tenant_invitations (tenant_id, email_normalized, role, token_hash, expires_at, invited_by)
+      values (${tenantId}, 'invite@example.test', 'member', ${Buffer.from([1, 2, 3])}, now() + interval '1 day', ${userId})
+    `;
+    await assert.rejects(
+      connection.client`
+        insert into tenant_invitations (tenant_id, email_normalized, role, token_hash, expires_at, invited_by)
+        values (${tenantId}, 'invite@example.test', 'admin', ${Buffer.from([4, 5, 6])}, now() + interval '1 day', ${userId})
+      `,
+      (error: unknown) => (error as { code?: string }).code === "23505"
+    );
+
+    // 唯一身份键不依赖邮箱：相同邮箱可对应不同 issuer/subject。
+    await connection.client`
+      insert into external_identities (user_id, issuer, subject, email_snapshot)
+      values (${userId}, 'https://second-issuer.example.test', 'subject-db02-second', 'same@example.test')
+    `;
 
     await assert.rejects(
       runMigrations(connection.db, {
@@ -74,8 +169,13 @@ test("PostgreSQL connection, transaction rollback and Drizzle migrations", {
       sql`select to_regclass('public.db01_failed_migration_probe') as relation`
     );
     assert.equal(failedTable[0]?.relation, null);
+
+    await connection.client`delete from tenant_invitations where tenant_id = ${tenantId}`;
+    await connection.client`delete from tenant_members where tenant_id = ${tenantId}`;
+    await connection.client`delete from external_identities where user_id = ${userId}`;
+    await connection.client`delete from tenants where id = ${tenantId}`;
+    await connection.client`delete from users where id = ${userId}`;
   } finally {
-    await connection.client.unsafe(`drop schema if exists "${schemaName}" cascade`);
     await connection.client.unsafe(`drop schema if exists "${failureSchemaName}" cascade`);
     await connection.client.unsafe("drop table if exists public.db01_failed_migration_probe");
     await connection.close();
