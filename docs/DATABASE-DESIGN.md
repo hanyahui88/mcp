@@ -13,13 +13,15 @@
 2. 所有租户业务记录带 tenant_id，并执行 Repository 条件和 RLS 双重隔离。
 3. 平台全局数据与租户数据明确区分，不能用空 tenant_id 作为模糊权限边界。
 4. 业务 Token 和模型 Provider Key 只保存密文及必要元数据。
-5. 重要关系使用外键、复合唯一约束和检查约束表达。
+5. **禁止创建任何物理外键约束**；表间关系通过普通 UUID 引用字段、复合唯一约束、检查约束（适用时）、事务化应用服务和一致性巡检维护。
 6. 所有时间使用 timestamptz，应用层统一 UTC。
 7. 数据迁移版本化；已提交迁移不修改。
 8. 用量、审计、任务历史考虑按时间分区增长；初期不提前分区，达到容量阈值再评估。
 9. JSONB 用于版本化 Schema、配置快照和扩展属性，不替代可查询关系字段。
 
 ## 2. ER 关系
+
+本图仅表示逻辑关联，不表示数据库物理外键。所有连线均由应用层引用关系维护。
 
 ~~~text
 users ──< external_identities
@@ -54,6 +56,10 @@ users ──< external_identities
 
 ## 3. 核心表结构
 
+> **字段中文注释强制要求：** 本文列出的字段是逻辑模型。实际 Drizzle Schema 和每一份 SQL Migration 必须为每张表添加中文表注释，并为每一个物理列添加非空、准确的中文字段注释（PostgreSQL `COMMENT ON TABLE` / `COMMENT ON COLUMN`）。不得只给表写注释而遗漏字段；不得使用“其他”“预留字段”等无意义注释。新增、改名、删除字段时，必须在同一迁移中同步维护注释。枚举/状态字段的注释必须列出允许值及其业务含义。CI 应检查表/列注释覆盖率，缺失即失败。
+
+字段注释建议格式：`字段用途；取值/单位/格式；为空条件或特殊规则`。例如：`租户唯一标识；UUID；由服务端可信 TenantContext 确定`。
+
 以下是逻辑字段建议，具体 SQL 类型和命名以 Drizzle Schema 为准。主键默认 UUID；创建/更新时间使用 timestamptz。
 
 ### 3.1 用户和租户
@@ -66,7 +72,7 @@ users ──< external_identities
 
 #### external_identities
 - id UUID PK
-- user_id UUID FK users.id
+- user_id UUID
 - issuer TEXT
 - subject TEXT
 - email_snapshot TEXT NULL（仅展示/联系快照，不作为身份键）
@@ -79,13 +85,13 @@ users ──< external_identities
 - name VARCHAR(160)
 - slug VARCHAR(80) UNIQUE
 - status VARCHAR(24)：active / suspended / deleted
-- created_by UUID FK users.id
+- created_by UUID
 - created_at, updated_at, deleted_at NULL
 
 #### tenant_members
 - id UUID PK
-- tenant_id UUID FK tenants.id
-- user_id UUID FK users.id
+- tenant_id UUID
+- user_id UUID
 - role VARCHAR(32)：owner / admin / member
 - status VARCHAR(24)：active / invited / suspended / removed
 - joined_at NULL
@@ -98,14 +104,14 @@ Owner 数量、最后一个 Owner 不可移除等规则由事务化应用服务�
 
 #### tenant_invitations
 - id UUID PK
-- tenant_id UUID FK tenants.id
+- tenant_id UUID
 - email_normalized TEXT
 - role VARCHAR(32)
 - token_hash BYTEA（只存邀请 Token 哈希）
 - expires_at timestamptz
 - accepted_at NULL
 - revoked_at NULL
-- invited_by UUID FK users.id
+- invited_by UUID
 - created_at
 - INDEX(tenant_id, expires_at)
 - 唯一约束按租户、邮箱和未完成邀请策略设计，不用简单唯一键阻止历史邀请。
@@ -114,7 +120,7 @@ Owner 数量、最后一个 Owner 不可移除等规则由事务化应用服务�
 
 #### business_connections
 - id UUID PK
-- tenant_id UUID FK tenants.id
+- tenant_id UUID
 - name VARCHAR(160)
 - system_type VARCHAR(32)：rest / openapi / adapter
 - environment VARCHAR(24)：production / staging / development
@@ -123,7 +129,7 @@ Owner 数量、最后一个 Owner 不可移除等规则由事务化应用服务�
 - fallback_policy VARCHAR(40)：user_only / user_then_tenant_shared
 - timeout_ms INTEGER
 - status VARCHAR(24)：active / disabled / unhealthy
-- created_by UUID FK users.id
+- created_by UUID
 - created_at, updated_at
 - UNIQUE(tenant_id, name, environment)
 - INDEX(tenant_id, status)
@@ -132,9 +138,9 @@ Base URL 由管理员配置，保存和请求执行时都必须执行 SSRF 校�
 
 #### connection_credentials
 - id UUID PK
-- tenant_id UUID FK tenants.id
-- connection_id UUID FK business_connections.id
-- owner_user_id UUID NULL FK users.id
+- tenant_id UUID
+- connection_id UUID
+- owner_user_id UUID NULL
 - credential_scope VARCHAR(24)：personal / tenant_shared
 - secret_ciphertext BYTEA
 - secret_nonce BYTEA
@@ -149,19 +155,17 @@ Base URL 由管理员配置，保存和请求执行时都必须执行 SSRF 校�
 - created_at, updated_at, revoked_at NULL
 - INDEX(tenant_id, connection_id, status)
 - CHECK：personal 必须 owner_user_id 非空；tenant_shared 必须 owner_user_id 为空。
-- 复合外键确保 connection_id 与 tenant_id 对应同一租户。
 
 #### user_credential_bindings
 - id UUID PK
-- tenant_id UUID FK tenants.id
-- connection_id UUID FK business_connections.id
-- user_id UUID FK users.id
-- credential_id UUID FK connection_credentials.id
+- tenant_id UUID
+- connection_id UUID
+- user_id UUID
+- credential_id UUID
 - status VARCHAR(24)：active / revoked
 - created_at, updated_at
 - 部分唯一索引：仅对 status = active 的记录，按 (tenant_id, connection_id, user_id) 唯一；撤销历史记录可保留。替换时在同一事务中切换 active 绑定。
 - INDEX(tenant_id, user_id)
-- 复合外键校验 credential 的 tenant_id、connection_id、owner_user_id 与绑定一致。
 
 凭证选择规则：个人凭证存在且 active 时使用个人凭证；只有个人凭证不存在且连接策略允许时才回退共享凭证。个人凭证 expired/invalid/revoked 时不得回退。
 
@@ -169,7 +173,7 @@ Base URL 由管理员配置，保存和请求执行时都必须执行 SSRF 校�
 
 #### model_provider_configs
 - id UUID PK
-- tenant_id UUID FK tenants.id
+- tenant_id UUID
 - provider VARCHAR(40)：qwen / deepseek / claude / openai-compatible
 - display_name VARCHAR(120)
 - model VARCHAR(160)
@@ -179,16 +183,16 @@ Base URL 由管理员配置，保存和请求执行时都必须执行 SSRF 校�
 - personal_fallback_policy VARCHAR(32)：disabled / tenant_shared_if_personal_absent
 - timeout_ms INTEGER
 - max_output_tokens INTEGER NULL
-- created_by UUID FK users.id
+- created_by UUID
 - created_at, updated_at
 - UNIQUE(tenant_id, provider, display_name)
 - INDEX(tenant_id, enabled)
 
 #### model_provider_credentials
 - id UUID PK
-- tenant_id UUID FK tenants.id
-- provider_config_id UUID FK model_provider_configs.id
-- owner_user_id UUID NULL FK users.id
+- tenant_id UUID
+- provider_config_id UUID
+- owner_user_id UUID NULL
 - credential_scope VARCHAR(24)：personal / tenant_shared
 - secret_ciphertext BYTEA
 - secret_nonce BYTEA
@@ -204,7 +208,6 @@ Base URL 由管理员配置，保存和请求执行时都必须执行 SSRF 校�
 - CHECK：personal 必须 owner_user_id 非空；tenant_shared 必须 owner_user_id 为空。
 - INDEX(tenant_id, provider_config_id, credential_scope, status)
 - 部分唯一索引：每个 Provider Config、用户和 Scope 仅一个有效个人凭证；租户共享凭证每个配置最多一个有效绑定。
-- 复合外键确保 Provider Config 与 Credential 同租户。
 
 Provider 凭证策略（已确认）：
 1. 当前用户个人 Key active 时使用个人 Key。
@@ -218,7 +221,7 @@ Provider 凭证策略（已确认）：
 #### mcp_clients
 - id UUID PK
 - owner_scope VARCHAR(16)：platform / tenant
-- tenant_id UUID NULL FK tenants.id（tenant scope 必填）
+- tenant_id UUID NULL（tenant scope 必填）
 - external_client_id TEXT
 - client_name VARCHAR(160)
 - registration_type VARCHAR(24)：pre_registered / dynamic
@@ -230,9 +233,9 @@ Provider 凭证策略（已确认）：
 
 #### oauth_authorizations
 - id UUID PK
-- tenant_id UUID FK tenants.id
-- user_id UUID FK users.id
-- mcp_client_id UUID FK mcp_clients.id
+- tenant_id UUID
+- user_id UUID
+- mcp_client_id UUID
 - authorization_server_issuer TEXT
 - resource_audience TEXT
 - scopes TEXT[]
@@ -266,7 +269,7 @@ OAuth Token 本身由身份平台管理时，本地只存授权关联和审计�
 
 #### tool_versions
 - id UUID PK
-- tool_id UUID FK tools.id
+- tool_id UUID
 - version INTEGER
 - input_schema JSONB
 - execution_config JSONB
@@ -279,8 +282,8 @@ OAuth Token 本身由身份平台管理时，本地只存授权关联和审计�
 
 #### tool_publications
 - id UUID PK
-- tool_id UUID FK tools.id
-- tool_version_id UUID FK tool_versions.id
+- tool_id UUID
+- tool_version_id UUID
 - published_by UUID
 - published_at timestamptz
 - revoked_at timestamptz NULL
@@ -293,8 +296,8 @@ OAuth Token 本身由身份平台管理时，本地只存授权关联和审计�
 
 #### openapi_imports
 - id UUID PK
-- tenant_id UUID FK tenants.id
-- connection_id UUID FK business_connections.id
+- tenant_id UUID
+- connection_id UUID
 - source_type VARCHAR(16)：url / upload
 - source_reference TEXT NULL（URL 需脱敏，上传用 file_id 引用）
 - document_checksum TEXT
@@ -321,7 +324,7 @@ OAuth Token 本身由身份平台管理时，本地只存授权关联和审计�
 
 #### skill_versions
 - id UUID PK
-- skill_id UUID FK skills.id
+- skill_id UUID
 - version INTEGER
 - content TEXT
 - content_digest TEXT
@@ -332,7 +335,7 @@ OAuth Token 本身由身份平台管理时，本地只存授权关联和审计�
 
 #### tasks
 - id UUID PK
-- tenant_id UUID FK tenants.id
+- tenant_id UUID
 - task_type VARCHAR(80)
 - status VARCHAR(24)：pending / queued / running / retrying / succeeded / failed / cancelled / unknown
 - idempotency_key TEXT
@@ -349,8 +352,8 @@ OAuth Token 本身由身份平台管理时，本地只存授权关联和审计�
 
 #### task_attempts
 - id UUID PK
-- tenant_id UUID FK tenants.id
-- task_id UUID FK tasks.id
+- tenant_id UUID
+- task_id UUID
 - attempt_number INTEGER
 - worker_id TEXT NULL
 - status VARCHAR(24)
@@ -362,7 +365,7 @@ OAuth Token 本身由身份平台管理时，本地只存授权关联和审计�
 
 #### files
 - id UUID PK
-- tenant_id UUID FK tenants.id
+- tenant_id UUID
 - storage_provider VARCHAR(24)：aliyun_oss / s3 / cloudflare_r2 / local（local 仅开发/测试）
 - bucket TEXT（或逻辑容器标识）
 - object_key TEXT
@@ -381,7 +384,7 @@ OAuth Token 本身由身份平台管理时，本地只存授权关联和审计�
 
 #### idempotency_records
 - id UUID PK
-- tenant_id UUID FK tenants.id
+- tenant_id UUID
 - actor_id UUID
 - operation VARCHAR(100)
 - idempotency_key TEXT
@@ -437,7 +440,7 @@ Outbox 可包含平台级事件，tenant_id 可空；平台级访问必须走专
 
 #### tool_call_usage
 - id UUID PK
-- tenant_id UUID FK tenants.id
+- tenant_id UUID
 - user_id UUID NULL
 - tool_id UUID
 - tool_version INTEGER
@@ -451,7 +454,7 @@ Outbox 可包含平台级事件，tenant_id 可空；平台级访问必须走专
 
 #### model_token_usage
 - id UUID PK
-- tenant_id UUID FK tenants.id
+- tenant_id UUID
 - user_id UUID
 - provider_config_id UUID
 - credential_scope VARCHAR(24)
@@ -466,7 +469,7 @@ Outbox 可包含平台级事件，tenant_id 可空；平台级访问必须走专
 
 #### storage_usage
 - id UUID PK
-- tenant_id UUID FK tenants.id
+- tenant_id UUID
 - file_id UUID
 - size_bytes BIGINT
 - operation VARCHAR(24)
@@ -475,7 +478,7 @@ Outbox 可包含平台级事件，tenant_id 可空；平台级访问必须走专
 
 #### quota_policies
 - id UUID PK
-- tenant_id UUID FK tenants.id
+- tenant_id UUID
 - metric VARCHAR(80)
 - limit_value BIGINT
 - period VARCHAR(24)
@@ -488,7 +491,7 @@ Outbox 可包含平台级事件，tenant_id 可空；平台级访问必须走专
 ## 4. 关系与约束
 
 1. 所有租户子表使用 tenant_id。
-2. 跨租户关联使用复合外键（如 tenant_id + connection_id），避免仅凭 UUID 建立跨租户关系。
+2. 跨租户关联**不得使用物理外键**；必须在应用服务中校验关联记录存在、tenant_id 一致、资源状态可用，并在同一数据库事务内完成相关写入。可使用复合唯一索引防止错误组合，并通过定期一致性巡检发现孤儿引用。
 3. 平台级和租户级资源使用 owner_scope 明确区分。
 4. personal 凭证 owner_user_id 必须存在；tenant_shared 凭证 owner_user_id 必须为空。
 5. 个人绑定唯一性与共享凭证唯一性由部分唯一索引和事务共同保证。
@@ -569,3 +572,58 @@ withTenantContext(tenantId, callback):
 - 部分唯一索引的迁移表达。
 - KMS Envelope Encryption/AAD 实际接口。
 - 审计/用量数据保留期和分区阈值。
+
+
+## 10. 无物理外键与关联完整性（强制规范）
+
+本项目数据库**不创建任何 FOREIGN KEY / REFERENCES 物理外键约束**，包括普通外键和复合外键。Drizzle Schema 中不得声明 references()/foreignKey()；SQL Migration 中不得出现 REFERENCES 或 ADD CONSTRAINT ... FOREIGN KEY。
+
+### 10.1 关联字段规范
+
+- 关联字段仍使用明确的 UUID 字段，例如 user_id、tenant_id、connection_id、credential_id、tool_id、task_id。
+- 字段命名必须表达被引用实体，不使用模糊的 ref_id、target_id（确有多态模型时除外，并必须同时记录 resource_type）。
+- 逻辑关联关系必须在本设计文档中说明关联目标、租户边界和删除策略。
+- 对租户数据，关联双方必须校验 tenant_id 一致；仅校验 UUID 存在不够。
+- 不允许依赖前端校验关联关系。
+
+### 10.2 应用层完整性保障
+
+所有创建、修改、绑定、发布、删除等操作必须在 Application Service 层执行关联校验：
+
+1. 校验被引用记录存在且未被删除/禁用。
+2. 校验关联记录与当前 TenantContext 的 tenant_id 一致。
+3. 校验操作者具备目标资源的操作权限。
+4. 对多表写入使用同一 PostgreSQL 事务。
+5. 对并发修改使用行锁、条件更新、唯一索引或乐观锁，避免 TOCTOU 竞态。
+6. 对软删除、硬删除和状态变更定义明确策略，不依赖级联删除。
+7. 对不可恢复的引用关系，删除前检查引用并拒绝、归档或显式清理。
+
+### 10.3 索引和唯一性
+
+禁止外键不等于禁止数据库约束。仍应使用：
+- PRIMARY KEY。
+- UNIQUE / 部分唯一索引。
+- NOT NULL。
+- CHECK（适合在单行内表达的规则）。
+- 普通索引、复合索引。
+- RLS Policy。
+
+不得使用跨表 CHECK 模拟外键。跨表完整性由应用事务和一致性巡检负责。
+
+### 10.4 孤儿引用与一致性巡检
+
+- 为关键引用关系提供巡检 SQL/任务，例如 credential.connection_id、tool_version.tool_id、task_attempt.task_id。
+- 巡检任务输出异常记录数量、涉及租户、引用字段和处理状态；日志不得输出凭证或敏感正文。
+- 自动修复必须有明确规则、审计记录和幂等保护；无法安全判断时只告警，不自动删除。
+- 对凭证、OAuth 授权、任务、文件和审计等记录，定义保留/清理策略，避免简单级联删除。
+
+## 11. PostgreSQL 中文注释交付检查
+
+每个数据库 PR 必须同时满足：
+- 新增/修改表均有中文表注释。
+- 新增/修改字段均有中文字段注释。
+- 枚举/状态字段的注释列出合法值及含义。
+- Drizzle Schema 与 SQL Migration 的注释内容一致。
+- 删除字段时同步删除/更新注释。
+- 自动化检查覆盖所有业务 Schema；注释缺失不得合并。
+- 数据库设计评审同时检查注释准确性、字段命名、类型、默认值、NULL 语义、索引和租户隔离。
