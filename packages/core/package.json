@@ -6,5 +6,11 @@
   "description": "共享领域核心与 Ports",
   "scripts": {
     "build": "tsc -p tsconfig.json"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
   }
 }
