@@ -100,3 +100,13 @@ bun audit
 邀请邮箱在写入前必须 trim 并转为小写。待处理邀请使用部分唯一索引；过期但尚未接受/撤销的邀请仍占用唯一位置，重新邀请前应用服务必须在事务内先将旧邀请标记为 revoked，再创建新邀请。邀请 Token 只向邀请链接交付一次，数据库只存安全哈希。成员 Owner 数量、最后一个 Owner 不可移除等跨行规则由后续租户应用服务通过事务和行锁实现。
 
 DB-02 只交付数据模型和迁移，不代表 OIDC 登录、租户切换、成员管理或邀请 HTTP API 已实现。
+
+
+## PostgreSQL 租户隔离与事务上下文（DB-03）
+
+- 迁移 `0002_tenant_rls.sql` 为 `tenants`、`tenant_members`、`tenant_invitations` 启用并强制 RLS；无 TenantContext 时默认拒绝读取和写入。平台级 `users`、`external_identities` 不按租户隔离。
+- 业务查询通过 `withTenantContext(database, tenantId, callback)` 执行。该包装器开启事务，使用参数化 `set_config('app.current_tenant_id', tenantId, true)` 设置事务级上下文；提交、回滚或异常后自动清理，禁止使用连接级 `SET`。
+- `tenantId` 必须来自服务端已验证的身份和成员关系，不得来自请求体、URL 参数或模型输入。RLS 是纵深防御，不是身份认证；自定义 PostgreSQL GUC 可由具备 SQL 执行能力的角色设置，因此必须防止 SQL 注入。
+- 生产运行时数据库角色必须独立于迁移角色，使用非 SUPERUSER、非 BYPASSRLS 权限，且不得拥有受保护业务表；不要使用数据库管理员账号运行 Web 或 Worker。
+- 无物理外键完整性由事务内 `assertUserExists`、`assertTenantExists`、`assertTenantMemberExists` 和受控维护巡检 `inspectIdentityTenantIntegrity` 配合保障。孤儿巡检需要维护角色；普通应用角色执行时应失败，而不是返回受 RLS 隐藏后的不完整结果。
+- 集成测试使用无 SUPERUSER / 无 BYPASSRLS 的临时应用角色，覆盖缺失上下文、跨租户读取/写入、事务回滚、连接池复用、双连接并发和孤儿引用巡检权限。
