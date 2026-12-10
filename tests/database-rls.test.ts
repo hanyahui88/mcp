@@ -1,0 +1,151 @@
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { test } from "node:test";
+import { sql } from "../packages/database/src/index.js";
+import { createDatabase } from "../packages/database/src/client.js";
+import { runMigrations } from "../packages/database/src/migrations.js";
+import { inspectIdentityTenantIntegrity } from "../packages/database/src/integrity.js";
+import { withTenantContext } from "../packages/database/src/tenant-context.js";
+
+const databaseUrl = process.env.DATABASE_URL_TEST;
+
+/**
+ * 使用无 SUPERUSER / 无 BYPASSRLS 的临时应用角色验证数据库策略，
+ * 不依赖测试管理员账号本身的 RLS 绕过权限。
+ */
+test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context", {
+  skip: !databaseUrl
+}, async () => {
+  const connection = createDatabase({
+    DATABASE_URL: databaseUrl,
+    DB_POOL_MAX: "1",
+    DB_IDLE_TIMEOUT_SECONDS: "5",
+    DB_CONNECT_TIMEOUT_SECONDS: "5",
+    DB_MAX_LIFETIME_SECONDS: "60"
+  });
+  const schemaName = `db03_rls_${process.pid}`;
+  const roleName = `db03_app_${process.pid}`;
+  let concurrentConnection: ReturnType<typeof createDatabase> | undefined;
+
+  try {
+    await connection.client.unsafe(`create schema "${schemaName}"`);
+    await connection.client.unsafe(`set search_path to "${schemaName}"`);
+    await runMigrations(connection.db, {
+      migrationsFolder: resolve(process.cwd(), "packages/database/migrations"),
+      migrationsSchema: schemaName
+    });
+
+    const userA = String((await connection.client.unsafe(
+      "insert into users (display_name) values ('DB-03 User A') returning id"
+    ))[0]?.id);
+    const userB = String((await connection.client.unsafe(
+      "insert into users (display_name) values ('DB-03 User B') returning id"
+    ))[0]?.id);
+    const tenantA = String((await connection.client.unsafe(
+      `insert into tenants (name, slug, created_by) values ('Tenant A', 'db03-a-${process.pid}', '${userA}') returning id`
+    ))[0]?.id);
+    const tenantB = String((await connection.client.unsafe(
+      `insert into tenants (name, slug, created_by) values ('Tenant B', 'db03-b-${process.pid}', '${userB}') returning id`
+    ))[0]?.id);
+
+    await connection.client.unsafe(
+      `insert into tenant_members (tenant_id, user_id, role, status) values ('${tenantA}', '${userA}', 'owner', 'active'), ('${tenantB}', '${userB}', 'owner', 'active')`
+    );
+    await connection.client.unsafe(
+      `insert into tenant_invitations (tenant_id, email_normalized, token_hash, expires_at, invited_by) values ('${tenantA}', 'a@example.test', decode('0102', 'hex'), now() + interval '1 day', '${userA}'), ('${tenantB}', 'b@example.test', decode('0304', 'hex'), now() + interval '1 day', '${userB}')`
+    );
+
+    const healthy = await inspectIdentityTenantIntegrity(connection.db);
+    assert.ok(healthy.every((entry) => entry.orphanCount === 0));
+
+    await connection.client.unsafe(`create role "${roleName}" NOLOGIN NOSUPERUSER NOBYPASSRLS`);
+    await connection.client.unsafe(`grant usage on schema "${schemaName}" to "${roleName}"`);
+    await connection.client.unsafe(`grant select, insert, update, delete on all tables in schema "${schemaName}" to "${roleName}"`);
+    const roleFlags = await connection.client.unsafe(
+      `select rolsuper, rolbypassrls from pg_roles where rolname = '${roleName}'`
+    );
+    assert.equal(roleFlags[0]?.rolsuper, false);
+    assert.equal(roleFlags[0]?.rolbypassrls, false);
+
+    await connection.client.unsafe(`set role "${roleName}"`);
+    const missingContext = await connection.db.execute(
+      sql`select count(*)::integer as count from tenants`
+    );
+    assert.equal(Number(missingContext[0]?.count), 0);
+
+    const visibleA = await withTenantContext(connection.db, tenantA, async (tx) => {
+      const tenants = await tx.execute(sql`select id from tenants`);
+      const members = await tx.execute(sql`select id from tenant_members`);
+      const invitations = await tx.execute(sql`select id from tenant_invitations`);
+      return { tenants: tenants.map((row) => String(row.id)), members: members.length, invitations: invitations.length };
+    });
+    assert.deepEqual(visibleA.tenants, [tenantA]);
+    assert.equal(visibleA.members, 1);
+    assert.equal(visibleA.invitations, 1);
+
+    await withTenantContext(connection.db, tenantA, async (tx) => {
+      const hidden = await tx.execute(sql`select id from tenants where id = ${tenantB}`);
+      assert.equal(hidden.length, 0);
+      const hiddenUpdate = await tx.execute(
+        sql`update tenant_members set role = 'admin' where tenant_id = ${tenantB}`
+      );
+      assert.equal(hiddenUpdate.length, 0);
+      await assert.rejects(
+        tx.execute(sql`insert into tenant_members (tenant_id, user_id, role) values (${tenantB}, ${userB}, 'member')`),
+        (error: unknown) => (error as { code?: string }).code === "42501"
+      );
+    });
+
+    // 提交后上下文清除；复用同一条池连接也不会泄漏租户 A 的上下文。
+    const afterCommit = await connection.db.execute(sql`select id from tenants`);
+    assert.equal(afterCommit.length, 0);
+    const visibleB = await withTenantContext(connection.db, tenantB, async (tx) => {
+      const rows = await tx.execute(sql`select id from tenants`);
+      return rows.map((row) => String(row.id));
+    });
+    assert.deepEqual(visibleB, [tenantB]);
+
+    await assert.rejects(
+      withTenantContext(connection.db, tenantA, async () => {
+        throw new Error("force tenant rollback");
+      }),
+      /force tenant rollback/
+    );
+    const afterRollback = await connection.db.execute(sql`select id from tenants`);
+    assert.equal(afterRollback.length, 0);
+
+    // 独立连接并发处理不同租户，确保事务级上下文互不污染。
+    concurrentConnection = createDatabase({
+      DATABASE_URL: databaseUrl,
+      DB_POOL_MAX: "1",
+      DB_IDLE_TIMEOUT_SECONDS: "5",
+      DB_CONNECT_TIMEOUT_SECONDS: "5",
+      DB_MAX_LIFETIME_SECONDS: "60"
+    });
+    await concurrentConnection.client.unsafe(`set search_path to "${schemaName}"`);
+    await concurrentConnection.client.unsafe(`set role "${roleName}"`);
+    const concurrent = await Promise.all([
+      withTenantContext(connection.db, tenantA, async (tx) => {
+        await tx.execute(sql`select pg_sleep(0.05)`);
+        const rows = await tx.execute(sql`select id from tenants`);
+        return rows.map((row) => String(row.id));
+      }),
+      withTenantContext(concurrentConnection.db, tenantB, async (tx) => {
+        await tx.execute(sql`select pg_sleep(0.05)`);
+        const rows = await tx.execute(sql`select id from tenants`);
+        return rows.map((row) => String(row.id));
+      })
+    ]);
+    assert.deepEqual(concurrent, [[tenantA], [tenantB]]);
+
+    // 普通应用角色不能执行全租户孤儿巡检；避免 RLS 隐藏数据造成假阴性。
+    await assert.rejects(inspectIdentityTenantIntegrity(connection.db));
+    await connection.client.unsafe("reset role");
+  } finally {
+    if (concurrentConnection) await concurrentConnection.close();
+    try { await connection.client.unsafe("reset role"); } catch { /* 连接关闭前尽力恢复角色 */ }
+    await connection.client.unsafe(`drop schema if exists "${schemaName}" cascade`);
+    await connection.client.unsafe(`drop role if exists "${roleName}"`);
+    await connection.close();
+  }
+});
