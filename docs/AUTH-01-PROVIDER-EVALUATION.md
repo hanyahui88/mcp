@@ -1,0 +1,141 @@
+# AUTH-01：身份平台与 MCP OAuth 能力评估
+
+- 评估日期：2026-12-10
+- 基线：`docs/SPEC.md` V2.7、`docs/TECHNICAL-DESIGN.md` V2.7
+- MCP 协议参考：2026-07-28 Authorization / Client Registration
+- 状态：公开资料初筛完成；供应商选择和真实 PoC 待确认
+- 结论边界：本文件是供应商能力初筛，不代表任何供应商已通过本项目真实联调。
+
+## 1. 重要协议更新
+
+当前 MCP 规范已将 Client ID Metadata Documents（CIMD）作为无预先关系客户端的优先注册机制。2026-07-28 版本将 Dynamic Client Registration（DCR）标记为 Deprecated，仅保留向后兼容用途。客户端注册优先级为：
+
+1. 已预注册客户端凭证；
+2. Authorization Server Metadata 声明支持时使用 CIMD；
+3. 旧客户端兼容场景再回退 DCR；
+4. 最后由用户手工输入客户端信息。
+
+因此，原计划中把 DCR 作为 MCP 客户端默认动态注册方式的描述已经过时。本项目应以 CIMD + 预注册为主，DCR 仅作兼容能力，不应为了 DCR 而启用无保护的开放注册。
+
+当前 MCP 授权还要求 Resource Indicator（RFC 8707）：客户端在授权请求和 Token 请求中传递 `resource`，其值标识目标 MCP Server；MCP Server 必须校验 Access Token 是为自身资源签发的。不能只验证签名、Issuer 和过期时间，还必须校验 Audience/资源绑定。
+
+MCP Server 自身需要发布 Protected Resource Metadata（RFC 9728）；Authorization Server 需要发布 OAuth Authorization Server Metadata（RFC 8414）或符合要求的 OIDC Discovery 文档。ID Token 不能作为 MCP API Access Token。
+
+参考：
+- MCP 2026-07-28 Client Registration：<https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2026-07-28/basic/authorization/client-registration.mdx>
+- MCP 2026-07-28 Authorization：<https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization>
+- Keycloak 对当前 MCP 规范的能力说明：<https://www.keycloak.org/securing-apps/mcp-authz-server>
+
+## 2. 供应商能力初筛
+
+| 能力 | Keycloak | Auth0 | ZITADEL | Logto |
+|---|---|---|---|---|
+| OIDC Provider / Discovery | 已公开支持 | 已公开支持，待 PoC 核实租户配置 | 已公开支持 | 已公开支持 |
+| Authorization Code + PKCE | 已公开支持 | 已公开支持 | 已公开支持 | 已公开支持 |
+| Token Introspection | 已公开支持 | 有对应能力，需按具体 API/Token 类型 PoC | 已公开支持 | 已公开支持 |
+| Token Revocation | 已公开支持 | 有对应能力，需按具体配置 PoC | 已公开支持 | 已公开支持 |
+| Refresh Token Rotation | 支持配置，需实测轮换/重用检测 | 已公开支持，需按应用策略配置 | 已公开支持 | 需按应用配置验证 |
+| CIMD（当前 MCP 首选） | 实验性支持；当前 MCP 整体合规状态标为 Experimental | 2026-11 官方文章标注 Early Access | 当前公开稳定文档主要描述 DCR；CIMD 未确认 | 当前公开文档未找到 CIMD 支持证据 |
+| DCR（兼容） | 支持 | 支持；开放注册有安全约束 | 支持；MCP 旧流程需开放注册 | 未确认 |
+| RFC 8707 Resource Indicator | 实验性支持；可绑定 Audience | 需要启用 Resource Parameter Compatibility Profile | 当前文档未确认与新 MCP CIMD 流程兼容 | 已公开支持 Resource Indicators |
+| 当前 MCP 2026-07-28 完整兼容 | 官方标记 Experimental | CIMD Early Access，尚不能按 GA 能力验收 | 尚未证明满足 CIMD 优先流程 | 尚未证明满足 CIMD 优先流程 |
+| 运行方式 | 自托管/自行运维 | 托管 SaaS | 托管/自托管选项需结合版本确认 | 托管/自托管 |
+
+### 2.1 Keycloak
+
+公开资料确认：
+- OIDC Discovery、Authorization Code、PKCE、JWKS、Introspection、Revocation 和 DCR 均有标准端点。
+- 当前版本通过 `--features=cimd` 启用 CIMD；通过 `--features=resource-indicators` 启用 RFC 8707。
+- 官方 MCP 集成指南将 MCP 2026-07-28 的 Keycloak 支持状态标记为 Experimental，CIMD 和 Resource Indicators 均是实验性功能。
+- 官方文档指出 ChatGPT 的 CIMD 元数据与当前 Keycloak 解析逻辑存在差异：ChatGPT 使用 `token_endpoint_auth_methods_supported`，Keycloak 当前要求/识别 `token_endpoint_auth_method`；官方说明需要定制 Client Policy Executor 才能兼容。
+
+初步判断：适合希望身份平台自托管、拥有部署和升级控制权的团队；但当前版本的 CIMD / Resource Indicators 实验性状态及 ChatGPT 客户端兼容问题必须通过指定版本 PoC 验证，不能直接作为“已生产就绪”结论。
+
+官方资料：
+- OIDC endpoints：<https://www.keycloak.org/securing-apps/oidc-layers>
+- MCP integration / compliance：<https://www.keycloak.org/securing-apps/mcp-authz-server>
+- Client registration：<https://www.keycloak.org/securing-apps/client-registration>
+
+### 2.2 Auth0
+
+公开资料确认：
+- 支持 OIDC、Authorization Code + PKCE 和 Refresh Token Rotation。
+- 官方 2026-11-23 文章说明 Auth0 支持 MCP CIMD；文章发布时标注 CIMD dynamic registration 为 Early Access。
+- MCP 客户端发送 RFC 8707 的 `resource` 参数时，需要启用 Resource Parameter Compatibility Profile，否则可能回退到 UserInfo Audience 并导致授权失败。
+- Auth0 的 DCR 属于 Open Dynamic Registration；如果启用旧 DCR，任何调用方都可能创建应用，需要谨慎评估。新流程应优先使用 CIMD，并根据客户端需要选择动态或管理员预导入模式。
+
+初步判断：如果优先托管服务、减少身份基础设施运维，Auth0 是候选；但 CIMD Early Access 状态、资源 Audience 行为、租户区域/套餐能力、动态/手动注册方式和费用需要实际账户验证后才能确定。
+
+官方资料：
+- MCP CIMD（2026-11-23）：<https://auth0.com/blog/registering-mcp-clients-with-cimd-in-auth0/>
+- MCP Resource Audience 配置：<https://support.auth0.com/center/s/article/mcp-audience-error-with-auth0>
+- DCR 官方说明：<https://auth0.com/docs/get-started/applications/dynamic-client-registration>
+
+### 2.3 ZITADEL
+
+公开资料确认：
+- OIDC、PKCE、Introspection、Revocation 均有文档。
+- DCR（RFC 7591）可用，但默认关闭；其 MCP 旧流程的匿名动态注册需要启用 Open Registration，并依赖实例限流和 Redirect URI scheme 策略。
+- 当前已检索到的稳定文档主要覆盖 DCR；没有找到足以证明当前稳定版本支持 CIMD 和新 MCP 资源指示流程的官方资料。
+
+初步判断：不能仅凭其 OIDC/OAuth 能力就认定满足当前 MCP 客户端注册标准。若选择，需要先确认 CIMD 或完整预注册方案、Resource Indicator 到 Audience 的映射，以及开放注册的风险控制。
+
+官方资料：
+- DCR：<https://zitadel.com/docs/guides/integrate/dynamic-client-registration>
+- Introspection：<https://zitadel.com/docs/guides/integrate/token-introspection>
+- Endpoints：<https://zitadel.com/docs/apis/openidoauth/endpoints>
+
+### 2.4 Logto
+
+公开资料确认：
+- OIDC Provider、Discovery、PKCE、Resource Indicators、Token Introspection 和 Revocation 有公开文档。
+- 本轮公开资料检索未找到 Logto 对 CIMD 或 MCP 当前客户端注册流程的明确支持声明。
+
+初步判断：可作为 OIDC/Resource Indicator 候选，但在确认 CIMD、客户端注册和 MCP Audience 绑定前，不进入首选名单。
+
+官方资料：
+- Core Service / OpenID features：<https://docs.logto.io/concepts/core-service>
+- Opaque Token / Introspection：<https://docs.logto.io/concepts/opaque-token>
+
+## 3. 当前建议
+
+当前没有足够证据直接批准某个供应商作为生产身份平台：
+
+- **自托管优先**：先对 Keycloak 做 PoC，重点验证指定版本的 CIMD、RFC 8707、MCP 2026-07-28、ChatGPT/Claude 客户端元数据兼容性，以及升级后实验性功能的稳定性。
+- **托管优先**：先对 Auth0 做 PoC，重点确认当前租户是否已开放 CIMD Early Access、RFC 8707 Resource Parameter Compatibility Profile、MCP Resource Audience、PKCE、Refresh Token Rotation、撤销和成本限制。
+- ZITADEL / Logto 暂列备选，不在没有 CIMD 或预注册完整方案证据前进入实现阶段。
+
+不应在没有用户确认部署方式和供应商账户可用性的情况下，直接在代码中绑定某家厂商 SDK、域名或环境变量。
+
+## 4. 供应商 PoC 验收矩阵
+
+选定候选后，在独立测试租户/测试 Realm 完成，不连接生产用户或生产凭证：
+
+1. OIDC Discovery：Issuer 精确匹配、JWKS 获取与轮换。
+2. Authorization Code + PKCE S256：State、Nonce、Redirect URI 校验。
+3. OAuth AS Metadata：正确公布 Authorization、Token、JWKS、Revocation、Introspection（如支持）和 CIMD 能力。
+4. CIMD：HTTPS Client ID URL、元数据内容/大小、Client ID 精确匹配、Redirect URI 白名单、缓存策略、DNS/SSRF 防护。
+5. Resource Indicator：授权和 Token 请求均携带 `resource`；Access Token 的 `aud` 必须绑定到目标 MCP Server；另一个 MCP Server 的 Token 必须被拒绝。
+6. Scope：Scope 最小授权、未知 Scope 拒绝、Scope 变更后旧授权行为。
+7. Token 生命周期：Access Token 过期、Refresh Token Rotation、重用检测、Logout、Revocation 和授权撤销传播。
+8. 客户端兼容：至少验证 Claude Code、Claude Desktop、ChatGPT（如纳入产品支持范围）及一个标准 MCP SDK Client；分别记录 CIMD 与预注册流程结果。
+9. 服务隔离：OIDC ID Token 不得被 MCP Resource Server 接受为 Access Token；不同 Issuer 的 client credentials 不得混用。
+10. 运维：域名/Issuer 迁移、JWKS 轮换、身份服务不可用、备份恢复、限流和费用/配额。
+
+### 通过标准
+
+- 所有 MCP MUST 项必须通过；SHOULD 项必须有通过证据或明确例外评审。
+- Token 的 `iss`、`aud`、`exp`、`nbf`、签名、Scope、客户端和授权状态均经过服务端校验。
+- 资源 Audience 错误、Issuer 错误、Scope 不足、授权撤销和 Token 过期均明确拒绝。
+- 不能只凭“支持 OIDC”“支持 OAuth 2.0”或供应商宣传页标记为 MCP 兼容。
+- Mock 测试、官方文档确认、供应商测试租户 PoC 和生产环境真实联调分开记录。
+
+## 5. 尚待确认
+
+供应商最终选择至少需要确认：
+- 托管身份服务，还是自托管身份服务；
+- 需要首批兼容的 MCP Client（Claude Code、Claude Desktop、ChatGPT 等）；
+- 是否接受 CIMD / Resource Indicators 在候选产品中的 Early Access / Experimental 状态；
+- 是否已有可用供应商账户/测试 Realm，以及是否允许为 PoC 创建隔离测试配置。
+
+在上述事项明确前，AUTH-01 保持进行中；不创建生产身份租户、不配置真实域名、不启用开放 DCR，也不在应用代码中绑定供应商。
