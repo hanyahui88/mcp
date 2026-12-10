@@ -202,6 +202,42 @@ export async function inspectSaasIntegrity(database: Database): Promise<OrphanRe
       union all
       select 'audit_logs.actor_user_id -> users.id', count(*)::integer
       from audit_logs s where s.actor_user_id is not null and not exists (select 1 from users t where t.id=s.actor_user_id)
+      union all
+      select 'connection_credentials.tenant_id -> tenants.id', count(*)::integer
+      from connection_credentials s where not exists (select 1 from tenants t where t.id=s.tenant_id)
+      union all
+      select 'user_credential_bindings.tenant_id -> tenants.id', count(*)::integer
+      from user_credential_bindings s where not exists (select 1 from tenants t where t.id=s.tenant_id)
+      union all
+      select 'model_provider_credentials.tenant_id -> tenants.id', count(*)::integer
+      from model_provider_credentials s where not exists (select 1 from tenants t where t.id=s.tenant_id)
+      union all
+      select 'oauth_authorizations.tenant_id -> tenants.id', count(*)::integer
+      from oauth_authorizations s where not exists (select 1 from tenants t where t.id=s.tenant_id)
+      union all
+      select 'tasks.tenant_id -> tenants.id', count(*)::integer
+      from tasks s where not exists (select 1 from tenants t where t.id=s.tenant_id)
+      union all
+      select 'task_attempts.tenant_id -> tenants.id', count(*)::integer
+      from task_attempts s where not exists (select 1 from tenants t where t.id=s.tenant_id)
+      union all
+      select 'stored_files.tenant_id -> tenants.id', count(*)::integer
+      from stored_files s where not exists (select 1 from tenants t where t.id=s.tenant_id)
+      union all
+      select 'idempotency_records.tenant_id -> tenants.id', count(*)::integer
+      from idempotency_records s where not exists (select 1 from tenants t where t.id=s.tenant_id)
+      union all
+      select 'outbox_events.tenant_id -> tenants.id', count(*)::integer
+      from outbox_events s where not exists (select 1 from tenants t where t.id=s.tenant_id)
+      union all
+      select 'audit_logs.tenant_id -> tenants.id', count(*)::integer
+      from audit_logs s where not exists (select 1 from tenants t where t.id=s.tenant_id)
+      union all
+      select 'usage_records.tenant_id -> tenants.id', count(*)::integer
+      from usage_records s where not exists (select 1 from tenants t where t.id=s.tenant_id)
+      union all
+      select 'quota_policies.tenant_id -> tenants.id', count(*)::integer
+      from quota_policies s where not exists (select 1 from tenants t where t.id=s.tenant_id)
     `);
     return rows.map((row) => ({
       reference: String(row.reference),
