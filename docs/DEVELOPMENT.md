@@ -133,3 +133,14 @@ bun run test              # 完整测试；CI 使用临时 PostgreSQL 17 服务
 迁移文件位于 `packages/database/migrations`。已提交迁移只允许追加新版本，不得修改历史文件。当前 DB-01 只建立空库可执行的基线迁移，不创建业务表；身份和租户 Schema 由 DB-02 实现。禁止创建物理外键（Drizzle `references()/foreignKey()` 与 SQL `REFERENCES` 均禁止）。
 
 数据库测试仅连接显式配置的 `DATABASE_URL_TEST`，并在测试专用 Schema 中执行迁移、回滚验证和清理；不要将生产数据库配置为测试 URL。
+
+测试库创建与清理（必须使用专用测试管理员连接；数据库名必须以 `_test` 结尾）：
+
+```bash
+bun run db:test:create   # 幂等创建 DATABASE_NAME_TEST 指定的测试库
+bun run db:migrate       # 执行迁移
+bun run test             # 执行数据库与应用回归测试
+bun run db:test:drop     # 强制断开测试库会话并删除测试库
+```
+
+`DATABASE_ADMIN_URL` 必须连接到 `postgres` 等管理库，不能连接目标测试库；测试库生命周期脚本拒绝非 `*_test` 名称。CI 在 PostgreSQL 17 临时服务中创建测试库，并通过 always-run 清理步骤删除它。
