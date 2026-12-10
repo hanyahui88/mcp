@@ -3,9 +3,9 @@ FROM node:24-alpine AS build
 ARG BUN_VERSION=1.4.5
 RUN apk add --no-cache bash curl unzip
 ENV BUN_INSTALL=/root/.bun
+ENV PATH="${BUN_INSTALL}/bin:${PATH}"
 RUN curl -fsSL https://bun.com/install | bash -s "bun-v${BUN_VERSION}" \
     && test "$(bun --version)" = "${BUN_VERSION}"
-ENV PATH="${BUN_INSTALL}/bin:${PATH}"
 
 WORKDIR /app
 
