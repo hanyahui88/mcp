@@ -410,18 +410,62 @@ ALTER TABLE tools ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 ALTER TABLE tools FORCE ROW LEVEL SECURITY;
 --> statement-breakpoint
-CREATE POLICY tools_scope_isolation ON tools FOR ALL
- USING (owner_scope='platform' OR tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
- WITH CHECK (owner_scope='platform' OR tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+CREATE POLICY tools_platform_read ON tools FOR SELECT USING (owner_scope='platform');
 --> statement-breakpoint
-COMMENT ON POLICY tools_scope_isolation ON tools IS '平台工具可供授权路径读取；租户工具仅允许当前事务租户上下文访问。';
+CREATE POLICY tools_tenant_access ON tools FOR ALL
+ USING (owner_scope='tenant' AND tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
+ WITH CHECK (owner_scope='tenant' AND tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+--> statement-breakpoint
+COMMENT ON POLICY tools_platform_read ON tools IS '允许租户上下文读取平台公共工具；平台工具写入必须使用受控维护角色。';
+--> statement-breakpoint
+COMMENT ON POLICY tools_tenant_access ON tools IS '租户工具仅允许当前事务 TenantContext 指定的租户读取和写入。';
+--> statement-breakpoint
+ALTER TABLE tool_versions ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE tool_versions FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE POLICY tool_versions_visible ON tool_versions FOR SELECT USING (
+ EXISTS (SELECT 1 FROM tools t WHERE t.id=tool_versions.tool_id AND (t.owner_scope='platform' OR t.tenant_id=NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
+);
+--> statement-breakpoint
+CREATE POLICY tool_versions_tenant_write ON tool_versions FOR ALL USING (
+ EXISTS (SELECT 1 FROM tools t WHERE t.id=tool_versions.tool_id AND t.owner_scope='tenant' AND t.tenant_id=NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
+) WITH CHECK (
+ EXISTS (SELECT 1 FROM tools t WHERE t.id=tool_versions.tool_id AND t.owner_scope='tenant' AND t.tenant_id=NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
+);
+--> statement-breakpoint
+COMMENT ON POLICY tool_versions_visible ON tool_versions IS '仅可见平台公共工具版本或当前租户工具版本。';
+--> statement-breakpoint
+COMMENT ON POLICY tool_versions_tenant_write ON tool_versions IS '仅允许当前租户创建和修改本租户工具版本；平台版本由受控维护角色管理。';
+--> statement-breakpoint
+ALTER TABLE tool_publications ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE tool_publications FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE POLICY tool_publications_visible ON tool_publications FOR SELECT USING (
+ EXISTS (SELECT 1 FROM tools t WHERE t.id=tool_publications.tool_id AND (t.owner_scope='platform' OR t.tenant_id=NULLIF(current_setting('app.current_tenant_id', true), '')::uuid))
+);
+--> statement-breakpoint
+CREATE POLICY tool_publications_tenant_write ON tool_publications FOR ALL USING (
+ EXISTS (SELECT 1 FROM tools t WHERE t.id=tool_publications.tool_id AND t.owner_scope='tenant' AND t.tenant_id=NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
+) WITH CHECK (
+ EXISTS (SELECT 1 FROM tools t WHERE t.id=tool_publications.tool_id AND t.owner_scope='tenant' AND t.tenant_id=NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
+);
+--> statement-breakpoint
+COMMENT ON POLICY tool_publications_visible ON tool_publications IS '仅可见平台公共工具发布记录或当前租户工具发布记录。';
+--> statement-breakpoint
+COMMENT ON POLICY tool_publications_tenant_write ON tool_publications IS '仅允许当前租户创建和修改本租户工具发布记录；平台发布由受控维护角色管理。';
 --> statement-breakpoint
 ALTER TABLE mcp_clients ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 ALTER TABLE mcp_clients FORCE ROW LEVEL SECURITY;
 --> statement-breakpoint
-CREATE POLICY mcp_clients_scope_isolation ON mcp_clients FOR ALL
- USING (owner_scope='platform' OR tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
- WITH CHECK (owner_scope='platform' OR tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+CREATE POLICY mcp_clients_platform_read ON mcp_clients FOR SELECT USING (owner_scope='platform');
 --> statement-breakpoint
-COMMENT ON POLICY mcp_clients_scope_isolation ON mcp_clients IS '平台客户端可供授权路径读取；租户客户端仅允许当前事务租户上下文访问。';
+CREATE POLICY mcp_clients_tenant_access ON mcp_clients FOR ALL
+ USING (owner_scope='tenant' AND tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
+ WITH CHECK (owner_scope='tenant' AND tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+--> statement-breakpoint
+COMMENT ON POLICY mcp_clients_platform_read ON mcp_clients IS '允许租户上下文读取平台公共客户端；平台客户端写入必须使用受控维护角色。';
+--> statement-breakpoint
+COMMENT ON POLICY mcp_clients_tenant_access ON mcp_clients IS '租户 OAuth 客户端仅允许当前事务 TenantContext 指定的租户读取和写入。';
