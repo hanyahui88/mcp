@@ -1,6 +1,6 @@
 # AUTH-01：Auth0 MCP 客户端兼容性 PoC 方案
 
-- 状态：测试范围和 Auth0 Dashboard 基础配置已确认；资源服务器适配进入 CI 验证；真实客户端联调待执行
+- 状态：测试范围和 Auth0 Dashboard 基础配置已确认；资源服务器适配已通过 PR #23 Required CI Gate（Run #48562851105）；真实 Auth0 Token 和客户端联调待执行
 - 身份平台候选：Auth0（托管 SaaS）
 - MCP 协议基线：2026-07-28 Authorization / Client Registration
 - 客户端范围：Claude Code、Claude Desktop、ChatGPT、标准 MCP SDK Client
