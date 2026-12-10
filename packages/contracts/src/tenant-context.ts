@@ -7,7 +7,7 @@ const issuerSchema = z.string().url().max(2048).superRefine((value, context) => 
   if (parsed.protocol !== "https:" && !loopbackHttp) {
     context.addIssue({ code: "custom", message: "Issuer 必须使用 HTTPS（本机 Mock 可使用 loopback HTTP）" });
   }
-  if (parsed.username || parsed.password || parsed.hash) {
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
     context.addIssue({ code: "custom", message: "Issuer URL 不得包含用户信息或 Fragment" });
   }
 });
