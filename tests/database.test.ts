@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { sql } from "drizzle-orm";
-import { migrate } from "drizzle-orm/postgres-js/migrator";
+import { sql } from "../packages/database/src/index.js";
+import { runMigrations } from "../packages/database/src/migrations.js";
 import { DatabaseConfigurationError, parseDatabaseConfig } from "../packages/database/src/config.js";
 import { createDatabase } from "../packages/database/src/client.js";
 
@@ -55,7 +55,7 @@ test("PostgreSQL connection, transaction rollback and Drizzle migrations", {
     );
     assert.equal(rollbackProbe[0]?.relation, null);
 
-    await migrate(connection.db, {
+    await runMigrations(connection.db, {
       migrationsFolder: resolve(process.cwd(), "packages/database/migrations"),
       migrationsSchema: schemaName
     });
