@@ -62,7 +62,7 @@ export function createRequestContextMiddleware(options: {
       options.service,
       requestHeader
     );
-    res.setHeader("x-request-id", requestId);
+    res.setHeader("x-request-id", context.requestId);
     res.setHeader("traceparent", `00-${context.traceId}-${context.spanId}-${context.traceFlags}`);
     runWithRequestContext(context, next);
   };
