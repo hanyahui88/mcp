@@ -12,6 +12,7 @@ export {
   assertTenantMemberExists,
   assertUserExists,
   inspectIdentityTenantIntegrity,
+  inspectSaasIntegrity,
   LogicalReferenceNotFoundError
 } from "./integrity.js";
 export type { OrphanReferenceCount } from "./integrity.js";
