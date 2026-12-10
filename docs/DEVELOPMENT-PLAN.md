@@ -83,14 +83,14 @@
 #### INF-03：统一配置、日志、错误与可观测性基础
 
 - **任务目标：** 为 Web、MCP Server、Worker 建立一致的运行配置与可诊断能力。
-- **具体实现范围：** 配置 Schema/启动校验、结构化日志、requestId/trace 传递、错误码映射、健康检查和敏感字段脱敏。
+- **具体实现范围：** 配置 Schema/启动校验、Pino 结构化日志、OpenTelemetry Server Span/OTLP Trace 导出、W3C trace 传递、错误码映射、健康检查和敏感字段脱敏。
 - **涉及文件或模块：** 建议 `packages/config`、`packages/observability`、`packages/contracts`；现有 `src/config.ts`。
 - **前置依赖：** INF-02。
 - **实现要求：** 配置缺失时启动失败并给出安全错误；日志不得记录 Token、API Key、Cookie、密文或敏感请求正文；外部 I/O 必须有超时。
-- **验收标准：** Web/MCP/Worker 使用统一配置与日志契约；健康检查区分存活和就绪；敏感字段脱敏测试通过。
+- **验收标准：** Web/MCP/Worker 使用统一配置、Pino 日志和 OpenTelemetry 契约；HTTP 入口创建 Server Span 并支持 OTLP 导出；健康检查区分存活和就绪；敏感字段脱敏测试通过。
 - **测试要求：** 配置非法/缺失测试、日志脱敏测试、requestId 贯穿测试、健康检查测试。
 - **前置依赖任务：** INF-02。
-- **当前状态：** [进行中] 正在开发（Feature Branch：`feat/inf-03-observability`；待 CI 验证与验收）
+- **当前状态：** [x] 已完成并合并（PR #8，Squash Merge：`d6870d27532362c6c5a29078da98618ae71480d5`）。
 
 #### INF-04：CI 质量门禁与依赖安全检查
 
