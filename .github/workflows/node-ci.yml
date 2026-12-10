@@ -20,6 +20,8 @@ jobs:
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/mcp_test
       DATABASE_URL_TEST: postgres://postgres:postgres@localhost:5432/mcp_test
+      DATABASE_ADMIN_URL: postgres://postgres:postgres@localhost:5432/postgres
+      DATABASE_NAME_TEST: mcp_test
     services:
       postgres:
         image: postgres:17-alpine
@@ -52,6 +54,8 @@ jobs:
         run: bun run build:shared
       - name: Type check all Workspaces
         run: bun run typecheck
+      - name: Create isolated PostgreSQL test database
+        run: bun run db:test:create
       - name: Apply Drizzle migrations to the empty PostgreSQL test database
         run: bun run db:migrate
       - name: Build all Workspaces and run regression tests
@@ -68,6 +72,9 @@ jobs:
             exit 1
           fi
           echo "Lint gate correctly rejected intentionally invalid source."
+      - name: Cleanup isolated PostgreSQL test database
+        if: always()
+        run: bun run db:test:drop
 
   dependency-audit:
     name: Dependency security audit
