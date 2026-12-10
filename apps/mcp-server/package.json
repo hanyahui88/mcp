@@ -5,7 +5,7 @@
   "type": "module",
   "description": "独立 MCP 协议服务",
   "scripts": {
-    "dev": "bun run --cwd ../../packages/config build && bun run --cwd ../../packages/contracts build && bun run --cwd ../../packages/observability build && cd ../.. && bunx tsx watch apps/mcp-server/src/index.ts",
+    "dev": "cd ../.. && bun run --cwd packages/config build && bun run --cwd packages/contracts build && bun run --cwd packages/observability build && bunx tsx watch apps/mcp-server/src/index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "cd ../.. && node apps/mcp-server/dist/index.js"
   },
