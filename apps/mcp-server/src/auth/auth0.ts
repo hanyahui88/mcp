@@ -117,6 +117,7 @@ export function createAuth0TokenVerifier(
 
   return async (accessToken: string): Promise<VerifiedAccessToken> => {
     try {
+      if (accessToken.length > 16_384) throw new OAuthTokenValidationError();
       const parts = accessToken.split(".");
       if (parts.length !== 3 || parts.some((part) => !part)) throw new OAuthTokenValidationError();
 
@@ -140,7 +141,7 @@ export function createAuth0TokenVerifier(
           (key.alg === undefined || key.alg === "RS256")
         );
       }
-      if (!jwk || typeof jwk.n !== "string" || typeof jwk.e !== "string") {
+      if (!jwk || typeof jwk.n !== "string" || typeof jwk.e !== "string" || Buffer.from(jwk.n, "base64url").length < 256) {
         throw new OAuthTokenValidationError();
       }
 
@@ -163,7 +164,7 @@ export function createAuth0TokenVerifier(
         !audiences.includes(config.resourceUrl) ||
         typeof claims.exp !== "number" ||
         claims.exp <= now - CLOCK_SKEW_SECONDS ||
-        (typeof claims.nbf === "number" && claims.nbf > now + CLOCK_SKEW_SECONDS) ||
+        (claims.nbf !== undefined && (typeof claims.nbf !== "number" || claims.nbf > now + CLOCK_SKEW_SECONDS)) ||
         typeof claims.sub !== "string" ||
         !claims.sub
       ) {
@@ -174,7 +175,7 @@ export function createAuth0TokenVerifier(
         issuer: issuerUrl,
         subject: claims.sub,
         audience: audiences,
-        scopes: parseScopes(claims.scope ?? claims.scp),
+        scopes: parseScopes(claims.scope ?? claims.scp ?? claims.permissions),
         expiresAt: claims.exp
       };
     } catch {
