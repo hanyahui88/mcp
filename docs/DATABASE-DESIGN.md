@@ -3,9 +3,9 @@
 - 设计版本：V2.7
 - 基线规格：docs/SPEC.md V2.7
 - 数据库：PostgreSQL
-- ORM/迁移：Drizzle ORM（目标选型，尚未加入当前仓库）
+- ORM/迁移：Drizzle ORM（已在 DB-01 接入；DB-02 落地核心身份与租户 Schema）
 - 对象存储：ObjectStorage Provider 抽象；支持阿里云 OSS、AWS S3、Cloudflare R2（部署配置选择）
-- 状态：逻辑模型设计；物理 Schema 需在实现阶段验证
+- 状态：逻辑模型设计；DB-02 已实现 users、external_identities、tenants、tenant_members、tenant_invitations 五张表，其余模块按开发计划逐步落地
 
 ## 1. 设计原则
 
@@ -115,6 +115,7 @@ Owner 数量、最后一个 Owner 不可移除等规则由事务化应用服务�
 - created_at
 - INDEX(tenant_id, expires_at)
 - 唯一约束按租户、邮箱和未完成邀请策略设计，不用简单唯一键阻止历史邀请。
+- DB-02 采用部分唯一索引 (tenant_id, email_normalized)，条件为 accepted_at IS NULL AND revoked_at IS NULL。过期但未接受/撤销的邀请仍占用唯一位置；重新邀请前，应用服务必须在同一事务内撤销旧邀请。
 
 ### 3.2 业务连接和业务凭证
 
