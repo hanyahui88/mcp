@@ -477,3 +477,65 @@ CREATE POLICY mcp_clients_tenant_access ON mcp_clients FOR ALL
 COMMENT ON POLICY mcp_clients_platform_read ON mcp_clients IS '允许租户上下文读取平台公共客户端；平台客户端写入必须使用受控维护角色。';
 --> statement-breakpoint
 COMMENT ON POLICY mcp_clients_tenant_access ON mcp_clients IS '租户 OAuth 客户端仅允许当前事务 TenantContext 指定的租户读取和写入。';
+
+--> statement-breakpoint
+-- DB-04：所有普通租户业务表均强制 RLS；不能只依赖 Repository 条件。
+ALTER TABLE business_connections ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE business_connections FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE POLICY business_connections_tenant_access ON business_connections FOR ALL
+ USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
+ WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+--> statement-breakpoint
+COMMENT ON POLICY business_connections_tenant_access ON business_connections IS '业务连接仅允许当前事务 TenantContext 指定的租户读取和写入。';
+--> statement-breakpoint
+ALTER TABLE connection_credentials ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE connection_credentials FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE POLICY connection_credentials_tenant_access ON connection_credentials FOR ALL
+ USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
+ WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+--> statement-breakpoint
+COMMENT ON POLICY connection_credentials_tenant_access ON connection_credentials IS '业务连接凭证密文仅允许当前事务 TenantContext 指定的租户访问。';
+--> statement-breakpoint
+ALTER TABLE user_credential_bindings ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE user_credential_bindings FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE POLICY user_credential_bindings_tenant_access ON user_credential_bindings FOR ALL
+ USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
+ WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+--> statement-breakpoint
+COMMENT ON POLICY user_credential_bindings_tenant_access ON user_credential_bindings IS '用户凭证绑定仅允许当前事务 TenantContext 指定的租户访问。';
+--> statement-breakpoint
+ALTER TABLE model_provider_configs ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE model_provider_configs FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE POLICY model_provider_configs_tenant_access ON model_provider_configs FOR ALL
+ USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
+ WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+--> statement-breakpoint
+COMMENT ON POLICY model_provider_configs_tenant_access ON model_provider_configs IS '模型 Provider 配置仅允许当前事务 TenantContext 指定的租户访问。';
+--> statement-breakpoint
+ALTER TABLE model_provider_credentials ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE model_provider_credentials FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE POLICY model_provider_credentials_tenant_access ON model_provider_credentials FOR ALL
+ USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
+ WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+--> statement-breakpoint
+COMMENT ON POLICY model_provider_credentials_tenant_access ON model_provider_credentials IS '模型 Provider 凭证密文仅允许当前事务 TenantContext 指定的租户访问。';
+--> statement-breakpoint
+ALTER TABLE oauth_authorizations ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE oauth_authorizations FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE POLICY oauth_authorizations_tenant_access ON oauth_authorizations FOR ALL
+ USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
+ WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+--> statement-breakpoint
+COMMENT ON POLICY oauth_authorizations_tenant_access ON oauth_authorizations IS 'MCP OAuth 授权关联仅允许当前事务 TenantContext 指定的租户访问。';
