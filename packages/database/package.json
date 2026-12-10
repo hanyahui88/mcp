@@ -32,6 +32,10 @@
     "./repositories/tools": {
       "types": "./dist/repositories/tool-repository.d.ts",
       "import": "./dist/repositories/tool-repository.js"
+    },
+    "./repositories/operations": {
+      "types": "./dist/repositories/operations-repository.d.ts",
+      "import": "./dist/repositories/operations-repository.js"
     }
   },
   "scripts": {
