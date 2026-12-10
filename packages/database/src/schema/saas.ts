@@ -50,6 +50,8 @@ export const connectionCredentials = pgTable("connection_credentials", {
   revokedAt: timestamp("revoked_at", { withTimezone: true })
 }, (t) => [
   index("connection_credentials_tenant_connection_status_idx").on(t.tenantId, t.connectionId, t.status),
+  uniqueIndex("connection_credentials_active_personal_uidx").on(t.tenantId, t.connectionId, t.ownerUserId).where(sql`${t.status} = 'active' and ${t.credentialScope} = 'personal'`),
+  uniqueIndex("connection_credentials_active_shared_uidx").on(t.tenantId, t.connectionId).where(sql`${t.status} = 'active' and ${t.credentialScope} = 'tenant_shared'`),
   check("connection_credentials_scope_owner_check", sql`(${t.credentialScope} = 'personal' and ${t.ownerUserId} is not null) or (${t.credentialScope} = 'tenant_shared' and ${t.ownerUserId} is null)`),
   check("connection_credentials_scope_check", sql`${t.credentialScope} in ('personal','tenant_shared')`),
   check("connection_credentials_status_check", sql`${t.status} in ('pending_validation','active','invalid','expired','revoked')`)
@@ -90,6 +92,7 @@ export const modelProviderConfigs = pgTable("model_provider_configs", {
 }, (t) => [
   uniqueIndex("model_provider_configs_tenant_provider_name_uidx").on(t.tenantId, t.provider, t.displayName),
   index("model_provider_configs_tenant_enabled_idx").on(t.tenantId, t.enabled),
+  uniqueIndex("model_provider_configs_default_uidx").on(t.tenantId).where(sql`${t.isDefault} = true`),
   check("model_provider_configs_fallback_check", sql`${t.personalFallbackPolicy} in ('disabled','tenant_shared_if_personal_absent')`),
   check("model_provider_configs_timeout_check", sql`${t.timeoutMs} between 1000 and 300000`)
 ]);
@@ -138,7 +141,8 @@ export const tools = pgTable("tools", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
 }, (t) => [
-  uniqueIndex("tools_namespace_external_name_uidx").on(t.ownerScope, t.tenantId, t.namespace, t.externalName),
+  uniqueIndex("tools_tenant_namespace_external_name_uidx").on(t.tenantId, t.namespace, t.externalName).where(sql`${t.ownerScope} = 'tenant'`),
+  uniqueIndex("tools_platform_namespace_external_name_uidx").on(t.namespace, t.externalName).where(sql`${t.ownerScope} = 'platform'`),
   index("tools_tenant_status_idx").on(t.tenantId, t.status),
   check("tools_owner_scope_check", sql`(${t.ownerScope} = 'platform' and ${t.tenantId} is null) or (${t.ownerScope} = 'tenant' and ${t.tenantId} is not null)`),
   check("tools_status_check", sql`${t.status} in ('draft','published','disabled','deprecated')`),
