@@ -1,0 +1,101 @@
+import { and, eq, or } from "drizzle-orm";
+import type { TenantTransaction } from "../tenant-context.js";
+import { assertTenantExists, assertUserExists, LogicalReferenceNotFoundError } from "../integrity.js";
+import {
+  businessConnections, connectionCredentials, userCredentialBindings,
+  modelProviderConfigs, modelProviderCredentials, mcpClients, oauthAuthorizations
+} from "../schema/saas.js";
+
+/** 业务连接凭证仓储；仅供受信任的凭证服务使用，禁止把密文字段序列化到普通 API。 */
+export class ConnectionCredentialRepository {
+  constructor(private readonly tx: TenantTransaction, private readonly tenantId: string) {}
+  async create(input: Omit<typeof connectionCredentials.$inferInsert, "tenantId">) {
+    await assertTenantExists(this.tx, this.tenantId);
+    const connection = await this.tx.select({ id: businessConnections.id }).from(businessConnections)
+      .where(and(eq(businessConnections.id, input.connectionId), eq(businessConnections.tenantId, this.tenantId))).limit(1);
+    if (!connection.length) throw new LogicalReferenceNotFoundError("connection_credentials.connection_id");
+    if (input.credentialScope === "personal" && input.ownerUserId) await assertUserExists(this.tx, input.ownerUserId);
+    return this.tx.insert(connectionCredentials).values({ ...input, tenantId: this.tenantId }).returning();
+  }
+  listForConnection(connectionId: string) {
+    return this.tx.select().from(connectionCredentials).where(and(
+      eq(connectionCredentials.tenantId, this.tenantId), eq(connectionCredentials.connectionId, connectionId)
+    ));
+  }
+  setStatus(id: string, status: "pending_validation" | "active" | "invalid" | "expired" | "revoked") {
+    return this.tx.update(connectionCredentials).set({
+      status, revokedAt: status === "revoked" ? new Date() : null, lastValidatedAt: status === "active" ? new Date() : undefined, updatedAt: new Date()
+    }).where(and(eq(connectionCredentials.id, id), eq(connectionCredentials.tenantId, this.tenantId))).returning();
+  }
+  async bindPersonalCredential(input: Omit<typeof userCredentialBindings.$inferInsert, "tenantId">) {
+    await assertUserExists(this.tx, input.userId);
+    const credential = await this.tx.select().from(connectionCredentials).where(and(
+      eq(connectionCredentials.id, input.credentialId), eq(connectionCredentials.tenantId, this.tenantId),
+      eq(connectionCredentials.connectionId, input.connectionId), eq(connectionCredentials.credentialScope, "personal"),
+      eq(connectionCredentials.ownerUserId, input.userId), eq(connectionCredentials.status, "active")
+    )).limit(1);
+    if (!credential.length) throw new LogicalReferenceNotFoundError("user_credential_bindings.credential_id");
+    return this.tx.insert(userCredentialBindings).values({ ...input, tenantId: this.tenantId }).returning();
+  }
+}
+
+/** 模型 Provider 仓储；Base URL 由可信配置提供，凭证密文只对受信任凭证服务开放。 */
+export class ModelProviderRepository {
+  constructor(private readonly tx: TenantTransaction, private readonly tenantId: string) {}
+  async createConfig(input: Omit<typeof modelProviderConfigs.$inferInsert, "tenantId">) {
+    await assertTenantExists(this.tx, this.tenantId);
+    await assertUserExists(this.tx, input.createdBy);
+    return this.tx.insert(modelProviderConfigs).values({ ...input, tenantId: this.tenantId }).returning();
+  }
+  listConfigs() {
+    return this.tx.select().from(modelProviderConfigs).where(eq(modelProviderConfigs.tenantId, this.tenantId));
+  }
+  async createCredential(input: Omit<typeof modelProviderCredentials.$inferInsert, "tenantId">) {
+    const config = await this.tx.select({ id: modelProviderConfigs.id }).from(modelProviderConfigs).where(and(
+      eq(modelProviderConfigs.id, input.providerConfigId), eq(modelProviderConfigs.tenantId, this.tenantId)
+    )).limit(1);
+    if (!config.length) throw new LogicalReferenceNotFoundError("model_provider_credentials.provider_config_id");
+    if (input.credentialScope === "personal" && input.ownerUserId) await assertUserExists(this.tx, input.ownerUserId);
+    return this.tx.insert(modelProviderCredentials).values({ ...input, tenantId: this.tenantId }).returning();
+  }
+  listCredentials(providerConfigId: string) {
+    return this.tx.select().from(modelProviderCredentials).where(and(
+      eq(modelProviderCredentials.tenantId, this.tenantId),
+      eq(modelProviderCredentials.providerConfigId, providerConfigId)
+    ));
+  }
+  setCredentialStatus(id: string, status: "pending_validation" | "active" | "invalid" | "expired" | "revoked") {
+    return this.tx.update(modelProviderCredentials).set({
+      status, revokedAt: status === "revoked" ? new Date() : null, updatedAt: new Date()
+    }).where(and(eq(modelProviderCredentials.id, id), eq(modelProviderCredentials.tenantId, this.tenantId))).returning();
+  }
+}
+
+/** MCP OAuth 元数据仓储；实际 OAuth 授权码、访问令牌和刷新令牌由成熟身份平台管理。 */
+export class McpAuthorizationRepository {
+  constructor(private readonly tx: TenantTransaction, private readonly tenantId: string) {}
+  async createTenantClient(input: Omit<typeof mcpClients.$inferInsert, "tenantId" | "ownerScope">) {
+    await assertTenantExists(this.tx, this.tenantId);
+    return this.tx.insert(mcpClients).values({ ...input, ownerScope: "tenant", tenantId: this.tenantId }).returning();
+  }
+  listVisibleClients() {
+    return this.tx.select().from(mcpClients).where(or(
+      eq(mcpClients.ownerScope, "platform"),
+      and(eq(mcpClients.ownerScope, "tenant"), eq(mcpClients.tenantId, this.tenantId))
+    ));
+  }
+  async createAuthorization(input: Omit<typeof oauthAuthorizations.$inferInsert, "tenantId">) {
+    await assertTenantExists(this.tx, this.tenantId);
+    await assertUserExists(this.tx, input.userId);
+    const client = await this.tx.select({ id: mcpClients.id }).from(mcpClients).where(and(
+      eq(mcpClients.id, input.mcpClientId),
+      or(eq(mcpClients.ownerScope, "platform"), and(eq(mcpClients.ownerScope, "tenant"), eq(mcpClients.tenantId, this.tenantId)))
+    )).limit(1);
+    if (!client.length) throw new LogicalReferenceNotFoundError("oauth_authorizations.mcp_client_id");
+    return this.tx.insert(oauthAuthorizations).values({ ...input, tenantId: this.tenantId }).returning();
+  }
+  revokeAuthorization(id: string) {
+    return this.tx.update(oauthAuthorizations).set({ revokedAt: new Date() })
+      .where(and(eq(oauthAuthorizations.id, id), eq(oauthAuthorizations.tenantId, this.tenantId))).returning();
+  }
+}

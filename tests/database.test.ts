@@ -5,6 +5,7 @@ import { sql } from "../packages/database/src/index.js";
 import { runMigrations } from "../packages/database/src/migrations.js";
 import { DatabaseConfigurationError, parseDatabaseConfig } from "../packages/database/src/config.js";
 import { createDatabase } from "../packages/database/src/client.js";
+import { withTenantContext } from "../packages/database/src/tenant-context.js";
 
 test("database config validates PostgreSQL URL and pool bounds without exposing secrets", () => {
   const parsed = parseDatabaseConfig({ DATABASE_URL: "postgres://user:secret@localhost:5432/app" });
@@ -25,7 +26,8 @@ test("database config validates PostgreSQL URL and pool bounds without exposing 
 });
 
 const testDatabaseUrl = process.env.DATABASE_URL_TEST;
-const identityTables = ["users", "external_identities", "tenants", "tenant_members", "tenant_invitations"];
+const coreTables = ["users","external_identities","tenants","tenant_members","tenant_invitations","business_connections","connection_credentials","user_credential_bindings","model_provider_configs","model_provider_credentials","tools","tool_versions","tool_publications","mcp_clients","oauth_authorizations","tasks","task_attempts","stored_files","idempotency_records","outbox_events","audit_logs","usage_records","quota_policies"];
+const tenantScopedTables = coreTables.filter((name) => name !== "users" && name !== "external_identities");
 
 test("PostgreSQL connection, transaction rollback and failed migration rollback", {
   skip: !testDatabaseUrl
@@ -70,9 +72,9 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = ${schemaName}
         and c.relkind = 'r'
-        and c.relname = any(array['users', 'external_identities', 'tenants', 'tenant_members', 'tenant_invitations'])
+        and c.relname in (${sql.join(coreTables.map((name) => sql`${name}`), sql`, `)})
     `);
-    assert.equal(Number(migratedTables[0]?.count), identityTables.length);
+    assert.equal(Number(migratedTables[0]?.count), coreTables.length);
 
     // 每张表和每个物理字段都必须有非空中文 COMMENT。
     const missingTableComments = await connection.db.execute(sql`
@@ -81,10 +83,10 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = ${schemaName}
         and c.relkind = 'r'
-        and c.relname = any(array['users', 'external_identities', 'tenants', 'tenant_members', 'tenant_invitations'])
+        and c.relname in (${sql.join(coreTables.map((name) => sql`${name}`), sql`, `)})
         and obj_description(c.oid, 'pg_class') is null
     `);
-    assert.equal(Number(missingTableComments[0]?.count), 0, "identity tables must all have Chinese table comments");
+    assert.equal(Number(missingTableComments[0]?.count), 0, "core tables must all have Chinese table comments");
 
     const missingColumnComments = await connection.db.execute(sql`
       select count(*)::integer as count
@@ -93,12 +95,12 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       join pg_attribute a on a.attrelid = c.oid
       where n.nspname = ${schemaName}
         and c.relkind = 'r'
-        and c.relname = any(array['users', 'external_identities', 'tenants', 'tenant_members', 'tenant_invitations'])
+        and c.relname in (${sql.join(coreTables.map((name) => sql`${name}`), sql`, `)})
         and a.attnum > 0
         and not a.attisdropped
         and col_description(c.oid, a.attnum) is null
     `);
-    assert.equal(Number(missingColumnComments[0]?.count), 0, "identity columns must all have Chinese column comments");
+    assert.equal(Number(missingColumnComments[0]?.count), 0, "core columns must all have Chinese column comments");
 
     const foreignKeys = await connection.db.execute(sql`
       select count(*)::integer as count
@@ -106,10 +108,22 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       join pg_class table_row on table_row.oid = constraint_row.conrelid
       join pg_namespace namespace_row on namespace_row.oid = table_row.relnamespace
       where namespace_row.nspname = ${schemaName}
-        and table_row.relname = any(array['users', 'external_identities', 'tenants', 'tenant_members', 'tenant_invitations'])
+        and table_row.relname in (${sql.join(coreTables.map((name) => sql`${name}`), sql`, `)})
         and constraint_row.contype = 'f'
     `);
-    assert.equal(Number(foreignKeys[0]?.count), 0, "identity schema must not create physical foreign keys");
+    assert.equal(Number(foreignKeys[0]?.count), 0, "core schema must not create physical foreign keys");
+
+    // DB-04 所有租户业务表必须启用并强制 RLS；平台/租户混合表也必须启用 RLS。
+    const rlsTables = await connection.db.execute(sql`
+      select c.relname, c.relrowsecurity, c.relforcerowsecurity
+      from pg_class c join pg_namespace n on n.oid=c.relnamespace
+      where n.nspname=${schemaName} and c.relname in (${sql.join(tenantScopedTables.map((name) => sql`${name}`), sql`, `)})
+    `);
+    assert.equal(rlsTables.length, tenantScopedTables.length);
+    for (const table of rlsTables) {
+      assert.equal(table.relrowsecurity, true, `${table.relname} must enable RLS`);
+      assert.equal(table.relforcerowsecurity, true, `${table.relname} must force RLS`);
+    }
 
     const userRows = await connection.client`
       insert into users (display_name) values ('DB-02 Integration User') returning id
@@ -134,31 +148,44 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
         insert into external_identities (user_id, issuer, subject, email_snapshot)
         values (${userId}, 'https://issuer.example.test', 'subject-db02', 'different@example.test')
       `,
-      (error: unknown) => (error as { code?: string }).code === "23505"
+      (error: unknown) => {
+        const postgresError = error as { code?: string; cause?: { code?: string } };
+        return postgresError.code === "23505" || postgresError.cause?.code === "23505";
+      }
     );
 
-    await connection.client`
-      insert into tenant_members (tenant_id, user_id, role, status, joined_at)
-      values (${tenantId}, ${userId}, 'owner', 'active', now())
-    `;
+    await withTenantContext(connection.db, tenantId, async (transaction) => {
+      await transaction.execute(sql`
+        insert into tenant_members (tenant_id, user_id, role, status, joined_at)
+        values (${tenantId}, ${userId}, 'owner', 'active', now())
+      `);
+    });
     await assert.rejects(
-      connection.client`
+      withTenantContext(connection.db, tenantId, async (transaction) => transaction.execute(sql`
         insert into tenant_members (tenant_id, user_id, role, status)
         values (${tenantId}, ${userId}, 'member', 'active')
-      `,
-      (error: unknown) => (error as { code?: string }).code === "23505"
+      `)),
+      (error: unknown) => {
+        const postgresError = error as { code?: string; cause?: { code?: string } };
+        return postgresError.code === "23505" || postgresError.cause?.code === "23505";
+      }
     );
 
-    await connection.client`
-      insert into tenant_invitations (tenant_id, email_normalized, role, token_hash, expires_at, invited_by)
-      values (${tenantId}, 'invite@example.test', 'member', ${Buffer.from([1, 2, 3])}, now() + interval '1 day', ${userId})
-    `;
+    await withTenantContext(connection.db, tenantId, async (transaction) => {
+      await transaction.execute(sql`
+        insert into tenant_invitations (tenant_id, email_normalized, role, token_hash, expires_at, invited_by)
+        values (${tenantId}, 'invite@example.test', 'member', ${Buffer.from([1, 2, 3])}, now() + interval '1 day', ${userId})
+      `);
+    });
     await assert.rejects(
-      connection.client`
+      withTenantContext(connection.db, tenantId, async (transaction) => transaction.execute(sql`
         insert into tenant_invitations (tenant_id, email_normalized, role, token_hash, expires_at, invited_by)
         values (${tenantId}, 'invite@example.test', 'admin', ${Buffer.from([4, 5, 6])}, now() + interval '1 day', ${userId})
-      `,
-      (error: unknown) => (error as { code?: string }).code === "23505"
+      `)),
+      (error: unknown) => {
+        const postgresError = error as { code?: string; cause?: { code?: string } };
+        return postgresError.code === "23505" || postgresError.cause?.code === "23505";
+      }
     );
 
     // 唯一身份键不依赖邮箱：相同邮箱可对应不同 issuer/subject。
@@ -178,8 +205,10 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
     );
     assert.equal(failedTable[0]?.relation, null);
 
-    await connection.client`delete from tenant_invitations where tenant_id = ${tenantId}`;
-    await connection.client`delete from tenant_members where tenant_id = ${tenantId}`;
+    await withTenantContext(connection.db, tenantId, async (transaction) => {
+      await transaction.execute(sql`delete from tenant_invitations where tenant_id = ${tenantId}`);
+      await transaction.execute(sql`delete from tenant_members where tenant_id = ${tenantId}`);
+    });
     await connection.client`delete from external_identities where user_id = ${userId}`;
     await connection.client`delete from tenants where id = ${tenantId}`;
     await connection.client`delete from users where id = ${userId}`;

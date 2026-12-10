@@ -5,7 +5,7 @@
 - 数据库：PostgreSQL
 - ORM/迁移：Drizzle ORM（DB-01 连接层、DB-02 身份租户 Schema、DB-03 RLS 与事务上下文已实现）
 - 对象存储：ObjectStorage Provider 抽象；支持阿里云 OSS、AWS S3、Cloudflare R2（部署配置选择）
-- 状态：逻辑模型设计；DB-02 已实现 users、external_identities、tenants、tenant_members、tenant_invitations 五张表，其余模块按开发计划逐步落地
+- 状态：DB-02 身份租户表、DB-03 RLS 已落地；DB-04 两批 SaaS 核心 Schema、迁移、RLS 和 Repository 已实现，等待完整 CI 验收
 
 ## 1. 设计原则
 
@@ -635,3 +635,38 @@ DB-03 已实现 `withTenantContext(database, tenantId, callback)`，通过参数
 - 删除字段时同步删除/更新注释。
 - 自动化检查覆盖所有业务 Schema；注释缺失不得合并。
 - 数据库设计评审同时检查注释准确性、字段命名、类型、默认值、NULL 语义、索引和租户隔离。
+
+
+## DB-04 实施记录（第一批）
+
+迁移 `0003_saas_core.sql` 新增以下核心表：`business_connections`、`connection_credentials`、`user_credential_bindings`、`model_provider_configs`、`model_provider_credentials`、`tools`、`tool_versions`、`tool_publications`、`mcp_clients`、`oauth_authorizations`。
+
+- 所有表均不创建物理外键；UUID 逻辑引用由应用服务在同一事务内校验。
+- 所有表和字段均在迁移中添加中文 COMMENT；状态、范围和策略字段使用 CHECK 约束限制合法值。
+- 租户表启用并强制 RLS；`tools`、`mcp_clients` 和其版本/发布记录允许租户读取平台公共记录，但平台记录写入必须走受控维护角色。
+- 凭证表只保存 AEAD 密文、Nonce、认证标签、包装 DEK 和 KMS/算法版本元数据；不保存明文密钥。
+- `BusinessConnectionRepository` 与 `ToolRepository` 要求使用 `TenantTransaction`，并在每次查询中显式附加 tenant 条件。
+- 第一批先交付连接、凭证、Provider、Tool 和 MCP OAuth 基础模型；任务、文件、幂等、Outbox、审计、用量和配额模型在第二批迁移 `0004_operations.sql` 中补齐。
+
+
+## DB-04 实施记录（第二批：任务与运营数据）
+
+迁移 `0004_operations.sql` 新增八张租户业务表：
+
+- `tasks`、`task_attempts`：异步任务与不可覆盖的执行尝试历史。
+- `stored_files`：对象存储元数据；仅保存 Provider、Bucket、Object Key、大小和 SHA-256，不保存文件二进制或公开 URL。
+- `idempotency_records`：按 tenant + scope + key 唯一，记录请求哈希、状态和脱敏响应。
+- `outbox_events`：业务事务 Outbox；Worker 至少一次投递，消费者必须幂等。
+- `audit_logs`：不可变审计记录；RLS 只授予 SELECT/INSERT，不授予普通应用角色 UPDATE/DELETE。
+- `usage_records`、`quota_policies`：用量事实流水和租户配额策略。
+
+第二批同样遵循无物理外键原则；所有表和字段均有中文 COMMENT；所有新增租户表均启用并 FORCE RLS。所有时间字段使用带时区时间戳，业务时间统一 UTC。文件只存对象元数据，真实文件读写由 OSS/S3/R2 Storage Adapter 负责。
+
+新增 Repository：`TaskRepository`、`FileRepository`、`IdempotencyRepository`、`OutboxRepository`、`AuditLogRepository`、`UsageRepository`、`QuotaRepository`。所有 Repository 必须由 `withTenantContext` 创建的事务句柄构造；租户 ID 由可信上下文提供，不接受调用方覆盖。
+
+注意：Outbox Repository 的 claim/markPublished/markFailed 是状态持久化原语，不替代 Worker 的并发领取、租约恢复、退避策略和消费者幂等实现；Quota Repository 只维护策略，不负责原子化额度预占/扣减。后续业务服务需要在同一事务内实现这些并发语义。
+
+
+### 全量逻辑引用巡检
+
+`inspectSaasIntegrity(database)` 覆盖 DB-02 至 DB-04 核心模型中的租户、用户、连接、凭证、Provider、Tool/Version/Publication、MCP Client/OAuth、Task/Attempt、File、Audit 等逻辑引用。该方法使用 `row_security=off`，必须通过受控维护连接（SUPERUSER 或 BYPASSRLS）执行；普通应用角色应明确失败，不能返回 RLS 隐藏后的假阴性结果。巡检只读并返回引用路径与孤儿数量，不自动修复数据。

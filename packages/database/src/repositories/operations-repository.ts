@@ -1,0 +1,169 @@
+import { and, asc, desc, eq, gt, lte, or } from "drizzle-orm";
+import type { TenantTransaction } from "../tenant-context.js";
+import {
+  tasks, taskAttempts, storedFiles, idempotencyRecords, outboxEvents,
+  auditLogs, usageRecords, quotaPolicies
+} from "../schema/operations.js";
+import { assertUserExists, LogicalReferenceNotFoundError } from "../integrity.js";
+import { businessConnections, tools, toolVersions } from "../schema/saas.js";
+
+/** 异步任务仓储；租户标识始终来自服务端 TenantContext。 */
+export class TaskRepository {
+  constructor(private readonly tx: TenantTransaction, private readonly tenantId: string) {}
+  list(limit = 50) {
+    return this.tx.select().from(tasks).where(eq(tasks.tenantId, this.tenantId))
+      .orderBy(desc(tasks.createdAt)).limit(Math.min(Math.max(limit, 1), 200));
+  }
+  getById(id: string) {
+    return this.tx.select().from(tasks).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId))).limit(1);
+  }
+  async create(input: Omit<typeof tasks.$inferInsert, "tenantId">) {
+    await assertUserExists(this.tx, input.createdBy);
+    if (input.connectionId) {
+      const connection = await this.tx.select({ id: businessConnections.id }).from(businessConnections)
+        .where(and(eq(businessConnections.id, input.connectionId), eq(businessConnections.tenantId, this.tenantId))).limit(1);
+      if (!connection.length) throw new LogicalReferenceNotFoundError("tasks.connection_id");
+    }
+    const tool = await this.tx.select({ id: tools.id }).from(tools).where(and(
+      eq(tools.id, input.toolId),
+      or(eq(tools.ownerScope, "platform"), and(eq(tools.ownerScope, "tenant"), eq(tools.tenantId, this.tenantId)))
+    )).limit(1);
+    if (!tool.length) throw new LogicalReferenceNotFoundError("tasks.tool_id");
+    const version = await this.tx.select({ id: toolVersions.id }).from(toolVersions).where(and(
+      eq(toolVersions.id, input.toolVersionId), eq(toolVersions.toolId, input.toolId)
+    )).limit(1);
+    if (!version.length) throw new LogicalReferenceNotFoundError("tasks.tool_version_id");
+    return this.tx.insert(tasks).values({ ...input, tenantId: this.tenantId }).returning();
+  }
+  async createAttempt(input: Omit<typeof taskAttempts.$inferInsert, "tenantId">) {
+    const task = await this.getById(input.taskId);
+    if (!task.length) throw new LogicalReferenceNotFoundError("task_attempts.task_id");
+    return this.tx.insert(taskAttempts).values({ ...input, tenantId: this.tenantId }).returning();
+  }
+  async finishAttempt(id: string, status: "succeeded" | "failed" | "cancelled", error?: { code: string; message: string }) {
+    return this.tx.update(taskAttempts).set({
+      status, finishedAt: new Date(), errorCode: error?.code ?? null, errorMessage: error?.message ?? null
+    }).where(and(eq(taskAttempts.id, id), eq(taskAttempts.tenantId, this.tenantId), eq(taskAttempts.status, "running"))).returning();
+  }
+}
+
+/** 文件元数据仓储；对象存储上传/删除由 Storage Adapter 执行，不在数据库事务内进行网络 I/O。 */
+export class FileRepository {
+  constructor(private readonly tx: TenantTransaction, private readonly tenantId: string) {}
+  list(limit = 50) {
+    return this.tx.select().from(storedFiles).where(and(eq(storedFiles.tenantId, this.tenantId), eq(storedFiles.status, "available")))
+      .orderBy(desc(storedFiles.createdAt)).limit(Math.min(Math.max(limit, 1), 200));
+  }
+  getById(id: string) {
+    return this.tx.select().from(storedFiles).where(and(eq(storedFiles.id, id), eq(storedFiles.tenantId, this.tenantId))).limit(1);
+  }
+  async create(input: Omit<typeof storedFiles.$inferInsert, "tenantId">) {
+    await assertUserExists(this.tx, input.ownerUserId);
+    if (input.taskId) {
+      const task = await this.tx.select({ id: tasks.id }).from(tasks).where(and(
+        eq(tasks.id, input.taskId), eq(tasks.tenantId, this.tenantId)
+      )).limit(1);
+      if (!task.length) throw new LogicalReferenceNotFoundError("stored_files.task_id");
+    }
+    return this.tx.insert(storedFiles).values({ ...input, tenantId: this.tenantId }).returning();
+  }
+  markDeleted(id: string) {
+    return this.tx.update(storedFiles).set({ status: "deleted", deletedAt: new Date() })
+      .where(and(eq(storedFiles.id, id), eq(storedFiles.tenantId, this.tenantId), eq(storedFiles.status, "available"))).returning();
+  }
+}
+
+/** 幂等仓储；同一租户、scope、key 只能创建一条记录。 */
+export class IdempotencyRepository {
+  constructor(private readonly tx: TenantTransaction, private readonly tenantId: string) {}
+  get(scope: string, key: string) {
+    return this.tx.select().from(idempotencyRecords).where(and(
+      eq(idempotencyRecords.tenantId, this.tenantId), eq(idempotencyRecords.scope, scope),
+      eq(idempotencyRecords.idempotencyKey, key), gt(idempotencyRecords.expiresAt, new Date())
+    )).limit(1);
+  }
+  create(input: Omit<typeof idempotencyRecords.$inferInsert, "tenantId">) {
+    return this.tx.insert(idempotencyRecords).values({ ...input, tenantId: this.tenantId }).returning();
+  }
+  complete(id: string, response: unknown, resource?: { type: string; id: string }) {
+    return this.tx.update(idempotencyRecords).set({
+      status: "completed", response, resourceType: resource?.type ?? null,
+      resourceId: resource?.id ?? null, updatedAt: new Date()
+    }).where(and(eq(idempotencyRecords.id, id), eq(idempotencyRecords.tenantId, this.tenantId), eq(idempotencyRecords.status, "processing"))).returning();
+  }
+}
+
+/** Outbox 仓储；这里只负责事务内写入和状态持久化，实际分发由 Worker 负责。 */
+export class OutboxRepository {
+  constructor(private readonly tx: TenantTransaction, private readonly tenantId: string) {}
+  enqueue(input: Omit<typeof outboxEvents.$inferInsert, "tenantId">) {
+    return this.tx.insert(outboxEvents).values({ ...input, tenantId: this.tenantId }).returning();
+  }
+  listReady(now = new Date(), limit = 100) {
+    return this.tx.select().from(outboxEvents).where(and(
+      eq(outboxEvents.tenantId, this.tenantId), eq(outboxEvents.status, "pending"), lte(outboxEvents.availableAt, now)
+    )).orderBy(asc(outboxEvents.availableAt)).limit(Math.min(Math.max(limit, 1), 500));
+  }
+  claim(id: string, now = new Date()) {
+    return this.tx.update(outboxEvents).set({ status: "processing" })
+      .where(and(eq(outboxEvents.id, id), eq(outboxEvents.tenantId, this.tenantId),
+        eq(outboxEvents.status, "pending"), lte(outboxEvents.availableAt, now))).returning();
+  }
+  markPublished(id: string) {
+    return this.tx.update(outboxEvents).set({ status: "published", publishedAt: new Date() })
+      .where(and(eq(outboxEvents.id, id), eq(outboxEvents.tenantId, this.tenantId), eq(outboxEvents.status, "processing"))).returning();
+  }
+  markFailed(id: string, message: string, retryAt: Date, attempts: number, maxAttempts = 10) {
+    return this.tx.update(outboxEvents).set({
+      status: attempts >= maxAttempts ? "dead" : "pending", attempts, lastError: message, availableAt: retryAt
+    }).where(and(eq(outboxEvents.id, id), eq(outboxEvents.tenantId, this.tenantId), eq(outboxEvents.status, "processing"))).returning();
+  }
+}
+
+/** 审计仓储；数据库策略仅授予 SELECT/INSERT，禁止普通应用角色更新或删除。 */
+export class AuditLogRepository {
+  constructor(private readonly tx: TenantTransaction, private readonly tenantId: string) {}
+  async append(input: Omit<typeof auditLogs.$inferInsert, "tenantId">) {
+    if (input.actorUserId) await assertUserExists(this.tx, input.actorUserId);
+    return this.tx.insert(auditLogs).values({ ...input, tenantId: this.tenantId }).returning();
+  }
+  list(limit = 100) {
+    return this.tx.select().from(auditLogs).where(eq(auditLogs.tenantId, this.tenantId))
+      .orderBy(desc(auditLogs.createdAt)).limit(Math.min(Math.max(limit, 1), 500));
+  }
+}
+
+/** 用量仓储；用量是追加事实，不提供覆盖/删除方法。 */
+export class UsageRepository {
+  constructor(private readonly tx: TenantTransaction, private readonly tenantId: string) {}
+  record(input: Omit<typeof usageRecords.$inferInsert, "tenantId">) {
+    return this.tx.insert(usageRecords).values({ ...input, tenantId: this.tenantId }).returning();
+  }
+  listMetric(metric: string, from: Date, to: Date) {
+    return this.tx.select().from(usageRecords).where(and(
+      eq(usageRecords.tenantId, this.tenantId), eq(usageRecords.metric, metric),
+      gt(usageRecords.periodEnd, from), lte(usageRecords.periodStart, to)
+    )).orderBy(asc(usageRecords.periodStart));
+  }
+}
+
+/** 配额策略仓储；唯一键为 tenant + metric + period。 */
+export class QuotaRepository {
+  constructor(private readonly tx: TenantTransaction, private readonly tenantId: string) {}
+  list() {
+    return this.tx.select().from(quotaPolicies).where(eq(quotaPolicies.tenantId, this.tenantId))
+      .orderBy(asc(quotaPolicies.metric), asc(quotaPolicies.period));
+  }
+  get(metric: string, period: "hour" | "day" | "month") {
+    return this.tx.select().from(quotaPolicies).where(and(
+      eq(quotaPolicies.tenantId, this.tenantId), eq(quotaPolicies.metric, metric), eq(quotaPolicies.period, period)
+    )).limit(1);
+  }
+  upsert(input: Omit<typeof quotaPolicies.$inferInsert, "tenantId" | "id" | "createdAt">) {
+    return this.tx.insert(quotaPolicies).values({ ...input, tenantId: this.tenantId })
+      .onConflictDoUpdate({
+        target: [quotaPolicies.tenantId, quotaPolicies.metric, quotaPolicies.period],
+        set: { limitValue: input.limitValue, hardLimit: input.hardLimit, enabled: input.enabled, updatedAt: new Date() }
+      }).returning();
+  }
+}

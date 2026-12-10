@@ -12,6 +12,9 @@ export {
   assertTenantMemberExists,
   assertUserExists,
   inspectIdentityTenantIntegrity,
+  inspectSaasIntegrity,
   LogicalReferenceNotFoundError
 } from "./integrity.js";
 export type { OrphanReferenceCount } from "./integrity.js";
+
+export { BusinessConnectionRepository, ToolRepository, TaskRepository, FileRepository, IdempotencyRepository, OutboxRepository, AuditLogRepository, UsageRepository, QuotaRepository, ConnectionCredentialRepository, ModelProviderRepository, McpAuthorizationRepository } from "./repositories/index.js";
