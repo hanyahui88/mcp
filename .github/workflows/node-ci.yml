@@ -41,7 +41,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          printf 'const = ;\\n' | bunx @biomejs/biome@2.3.8 lint --stdin-file-path=gate-smoke.ts
+          printf 'const = ;\n' | bunx @biomejs/biome@2.3.8 lint --stdin-file-path=gate-smoke.ts
           lint_status=$?
           set -e
           if [ "$lint_status" -eq 0 ]; then
@@ -142,7 +142,7 @@ jobs:
             || "$WORKSPACE_BUILD_RESULT" != "success" \
             || "$DOCKER_BUILD_RESULT" != "success" ]]; then
             echo "::error::At least one required CI job did not succeed."
-            printf 'quality-gates=%s dependency-audit=%s workspace-build=%s docker-build=%s\\n' \
+            printf 'quality-gates=%s dependency-audit=%s workspace-build=%s docker-build=%s\n' \
               "$QUALITY_GATES_RESULT" "$DEPENDENCY_AUDIT_RESULT" "$WORKSPACE_BUILD_RESULT" "$DOCKER_BUILD_RESULT"
             exit 1
           fi
