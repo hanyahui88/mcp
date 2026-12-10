@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createDatabase } from "./client.js";
 import { runMigrations } from "./migrations.js";
 
@@ -6,7 +6,7 @@ async function main(): Promise<void> {
   const connection = createDatabase();
   try {
     await runMigrations(connection.db, {
-      migrationsFolder: resolve(process.cwd(), "packages/database/migrations")
+      migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url))
     });
     process.stdout.write("PostgreSQL migrations completed successfully.\n");
   } catch (error) {
