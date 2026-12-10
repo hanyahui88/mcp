@@ -36,7 +36,7 @@ export async function withTenantContext<T>(
 
   return database.transaction(async (transaction) => {
     await transaction.execute(
-      sql\`select set_config('app.current_tenant_id', \${validatedTenantId}, true)\`
+      sql`select set_config('app.current_tenant_id', ${validatedTenantId}, true)`
     );
     return callback(transaction);
   });
