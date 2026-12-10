@@ -1,4 +1,4 @@
-name: MCP Workspace CI
+name: MCP Workspace Quality Gates
 
 on:
   push:
@@ -9,8 +9,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: mcp-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build-and-test:
+  quality-gates:
+    name: Lint, typecheck and regression tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -24,9 +29,121 @@ jobs:
           bun-version: 1.4.5
       - name: Install Workspace dependencies from frozen lockfile
         run: bun install --frozen-lockfile
-      - name: Audit dependencies
-        run: bun audit
+      - name: Lint
+        run: bun run lint
+      - name: Build shared packages for TypeScript resolution
+        run: bun run build:shared
+      - name: Type check all Workspaces
+        run: bun run typecheck
       - name: Build all Workspaces and run regression tests
         run: bun run test
+      - name: Verify lint gate rejects invalid source
+        shell: bash
+        run: |
+          set +e
+          printf 'const = ;\n' | bunx @biomejs/biome@2.3.8 lint --stdin-file-path=gate-smoke.ts
+          lint_status=$?
+          set -e
+          if [ "$lint_status" -eq 0 ]; then
+            echo "::error::Lint gate accepted intentionally invalid source."
+            exit 1
+          fi
+          echo "Lint gate correctly rejected intentionally invalid source."
+
+  dependency-audit:
+    name: Dependency security audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Install Workspace dependencies from frozen lockfile
+        run: bun install --frozen-lockfile
+      - name: Audit dependencies and save report
+        shell: bash
+        run: |
+          set -o pipefail
+          bun audit 2>&1 | tee dependency-audit.txt
+      - name: Upload dependency audit report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: dependency-audit-${{ github.sha }}
+          path: dependency-audit.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+  workspace-build:
+    name: Build ${{ matrix.workspace }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - workspace: apps/web
+          - workspace: apps/mcp-server
+          - workspace: workers
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Install Workspace dependencies from frozen lockfile
+        run: bun install --frozen-lockfile
+      - name: Build shared packages
+        run: bun run build:shared
+      - name: Build target Workspace
+        run: bun run --cwd ${{ matrix.workspace }} build
+
+  docker-build:
+    name: Build MCP Server Docker image
+    runs-on: ubuntu-latest
+    needs: [quality-gates, dependency-audit, workspace-build]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
       - name: Build MCP Server Docker image
-        run: docker build --pull --tag mcp-inf02-ci:${{ github.sha }} .
+        run: docker build --pull --tag mcp-inf04-ci:${{ github.sha }} .
+
+  required-ci:
+    name: Required CI Gate
+    if: always()
+    needs: [quality-gates, dependency-audit, workspace-build, docker-build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every quality gate to succeed
+        env:
+          QUALITY_GATES_RESULT: ${{ needs.quality-gates.result }}
+          DEPENDENCY_AUDIT_RESULT: ${{ needs.dependency-audit.result }}
+          WORKSPACE_BUILD_RESULT: ${{ needs.workspace-build.result }}
+          DOCKER_BUILD_RESULT: ${{ needs.docker-build.result }}
+        shell: bash
+        run: |
+          if [[ "$QUALITY_GATES_RESULT" != "success" \
+            || "$DEPENDENCY_AUDIT_RESULT" != "success" \
+            || "$WORKSPACE_BUILD_RESULT" != "success" \
+            || "$DOCKER_BUILD_RESULT" != "success" ]]; then
+            echo "::error::At least one required CI job did not succeed."
+            printf 'quality-gates=%s dependency-audit=%s workspace-build=%s docker-build=%s\n' \
+              "$QUALITY_GATES_RESULT" "$DEPENDENCY_AUDIT_RESULT" "$WORKSPACE_BUILD_RESULT" "$DOCKER_BUILD_RESULT"
+            exit 1
+          fi
+          echo "All required CI jobs succeeded."

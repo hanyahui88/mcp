@@ -72,3 +72,38 @@ bun audit
 ```
 
 禁止提交 npm 或其他第二套锁文件。Bun 负责依赖和脚本，生产服务仍由 Node.js 24 运行。
+
+
+## CI 质量门禁
+
+CI 与本地统一使用以下命令：
+
+```bash
+bun run lint
+bun run build:shared
+bun run typecheck
+bun run test
+bun audit
+```
+
+- `lint`：使用固定版本 Biome 2.3.8 检查应用、共享包、Worker、旧 Runtime 和测试代码。
+- `build:shared`：先构建共享包，供 TypeScript Workspace 类型解析使用。
+- `typecheck`：分别检查根 Runtime、Web、MCP Server、共享包和 Worker 的 TypeScript 项目。
+- `test`：构建全部 Workspace 并运行 Node.js `node:test` 回归测试。
+- `bun audit`：检查锁文件中的依赖漏洞；CI 将审计文本作为提交关联的 Artifact 保存 14 天。
+
+GitHub Actions 对 Web、MCP Server、Worker 执行独立构建矩阵，并保留 MCP Server Docker 构建。CI 还会向 Biome 提交故意无效的 TypeScript 片段，确认 Lint 命令确实以非零状态拒绝无效输入。
+
+数据库 COMMENT 覆盖率和 Migration 检查将在数据库 Schema/迁移任务引入后再加入，不在数据库尚不存在时执行空检查。
+
+### 将 CI 设为合并必需检查
+
+在 GitHub 仓库 Settings → Rules → Rulesets（或 Branch protection rules）中，为 `main` 配置必需状态检查：
+
+- 必需检查名称：`Required CI Gate`
+- 规则目标：`main`
+- 要求 PR 通过必需检查后才能合并；建议同时禁止直接推送到 `main`。
+
+工作流中的 `Required CI Gate` 汇总 Lint、类型检查、回归测试、依赖审计、Workspace 构建矩阵和 Docker 构建结果。任何上游任务失败、取消或跳过，汇总检查都会失败。
+
+仓库分支规则属于 GitHub 仓库管理设置，不由工作流文件自动创建。完成该规则配置后，CI 失败才能在 GitHub 层面真正阻止合并。
