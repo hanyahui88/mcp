@@ -36,7 +36,7 @@ export function createMcpOAuthMiddleware(options: {
       return "Bearer " + details.join(", ");
     };
 
-    if (!match) {
+    if (!accessToken) {
       res.setHeader("WWW-Authenticate", challenge());
       res.status(401).json({ error: "unauthorized", message: "需要有效的 OAuth Access Token。" });
       return;
@@ -44,7 +44,7 @@ export function createMcpOAuthMiddleware(options: {
 
     let verified: VerifiedAccessToken;
     try {
-      verified = await options.verifyAccessToken(match[1]);
+      verified = await options.verifyAccessToken(accessToken);
     } catch {
       // 不记录远端响应、Token 或其派生信息。
       res.setHeader("WWW-Authenticate", challenge("invalid_token"));
