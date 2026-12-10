@@ -25,7 +25,7 @@ test("database config validates PostgreSQL URL and pool bounds without exposing 
 });
 
 const testDatabaseUrl = process.env.DATABASE_URL_TEST;
-const identityTables = ["users", "external_identities", "tenants", "tenant_members", "tenant_invitations"];
+const identityTables = ["users", "external_identities", "tenants", "tenant_members", "tenant_invitations", "business_connections", "connection_credentials", "user_credential_bindings", "model_provider_configs", "model_provider_credentials", "tools", "tool_versions", "tool_publications", "mcp_clients", "oauth_authorizations"];
 
 test("PostgreSQL connection, transaction rollback and failed migration rollback", {
   skip: !testDatabaseUrl
@@ -70,7 +70,7 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = ${schemaName}
         and c.relkind = 'r'
-        and c.relname = any(array['users', 'external_identities', 'tenants', 'tenant_members', 'tenant_invitations'])
+        and c.relname = any(${identityTables})
     `);
     assert.equal(Number(migratedTables[0]?.count), identityTables.length);
 
@@ -110,6 +110,18 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
         and constraint_row.contype = 'f'
     `);
     assert.equal(Number(foreignKeys[0]?.count), 0, "identity schema must not create physical foreign keys");
+
+    // DB-04 所有租户业务表必须启用并强制 RLS；平台/租户混合表也必须启用 RLS。
+    const rlsTables = await connection.db.execute(sql`
+      select c.relname, c.relrowsecurity, c.relforcerowsecurity
+      from pg_class c join pg_namespace n on n.oid=c.relnamespace
+      where n.nspname=${schemaName} and c.relname = any(${identityTables})
+    `);
+    assert.equal(rlsTables.length, identityTables.length);
+    for (const table of rlsTables) {
+      assert.equal(table.relrowsecurity, true, `${table.relname} must enable RLS`);
+      assert.equal(table.relforcerowsecurity, true, `${table.relname} must force RLS`);
+    }
 
     const userRows = await connection.client`
       insert into users (display_name) values ('DB-02 Integration User') returning id
