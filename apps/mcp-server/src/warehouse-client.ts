@@ -1,5 +1,7 @@
 import { config } from "./config.js";
 import { tokenStorage } from "./token-storage.js";
+import { ApplicationError } from "@mcp/contracts";
+import { getPropagationHeaders } from "@mcp/observability";
 
 /**
  * 后端 ImportDomain.batchImportCheck 用 MultipartFile.getContentType() 判断文件格式：
@@ -20,10 +22,7 @@ export class WarehouseImportClient {
     // 后端按 userId -> agencyId -> 文件类型 的顺序校验，缺任一项都在解析 Excel 前直接失败。
     const identity = config.warehouse.identity;
     if (!identity.userId || !identity.agencyId) {
-      throw new Error(
-        "缺少导入身份配置：请在 .env 中设置 WAREHOUSE_IMPORT_USER_ID（SwAesUtils 加密后的密文）" +
-        "和 WAREHOUSE_IMPORT_AGENCY_ID。缺失时后端会返回 A0004「数据校验失败」，文件不会被解析。"
-      );
+      throw new ApplicationError("INTERNAL_ERROR", "商标仓库导入身份配置不完整，请联系管理员。");
     }
 
     const form = new FormData();
@@ -39,7 +38,7 @@ export class WarehouseImportClient {
 
     // 每次请求前读取最新凭证，避免进程启动后更新 Token 仍使用旧值。
     const token = await tokenStorage.getToken();
-    if (!token) throw new Error("商标仓库尚未授权，请先打开 MCP 授权页面完成登录。");
+    if (!token) throw new ApplicationError("UNAUTHORIZED", "商标仓库尚未授权，请先完成本机授权。");
 
     let response: Response;
     try {
@@ -48,24 +47,24 @@ export class WarehouseImportClient {
         body: form,
         // 后端 RequestTokenUtils 只解析 satoken / token / Authorization 三个 header，
         // 与 web 前端既有契约保持一致，故使用 token。
-        headers: { token },
+        headers: { token, ...getPropagationHeaders() },
         signal
       });
     } catch (error) {
       if (error instanceof DOMException && error.name === "TimeoutError") {
-        throw new Error("商标仓库接口调用超时，请确认后端状态后再重试。");
+        throw new ApplicationError("UPSTREAM_TIMEOUT", "商标仓库接口调用超时，请稍后重试。");
       }
-      throw new Error("无法连接商标仓库接口：" + (error instanceof Error ? error.message : String(error)));
+      throw new ApplicationError("UPSTREAM_ERROR", "无法连接商标仓库接口，请检查服务状态。");
     }
 
     const responseText = await response.text();
     if (response.status === 401 || response.status === 403) {
       // 凭证失效后清除本地 Token；不自动重试导入，避免重复写入业务数据。
       await tokenStorage.clear();
-      throw new Error("商标仓库授权已失效（HTTP " + response.status + "），请重新授权后再发起导入。");
+      throw new ApplicationError("UNAUTHORIZED", "商标仓库授权已失效，请重新授权后再发起导入。");
     }
     if (!response.ok) {
-      throw new Error("商标仓库接口返回 HTTP " + response.status + "，请检查后端日志和文件格式。");
+      throw new ApplicationError("UPSTREAM_ERROR", "商标仓库接口调用失败（HTTP " + response.status + "）。");
     }
     return "仓库接口调用成功，HTTP " + response.status + "\n后端响应：\n" + responseText;
   }
