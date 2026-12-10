@@ -8,6 +8,13 @@
       "when": 1796860800000,
       "tag": "0000_baseline",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796860800001,
+      "tag": "0001_identity_tenant",
+      "breakpoints": true
     }
   ]
 }

@@ -144,3 +144,9 @@ bun run db:test:drop     # 强制断开测试库会话并删除测试库
 ```
 
 `DATABASE_ADMIN_URL` 必须连接到 `postgres` 等管理库，不能连接目标测试库；测试库生命周期脚本拒绝非 `*_test` 名称。CI 在 PostgreSQL 17 临时服务中创建测试库，并通过 always-run 清理步骤删除它。
+
+## 核心身份与租户 Schema（DB-02）
+
+DB-02 新增五张 PostgreSQL 表：`users`、`external_identities`、`tenants`、`tenant_members`、`tenant_invitations`。OIDC 身份使用 `issuer + subject` 唯一匹配；邮箱仅为快照/邀请信息。所有表和列必须有中文 COMMENT，数据库中不创建物理外键。新增迁移只允许追加到 `packages/database/migrations`，并同步 Drizzle Schema 与迁移 Journal。
+
+运行数据库集成测试前设置独立的 `DATABASE_URL_TEST`。测试会在该数据库内创建临时 Schema、执行从 DB-01 baseline 到当前版本的完整迁移，验证唯一约束、中文 COMMENT 覆盖率、无外键和迁移失败回滚，结束后删除临时 Schema。CI 使用一次性 PostgreSQL 17 服务执行相同验证。
