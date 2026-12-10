@@ -23,6 +23,9 @@ test("BE-01 rejects reserved identity and credential fields in tool arguments", 
     assert.equal(ToolExecutionCommandSchema.safeParse({ toolName: "search_records", arguments: { [reserved]: "untrusted-value" } }).success, false);
   }
   assert.equal(ToolExecutionCommandSchema.safeParse({
+    toolName: "search_records", arguments: { filters: { USERID: "spoofed" } }
+  }).success, false);
+  assert.equal(ToolExecutionCommandSchema.safeParse({
     toolName: "search_records", arguments: {}, tenantId: "123e4567-e89b-42d3-a456-426614174000"
   }).success, false);
 });
