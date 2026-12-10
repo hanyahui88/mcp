@@ -1,15 +1,18 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import type { VerifiedAccessToken } from "./auth0.js";
-import { OAuthTokenValidationError } from "./auth0.js";
 
 type TokenVerifier = (accessToken: string) => Promise<VerifiedAccessToken>;
 
-export function requiredScopeForMcpMethod(body: unknown): string | undefined {
-  if (!body || typeof body !== "object" || Array.isArray(body)) return undefined;
-  const method = (body as { method?: unknown }).method;
-  if (method === "tools/list") return "tools:read";
-  if (method === "tools/call") return "tools:call";
-  return undefined;
+export function requiredScopesForMcpBody(body: unknown): string[] {
+  const messages = Array.isArray(body) ? body : [body];
+  const scopes = new Set<string>();
+  for (const message of messages) {
+    if (!message || typeof message !== "object" || Array.isArray(message)) continue;
+    const method = (message as { method?: unknown }).method;
+    if (method === "tools/list") scopes.add("tools:read");
+    if (method === "tools/call") scopes.add("tools:call");
+  }
+  return [...scopes];
 }
 
 /**
@@ -42,17 +45,15 @@ export function createMcpOAuthMiddleware(options: {
     let verified: VerifiedAccessToken;
     try {
       verified = await options.verifyAccessToken(match[1]);
-    } catch (error) {
-      if (!(error instanceof OAuthTokenValidationError)) {
-        // 不记录远端响应、Token 或其派生信息。
-      }
+    } catch {
+      // 不记录远端响应、Token 或其派生信息。
       res.setHeader("WWW-Authenticate", challenge("invalid_token"));
       res.status(401).json({ error: "invalid_token", message: "OAuth Access Token 无效或已过期。" });
       return;
     }
 
-    const requiredScope = requiredScopeForMcpMethod(req.body);
-    if (requiredScope && !verified.scopes.has(requiredScope)) {
+    for (const requiredScope of requiredScopesForMcpBody(req.body)) {
+      if (verified.scopes.has(requiredScope)) continue;
       res.setHeader("WWW-Authenticate", challenge("insufficient_scope", requiredScope));
       res.status(403).json({ error: "insufficient_scope", message: "当前 Access Token 缺少所需权限。" });
       return;
