@@ -10,7 +10,9 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
 import { config } from "./config.js";
 import { ApplicationError, toErrorResponse } from "@mcp/contracts";
-import { createRequestContextMiddleware, getRequestContext, logger } from "@mcp/observability";
+import { configureLogger, createRequestContextMiddleware, getRequestContext, logger } from "@mcp/observability";
+
+configureLogger(config.logLevel);
 import { fileStorage } from "./file-storage.js";
 import { createMcpServer } from "./mcp-server.js";
 import { tokenStorage } from "./token-storage.js";
@@ -71,7 +73,7 @@ document.querySelector("#logout").addEventListener("click",async()=>{try{const r
 
 const requireLocalOrigin = (req: express.Request, res: express.Response): boolean => {
   if (!isLoopbackRequest(req) || (config.host !== "127.0.0.1" && config.host !== "localhost")) {
-    res.status(403).json({ message: "仅允许本机访问授权接口。" });
+    res.status(403).json(toErrorResponse(new ApplicationError("FORBIDDEN", "仅允许本机访问授权接口。"), getRequestContext()?.requestId ?? "unknown").body);
     return false;
   }
   const origin = req.get("origin");
@@ -79,7 +81,7 @@ const requireLocalOrigin = (req: express.Request, res: express.Response): boolea
   try {
     if (!origin || !host || new URL(origin).host !== host) throw new Error("origin mismatch");
   } catch {
-    res.status(403).json({ message: "授权请求来源校验失败。" });
+    res.status(403).json(toErrorResponse(new ApplicationError("FORBIDDEN", "授权请求来源校验失败。"), getRequestContext()?.requestId ?? "unknown").body);
     return false;
   }
   return true;
@@ -90,7 +92,7 @@ app.post("/api/auth/token", async (req, res, next) => {
     if (!requireLocalOrigin(req, res)) return;
     const token = req.body?.token;
     if (typeof token !== "string" || token.trim().length < 8 || token.length > 8192 || /[\\r\\n]/.test(token)) {
-      res.status(400).json({ message: "Token 格式无效，请重新复制 Qdstoken。" });
+      next(new ApplicationError("VALIDATION_ERROR", "Token 格式无效，请重新复制 Qdstoken。"));
       return;
     }
     await tokenStorage.setToken(token.trim());
