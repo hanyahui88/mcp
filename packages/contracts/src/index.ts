@@ -1,2 +1,1 @@
-/** 跨应用共享契约；具体实现由后续对应任务建设。 */
-export {};
+export * from "./errors.js";
