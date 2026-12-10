@@ -11,16 +11,16 @@ import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
 import { config } from "./config.js";
 import { ApplicationError, toErrorResponse } from "@mcp/contracts";
 import { configureLogger, createRequestContextMiddleware, getRequestContext, logger } from "@mcp/observability";
-
-configureLogger(config.logLevel);
 import { fileStorage } from "./file-storage.js";
 import { createMcpServer } from "./mcp-server.js";
 import { tokenStorage } from "./token-storage.js";
 
+configureLogger(config.logLevel);
+let isReady = false;
 await fileStorage.initialize();
 await tokenStorage.initialize();
 fileStorage.startCleanup();
-let isReady = true;
+isReady = true;
 
 const app = createMcpExpressApp(
   config.host === "127.0.0.1" || config.host === "localhost"
