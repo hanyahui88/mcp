@@ -110,3 +110,14 @@ DB-02 只交付数据模型和迁移，不代表 OIDC 登录、租户切换、�
 - 生产运行时数据库角色必须独立于迁移角色，使用非 SUPERUSER、非 BYPASSRLS 权限，且不得拥有受保护业务表；不要使用数据库管理员账号运行 Web 或 Worker。
 - 无物理外键完整性由事务内 `assertUserExists`、`assertTenantExists`、`assertTenantMemberExists` 和受控维护巡检 `inspectIdentityTenantIntegrity` 配合保障。孤儿巡检需要维护角色；普通应用角色执行时应失败，而不是返回受 RLS 隐藏后的不完整结果。
 - 集成测试使用无 SUPERUSER / 无 BYPASSRLS 的临时应用角色，覆盖缺失上下文、跨租户读取/写入、事务回滚、连接池复用、双连接并发和孤儿引用巡检权限。
+
+
+## SaaS 核心 Schema 与 Repository（DB-04）
+
+- DB-04 第一批新增业务连接、连接凭证、用户凭证绑定、模型 Provider 配置/凭证、工具/版本/发布、MCP OAuth 客户端和授权记录。
+- 租户查询必须通过 `withTenantContext` 获取事务句柄，再构造 `BusinessConnectionRepository(transaction, tenantId)` 或 `ToolRepository(transaction, tenantId)`；Repository 会再次附加 tenant 条件，RLS 作为第二道隔离。
+- Repository 不接受请求体中的 tenantId；租户标识来自已认证并完成成员授权的服务端上下文。
+- 业务 Token 和 Provider Key 只允许以密文及 KMS 元数据入库；数据库仓储不负责解密、凭证选择或网络请求。
+- 平台公共 Tool / MCP Client 只允许租户授权路径读取；平台级写入由受控维护角色完成。
+- 业务连接 Base URL 只能由管理员配置，保存和执行时均须执行 SSRF 校验；模型参数不得指定 Base URL。
+- DB-04 其余任务、文件、幂等、Outbox、审计和用量模型尚未交付，不能将当前第一批 Schema 视为完整业务数据库。
