@@ -6,17 +6,33 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v5
         with:
-          node-version: 22
-      - run: npm install
-      - name: Report dependency vulnerabilities
-        run: |
-          npm audit --json > npm-audit.json || true
-          node -e "const a=require('./npm-audit.json'); for (const [name, item] of Object.entries(a.vulnerabilities || {})) console.log([name, item.severity, 'direct=' + item.isDirect, 'fix=' + JSON.stringify(item.fixAvailable)].join(' | '));"
-      - run: npm test
+          node-version: 24
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install dependencies from frozen lockfile
+        run: bun install --frozen-lockfile
+
+      - name: Audit dependencies
+        run: bun audit
+
+      - name: Build and test
+        run: bun run test
+
+      - name: Build Docker image
+        run: docker build --pull --tag mcp-inf01-ci:${{ github.sha }} .
