@@ -78,7 +78,7 @@
 - **验收标准：** Workspace 可独立安装、构建和启动目标应用；模块依赖边界可通过 lint/依赖检查约束；现有 MCP 服务和 Runtime 能力有迁移映射及回归证据。
 - **测试要求：** Workspace 构建、模块导入边界检查、现有 MCP Smoke Test 和 Runtime 回归测试。
 - **前置依赖任务：** INF-01。
-- **当前状态：** [进行中] 已在 `feat/inf-02-workspace` 分支实施，待 PR 验收。
+- **当前状态：** [x] 已完成并合并（PR #7，Squash Merge：`cae7de43ae310465fc3152565f3064282eeac010`）。
 
 #### INF-03：统一配置、日志、错误与可观测性基础
 
