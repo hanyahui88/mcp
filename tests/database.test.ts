@@ -82,7 +82,7 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = ${schemaName}
         and c.relkind = 'r'
-        and c.relname = any(array['users', 'external_identities', 'tenants', 'tenant_members', 'tenant_invitations'])
+        and c.relname = any(${identityTables})
         and obj_description(c.oid, 'pg_class') is null
     `);
     assert.equal(Number(missingTableComments[0]?.count), 0, "identity tables must all have Chinese table comments");
@@ -94,7 +94,7 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       join pg_attribute a on a.attrelid = c.oid
       where n.nspname = ${schemaName}
         and c.relkind = 'r'
-        and c.relname = any(array['users', 'external_identities', 'tenants', 'tenant_members', 'tenant_invitations'])
+        and c.relname = any(${identityTables})
         and a.attnum > 0
         and not a.attisdropped
         and col_description(c.oid, a.attnum) is null
