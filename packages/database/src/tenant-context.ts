@@ -41,3 +41,33 @@ export async function withTenantContext<T>(
     return callback(transaction);
   });
 }
+
+/** 用户上下文格式错误。 */
+export class InvalidUserContextError extends Error {
+  constructor() {
+    super("User context must be a canonical UUID");
+    this.name = "InvalidUserContextError";
+  }
+}
+
+/**
+ * 在尚未选定租户时，建立只用于读取当前用户成员关系的事务上下文。
+ * RLS 仅允许通过此上下文读取 tenant_members 中 user_id 匹配的行；
+ * 其他租户数据仍必须使用 withTenantContext。
+ */
+export async function withUserContext<T>(
+  database: Database,
+  userId: string,
+  callback: (transaction: TenantTransaction) => Promise<T>
+): Promise<T> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) {
+    throw new InvalidUserContextError();
+  }
+
+  return database.transaction(async (transaction) => {
+    await transaction.execute(
+      sql`select set_config('app.current_user_id', ${userId.toLowerCase()}, true)`
+    );
+    return callback(transaction);
+  });
+}
