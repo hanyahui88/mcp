@@ -6,7 +6,7 @@ import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
-import { createMcpServer } from "../dist/mcp-server.js";
+import { createMcpServer } from "../apps/mcp-server/dist/mcp-server.js";
 import { discoverSkills } from "../dist/skills/runtime.js";
 
 const skills = await loadSkills(new URL("../skills", import.meta.url).pathname);

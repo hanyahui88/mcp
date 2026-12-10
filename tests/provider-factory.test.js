@@ -10,7 +10,7 @@ const previousQwenUrl = process.env.QWEN_BASE_URL;
 
 try {
   // MCP Server 编译入口不得引用 Runtime Provider 或模型厂商配置，防止依赖边界回退。
-  const mcpEntrypoint = await readFile(new URL("../dist/index.js", import.meta.url), "utf8");
+  const mcpEntrypoint = await readFile(new URL("../apps/mcp-server/dist/index.js", import.meta.url), "utf8");
   assert.equal(mcpEntrypoint.includes("provider-factory"), false);
   assert.equal(mcpEntrypoint.includes("../providers/"), false);
   assert.doesNotMatch(mcpEntrypoint, /MODEL_PROVIDER|QWEN_API_KEY|DEEPSEEK_API_KEY|ANTHROPIC_API_KEY/);

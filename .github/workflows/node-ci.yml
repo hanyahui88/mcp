@@ -1,4 +1,4 @@
-name: Node MCP CI
+name: MCP Workspace CI
 
 on:
   push:
@@ -14,25 +14,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-
       - name: Set up Node.js 24
         uses: actions/setup-node@v5
         with:
           node-version: 24
-
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
-
-      - name: Install dependencies from frozen lockfile
+      - name: Install Workspace dependencies from frozen lockfile
         run: bun install --frozen-lockfile
-
       - name: Audit dependencies
         run: bun audit
-
-      - name: Build and test
+      - name: Build all Workspaces and run regression tests
         run: bun run test
-
-      - name: Build Docker image
-        run: docker build --pull --tag mcp-inf01-ci:${{ github.sha }} .
+      - name: Build MCP Server Docker image
+        run: docker build --pull --tag mcp-inf02-ci:${{ github.sha }} .

@@ -23,9 +23,9 @@
 
 ## 2. 当前仓库事实与目标架构差异
 
-检查时 main 提交：483ef05b1f5f676653142795f00eced737527111。
+INF-02 实施前 main 基线提交：585044b03a8a859c8350db263dd1089ffd35696d。
 
-当前仓库实际包含：
+INF-02 实施前 main 基线实际包含：
 
 - 根目录 package.json、tsconfig.json、Dockerfile、.env.example、bun.lock。
 - src/index.ts、src/mcp-server.ts、src/config.ts。
@@ -35,7 +35,7 @@
 - src/file-storage.ts、src/token-storage.ts、src/warehouse-client.ts。
 - tests 下的 MCP、Runtime、Provider、文件上传和文件存储测试。
 
-当前尚不存在：
+INF-02 实施前的 main 基线尚不存在：
 
 - apps/web、apps/mcp-server、workers、packages 等目标 Workspace 目录。
 - PostgreSQL Schema、Drizzle Repository 和迁移。
@@ -492,3 +492,16 @@ Mock、集成、真实 Provider API E2E 和真实业务系统 E2E 分开报告�
 数据库访问层遵循 `docs/DATABASE-DESIGN.md` 与 ADR-005：不创建物理外键；关联完整性由应用服务事务校验、租户一致性校验、唯一约束和巡检保障。所有 PostgreSQL 表和字段必须维护中文 COMMENT，Drizzle Schema 与 Migration 同步。
 
 API 层遵循 `docs/API-DESIGN.md`：接口进入实现前必须具有完整 OpenAPI 3.x 请求/响应契约，明确 Path/Query/Header/Body 参数、字段约束、认证授权、成功响应、错误响应、幂等和安全行为；路由清单不能替代接口契约。
+
+
+## 22. INF-02 Workspace 落地记录
+
+INF-02 在独立 Feature Branch 中建立以下 Workspace 边界：
+
+- `apps/web`：Next.js App Router 最小可构建应用骨架。
+- `apps/mcp-server`：现有 Express 5 + 官方 MCP SDK 服务入口及其配置、文件存储、Token 存储和商标仓库客户端。
+- `packages/core`、`packages/contracts`、`packages/config`：共享包边界；具体领域能力分别由 BE-01、后续契约任务和 INF-03 实现。
+- `workers`：后台进程包边界；队列和消费者由 TASK-01/TASK-02 实现。
+- 根目录 `src/runtime`、`src/providers`、`src/skills/runtime.ts` 与 `skills/` 暂时保留，避免在 INF-02 中重写 Runtime 或改变 MCP Skills 加载语义。
+
+INF-02 不引入数据库、Redis、BullMQ、租户、身份、凭证或工具执行业务。MCP Server 运行时工作目录仍固定为仓库根目录，以保持原有相对数据目录和环境变量行为。

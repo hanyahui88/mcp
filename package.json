@@ -9,28 +9,29 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "dev": "bunx tsx watch src/index.ts",
-    "start": "node dist/index.js",
+    "build": "bun run build:mcp-server && tsc -p tsconfig.json && bun run --cwd packages/core build && bun run --cwd packages/contracts build && bun run --cwd packages/config build && bun run --cwd workers build && bun run --cwd apps/web build",
+    "build:mcp-server": "bun run --cwd apps/mcp-server build",
+    "dev": "bun run --cwd apps/mcp-server dev",
+    "start": "bun run --cwd apps/mcp-server start",
     "runtime:cli": "node dist/runtime/cli.js",
     "runtime:http": "node dist/runtime/http.js",
     "test": "bun run build && node --test"
   },
-  "dependencies": {
-    "@modelcontextprotocol/express": "2.0.2",
-    "@modelcontextprotocol/node": "2.1.2",
-    "@modelcontextprotocol/server": "2.4.0",
-    "express": "5.1.0",
-    "multer": "2.5.0",
-    "zod": "4.6.7",
-    "dotenv": "17.2.3"
-  },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/node": "2.1.2",
+    "@modelcontextprotocol/server": "2.4.0",
     "@types/express": "5.0.3",
     "@types/multer": "2.0.0",
     "@types/node": "24.19.4",
+    "express": "5.1.0",
     "tsx": "4.20.6",
-    "typescript": "5.9.3"
-  }
+    "typescript": "5.9.3",
+    "zod": "4.6.7"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "workers"
+  ]
 }

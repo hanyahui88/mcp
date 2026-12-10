@@ -26,3 +26,8 @@ data/credentials/
 build/
 out/
 .DS_Store
+# Next.js
+.next/
+out/
+.vercel/
+apps/web/.next/
