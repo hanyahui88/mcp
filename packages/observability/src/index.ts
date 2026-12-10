@@ -96,11 +96,6 @@ function extractParentContext(headers: HeaderReader) {
   return propagation.extract(otelContext.active(), createCarrier(headers), textMapGetter);
 }
 
-function applySpanContext(request: RequestContext, span: ReturnType<NonNullable<ReturnType<typeof trace.getSpan>>["spanContext"] extends never ? never : () => never>): void {
-  void request;
-  void span;
-}
-
 /** 初始化 OpenTelemetry SDK；未配置 OTLP 地址时仍创建本地 Trace Context，不强制依赖 Collector。 */
 export function startTelemetry(service: string, environment: string): void {
   if (telemetrySdk) return;
