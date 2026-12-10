@@ -107,3 +107,40 @@ GitHub Actions 对 Web、MCP Server、Worker 执行独立构建矩阵，并保�
 工作流中的 `Required CI Gate` 汇总 Lint、类型检查、回归测试、依赖审计、Workspace 构建矩阵和 Docker 构建结果。任何上游任务失败、取消或跳过，汇总检查都会失败。
 
 仓库分支规则属于 GitHub 仓库管理设置，不由工作流文件自动创建。完成该规则配置后，CI 失败才能在 GitHub 层面真正阻止合并。
+
+## PostgreSQL 与 Drizzle（DB-01）
+
+PostgreSQL 是 SaaS 主数据层。数据库连接包位于 `packages/database`，使用 `postgres.js` 连接池和 Drizzle ORM；数据库连接仅由 Web / Worker 等可信服务端使用，MCP Server 不得直接连接 PostgreSQL。
+
+配置变量：
+
+- `DATABASE_URL`：运行时数据库连接字符串，必须使用 `postgres://` 或 `postgresql://`。
+- `DB_POOL_MAX`：连接池最大连接数，默认 10。
+- `DB_IDLE_TIMEOUT_SECONDS`：空闲连接回收秒数，默认 20。
+- `DB_CONNECT_TIMEOUT_SECONDS`：连接建立超时秒数，默认 10。
+- `DB_MAX_LIFETIME_SECONDS`：连接最大生命周期秒数，默认 1800。
+- `DATABASE_URL_TEST`：仅用于数据库集成测试的独立数据库 URL；未设置时数据库集成测试会跳过。
+
+命令：
+
+```bash
+bun run db:generate       # 根据 Drizzle Schema 生成新的版本化迁移
+bun run db:migrate        # 执行尚未应用的 Drizzle 迁移
+bun run build:database    # 构建数据库 Workspace
+bun run test              # 完整测试；CI 使用临时 PostgreSQL 17 服务
+```
+
+迁移文件位于 `packages/database/migrations`。已提交迁移只允许追加新版本，不得修改历史文件。当前 DB-01 只建立空库可执行的基线迁移，不创建业务表；身份和租户 Schema 由 DB-02 实现。禁止创建物理外键（Drizzle `references()/foreignKey()` 与 SQL `REFERENCES` 均禁止）。
+
+数据库测试仅连接显式配置的 `DATABASE_URL_TEST`，并在测试专用 Schema 中执行迁移、回滚验证和清理；不要将生产数据库配置为测试 URL。
+
+测试库创建与清理（必须使用专用测试管理员连接；数据库名必须以 `_test` 结尾）：
+
+```bash
+bun run db:test:create   # 幂等创建 DATABASE_NAME_TEST 指定的测试库
+bun run db:migrate       # 执行迁移
+bun run test             # 执行数据库与应用回归测试
+bun run db:test:drop     # 强制断开测试库会话并删除测试库
+```
+
+`DATABASE_ADMIN_URL` 必须连接到 `postgres` 等管理库，不能连接目标测试库；测试库生命周期脚本拒绝非 `*_test` 名称。CI 在 PostgreSQL 17 临时服务中创建测试库，并通过 always-run 清理步骤删除它。

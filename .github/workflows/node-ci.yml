@@ -17,6 +17,25 @@ jobs:
   quality-gates:
     name: Lint, typecheck and regression tests
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/mcp_test
+      DATABASE_URL_TEST: postgres://postgres:postgres@localhost:5432/mcp_test
+      DATABASE_ADMIN_URL: postgres://postgres:postgres@localhost:5432/postgres
+      DATABASE_NAME_TEST: mcp_test
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: mcp_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d mcp_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v5
       - name: Set up Node.js 24
@@ -35,6 +54,10 @@ jobs:
         run: bun run build:shared
       - name: Type check all Workspaces
         run: bun run typecheck
+      - name: Create isolated PostgreSQL test database
+        run: bun run db:test:create
+      - name: Apply Drizzle migrations to the empty PostgreSQL test database
+        run: bun run db:migrate
       - name: Build all Workspaces and run regression tests
         run: bun run test
       - name: Verify lint gate rejects invalid source
@@ -49,6 +72,9 @@ jobs:
             exit 1
           fi
           echo "Lint gate correctly rejected intentionally invalid source."
+      - name: Cleanup isolated PostgreSQL test database
+        if: always()
+        run: bun run db:test:drop
 
   dependency-audit:
     name: Dependency security audit

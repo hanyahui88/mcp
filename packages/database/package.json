@@ -1,0 +1,31 @@
+{
+  "name": "@mcp/database",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "PostgreSQL 连接池、Drizzle ORM 与版本化迁移基础设施",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "import": "./dist/client.js"
+    },
+    "./config": {
+      "types": "./dist/config.d.ts",
+      "import": "./dist/config.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "migrate": "node --import tsx src/migrate.ts",
+    "test-db:create": "node --import tsx src/database-lifecycle.ts create",
+    "test-db:drop": "node --import tsx src/database-lifecycle.ts drop"
+  },
+  "dependencies": {
+    "drizzle-orm": "0.45.4",
+    "postgres": "3.4.7"
+  }
+}
