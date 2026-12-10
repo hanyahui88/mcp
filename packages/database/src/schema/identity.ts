@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
-  bytea,
+  customType,
   check,
   index,
   pgTable,
@@ -10,6 +10,10 @@ import {
   uuid,
   varchar
 } from "drizzle-orm/pg-core";
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType: () => "bytea"
+});
 
 /** 用户表；用户是平台级身份主体，可加入多个租户。 */
 export const users = pgTable(
