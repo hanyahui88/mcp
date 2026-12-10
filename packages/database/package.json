@@ -36,6 +36,10 @@
     "./repositories/operations": {
       "types": "./dist/repositories/operations-repository.d.ts",
       "import": "./dist/repositories/operations-repository.js"
+    },
+    "./repositories/security": {
+      "types": "./dist/repositories/security-repository.d.ts",
+      "import": "./dist/repositories/security-repository.js"
     }
   },
   "scripts": {
