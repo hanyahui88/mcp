@@ -5,3 +5,13 @@ export type { DatabaseConfig } from "./config.js";
 export { sql } from "drizzle-orm";
 export { runMigrations } from "./migrations.js";
 export type { MigrationOptions } from "./migrations.js";
+export { InvalidTenantContextError, InvalidUserContextError, validateTenantId, withTenantContext, withUserContext } from "./tenant-context.js";
+export type { TenantTransaction } from "./tenant-context.js";
+export {
+  assertTenantExists,
+  assertTenantMemberExists,
+  assertUserExists,
+  inspectIdentityTenantIntegrity,
+  LogicalReferenceNotFoundError
+} from "./integrity.js";
+export type { OrphanReferenceCount } from "./integrity.js";
