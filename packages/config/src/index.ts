@@ -17,7 +17,7 @@ const baseSchema = z.object({
   REQUEST_ID_HEADER: z.string().trim().regex(/^[a-zA-Z0-9-]{1,64}$/).default("x-request-id")
 });
 
-const positiveInteger = z.string().trim().regex(/^\\d+$/).transform(Number)
+const positiveInteger = z.string().trim().regex(/^\d+$/).transform(Number)
   .pipe(z.number().int().positive().max(Number.MAX_SAFE_INTEGER));
 
 export interface BaseConfig {
