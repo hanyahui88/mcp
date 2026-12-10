@@ -59,3 +59,5 @@ bun audit
 ```
 
 不得提交 `package-lock.json`、`npm-shrinkwrap.json` 或其他第二套依赖锁文件，也不得在 CI、Docker 或开发文档中使用 npm 安装流程。
+
+> Bun 版本固定依据官方稳定版发布信息；本次工程基线采用 1.4.5，不使用浮动的 latest 或 canary。
