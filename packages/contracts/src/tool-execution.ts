@@ -2,22 +2,34 @@ import { z } from "zod";
 
 /** 禁止由模型或普通调用方伪造的身份、授权、连接和凭证字段。 */
 export const RESERVED_TOOL_ARGUMENT_KEYS = [
-  "tenantId", "userId", "clientId", "authorizationId", "credentialId",
-  "providerCredentialId", "connectionId", "baseUrl", "Authorization", "Cookie"
+  "tenantid", "userid", "clientid", "authorizationid", "credentialid",
+  "providercredentialid", "connectionid", "baseurl", "authorization", "cookie"
 ] as const;
+
+function rejectReservedKeys(value: unknown, path: Array<string | number>, context: z.RefinementCtx): void {
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => rejectReservedKeys(item, [...path, index], context));
+    return;
+  }
+  if (value === null || typeof value !== "object") return;
+
+  for (const [key, child] of Object.entries(value)) {
+    if ((RESERVED_TOOL_ARGUMENT_KEYS as readonly string[]).includes(key.toLowerCase())) {
+      context.addIssue({
+        code: "custom",
+        path: [...path, key],
+        message: `参数 ${key} 由平台服务端管理，调用方不得提交`
+      });
+      continue;
+    }
+    rejectReservedKeys(child, [...path, key], context);
+  }
+}
 
 export const ToolExecutionCommandSchema = z.object({
   toolName: z.string().trim().min(1).max(160),
   arguments: z.record(z.string(), z.unknown()).superRefine((value, context) => {
-    for (const key of RESERVED_TOOL_ARGUMENT_KEYS) {
-      if (Object.prototype.hasOwnProperty.call(value, key)) {
-        context.addIssue({
-          code: "custom",
-          path: [key],
-          message: `参数 ${key} 由平台服务端管理，调用方不得提交`
-        });
-      }
-    }
+    rejectReservedKeys(value, [], context);
   }),
   idempotencyKey: z.string().trim().min(1).max(200).optional()
 }).strict();
