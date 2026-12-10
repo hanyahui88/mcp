@@ -97,6 +97,10 @@ COMMENT ON COLUMN connection_credentials.revoked_at IS '凭证撤销时间；带
 --> statement-breakpoint
 CREATE INDEX connection_credentials_tenant_connection_status_idx ON connection_credentials(tenant_id,connection_id,status);
 --> statement-breakpoint
+CREATE UNIQUE INDEX connection_credentials_active_personal_uidx ON connection_credentials(tenant_id,connection_id,owner_user_id) WHERE status='active' AND credential_scope='personal';
+--> statement-breakpoint
+CREATE UNIQUE INDEX connection_credentials_active_shared_uidx ON connection_credentials(tenant_id,connection_id) WHERE status='active' AND credential_scope='tenant_shared';
+--> statement-breakpoint
 CREATE TABLE user_credential_bindings (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL, connection_id uuid NOT NULL,
  user_id uuid NOT NULL, credential_id uuid NOT NULL, status varchar(24) NOT NULL DEFAULT 'active',
@@ -170,6 +174,8 @@ COMMENT ON COLUMN model_provider_configs.updated_at IS '最后更新时间；带
 CREATE UNIQUE INDEX model_provider_configs_tenant_provider_name_uidx ON model_provider_configs(tenant_id,provider,display_name);
 --> statement-breakpoint
 CREATE INDEX model_provider_configs_tenant_enabled_idx ON model_provider_configs(tenant_id,enabled);
+--> statement-breakpoint
+CREATE UNIQUE INDEX model_provider_configs_default_uidx ON model_provider_configs(tenant_id) WHERE is_default=true;
 --> statement-breakpoint
 CREATE TABLE model_provider_credentials (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid NOT NULL, provider_config_id uuid NOT NULL,
@@ -265,7 +271,9 @@ COMMENT ON COLUMN tools.created_at IS '创建时间；带时区时间戳；UTC�
 --> statement-breakpoint
 COMMENT ON COLUMN tools.updated_at IS '最后更新时间；带时区时间戳；UTC。';
 --> statement-breakpoint
-CREATE UNIQUE INDEX tools_namespace_external_name_uidx ON tools(owner_scope,tenant_id,namespace,external_name);
+CREATE UNIQUE INDEX tools_tenant_namespace_external_name_uidx ON tools(tenant_id,namespace,external_name) WHERE owner_scope='tenant';
+--> statement-breakpoint
+CREATE UNIQUE INDEX tools_platform_namespace_external_name_uidx ON tools(namespace,external_name) WHERE owner_scope='platform';
 --> statement-breakpoint
 CREATE INDEX tools_tenant_status_idx ON tools(tenant_id,status);
 --> statement-breakpoint
