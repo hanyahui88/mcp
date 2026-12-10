@@ -76,6 +76,13 @@ const mcpSchema = baseSchema.extend({
       message: "启用 MCP OAuth 时必须同时配置 Issuer 和 Resource URL"
     });
   }
+  if (value.NODE_ENV === "production" && !hasIssuer) {
+    context.addIssue({
+      code: "custom",
+      path: ["MCP_AUTH_ISSUER_URL"],
+      message: "生产环境必须启用 MCP OAuth Resource Server 认证"
+    });
+  }
 });
 
 /** MCP Server 完整配置；保留原有默认值和相对路径语义。 */
