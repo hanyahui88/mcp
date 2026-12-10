@@ -34,6 +34,22 @@ export function runWithRequestContext<T>(context: RequestContext, callback: () =
   return contextStorage.run(context, callback);
 }
 
+/** 从任意 HTTP Headers 读取并校验上下文，供 Web 与 MCP 共用。 */
+export function createRequestContextFromHeaders(
+  headers: { get(name: string): string | null | undefined },
+  service: string,
+  requestIdHeader = "x-request-id"
+): RequestContext {
+  const suppliedId = headers.get(requestIdHeader.toLowerCase())?.trim() ?? "";
+  const requestId = requestIdPattern.test(suppliedId) ? suppliedId : randomUUID();
+  const incomingTrace = headers.get("traceparent") ?? "";
+  const match = traceparentPattern.exec(incomingTrace);
+  const trace = match && validHex(match[1]!) && validHex(match[2]!)
+    ? { traceId: match[1]!, spanId: randomBytes(8).toString("hex"), traceFlags: match[3]! }
+    : createTraceContext();
+  return { service, requestId, ...trace };
+}
+
 /** Express 中间件：校验外部 Request ID / traceparent，不可信值不直接透传。 */
 export function createRequestContextMiddleware(options: {
   service: string;
@@ -41,14 +57,11 @@ export function createRequestContextMiddleware(options: {
 }) {
   const requestHeader = (options.requestIdHeader ?? "x-request-id").toLowerCase();
   return (req: Request, res: Response, next: NextFunction): void => {
-    const suppliedId = req.get(requestHeader)?.trim() ?? "";
-    const requestId = requestIdPattern.test(suppliedId) ? suppliedId : randomUUID();
-    const incomingTrace = req.get("traceparent") ?? "";
-    const match = traceparentPattern.exec(incomingTrace);
-    const trace = match && validHex(match[1]!) && validHex(match[2]!)
-      ? { traceId: match[1]!, spanId: randomBytes(8).toString("hex"), traceFlags: match[3]! }
-      : createTraceContext();
-    const context: RequestContext = { service: options.service, requestId, ...trace };
+    const context = createRequestContextFromHeaders(
+      { get: (name) => req.get(name) },
+      options.service,
+      requestHeader
+    );
     res.setHeader("x-request-id", requestId);
     res.setHeader("traceparent", `00-${context.traceId}-${context.spanId}-${context.traceFlags}`);
     runWithRequestContext(context, next);
