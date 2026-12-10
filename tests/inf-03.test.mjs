@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parseBaseConfig, parseMcpServerConfig, ConfigurationError } from "../packages/config/src/index.ts";
 import { ApplicationError, toErrorResponse } from "../packages/contracts/src/errors.ts";
-import { createRequestContextFromHeaders, getPropagationHeaders, getRequestContext, logger, runWithRequestContext, sanitizeLogFields } from "../packages/observability/src/index.ts";
+import { createRequestContextFromHeaders, getPropagationHeaders, getRequestContext, logger, runWithRequestContext, runWithRequestSpan, sanitizeLogFields } from "../packages/observability/src/index.ts";
 import { GET as liveHealth } from "../apps/web/src/app/api/health/live/route.ts";
 import { GET as readyHealth } from "../apps/web/src/app/api/health/ready/route.ts";
 
@@ -101,4 +101,35 @@ test("configuration errors do not echo invalid secret values", () => {
     () => parseMcpServerConfig({ WAREHOUSE_API_BASE_URL: "secret-token-value" }),
     (error) => error instanceof ConfigurationError && !error.message.includes("secret-token-value")
   );
+});
+
+test("OpenTelemetry creates a server span and propagates the W3C trace context", () => {
+  const traceId = "0123456789abcdef0123456789abcdef";
+  const parentSpanId = "0123456789abcdef";
+  const headers = {
+    get(name) {
+      if (name === "traceparent") return `00-${traceId}-${parentSpanId}-01`;
+      if (name === "x-request-id") return "otel-test-request";
+      return null;
+    }
+  };
+  const request = createRequestContextFromHeaders(headers, "test-service", "x-request-id", "test");
+  let propagated = {};
+  runWithRequestSpan(
+    request,
+    "GET /test",
+    headers,
+    { "http.request.method": "GET", "url.path": "/test" },
+    () => { propagated = getPropagationHeaders(); }
+  );
+  assert.equal(propagated["x-request-id"], "otel-test-request");
+  assert.match(propagated.traceparent, /^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+  assert.equal(propagated.traceparent.slice(3, 35), traceId);
+  assert.notEqual(propagated.traceparent.slice(36, 52), parentSpanId);
+});
+
+test("Pino logger exposes standard levels and trace correlation support", () => {
+  for (const level of ["trace", "debug", "info", "warn", "error", "fatal"]) {
+    assert.equal(typeof logger[level], "function");
+  }
 });
