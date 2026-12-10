@@ -9,7 +9,9 @@ MCP Server 位于 `apps/mcp-server`，使用 Express 5 和官方 MCP SDK，独�
 | 方法 | 路径 | 用途 |
 |---|---|---|
 | POST | `/mcp` | MCP Streamable HTTP 协议入口 |
-| GET | `/health` | 服务健康检查 |
+| GET | `/health` | 兼容旧版健康检查路径 |
+| GET | `/health/live` | 存活探针：进程可响应 |
+| GET | `/health/ready` | 就绪探针：本地文件存储和 Token 存储初始化完成 |
 | POST | `/api/files` | multipart/form-data 的 `file` 字段上传文件 |
 | GET | `/auth` | 本机商标仓库授权页面，仅 loopback 访问 |
 | POST | `/api/auth/token` | 保存本机 Token，仅 loopback 且校验 Origin |
@@ -35,7 +37,7 @@ MCP Server 位于 `apps/mcp-server`，使用 Express 5 和官方 MCP SDK，独�
 
 ## 环境配置
 
-配置来自仓库根目录 `.env`，示例见 `.env.example`。主要包括 `HOST`、`PORT`、`ALLOWED_HOSTS`、`WAREHOUSE_API_*`、`WAREHOUSE_IMPORT_*` 和 `UPLOAD_*`。Runtime 的 `MCP_SERVER_URL`、`MCP_BEARER_TOKEN`、`MODEL_PROVIDER` 及 Provider API Key 只供独立 Runtime 使用；MCP Server 不读取模型密钥。不得提交真实 Token 或 API Key。
+配置来自仓库根目录 `.env`，示例见 `.env.example`。共享基础配置包括 `NODE_ENV`、`LOG_LEVEL`、`REQUEST_ID_HEADER`；MCP Server 业务配置包括 `HOST`、`PORT`、`ALLOWED_HOSTS`、`WAREHOUSE_API_*`、`WAREHOUSE_IMPORT_*` 和 `UPLOAD_*`。配置由 `@mcp/config` 的 Zod Schema 在启动时校验，端口、超时、文件大小和 TTL 必须为正安全整数；无效配置会阻止服务启动，错误消息不会回显变量值。Runtime 的 `MCP_SERVER_URL`、`MCP_BEARER_TOKEN`、`MODEL_PROVIDER` 及 Provider API Key 只供独立 Runtime 使用；MCP Server 不读取模型密钥。不得提交真实 Token 或 API Key。
 
 ## 本地运行
 
@@ -59,7 +61,7 @@ bun run test
 bun audit
 ```
 
-默认监听 `127.0.0.1:8081`，MCP 地址为 `http://127.0.0.1:8081/mcp`。
+默认监听 `127.0.0.1:8081`，MCP 地址为 `http://127.0.0.1:8081/mcp`。\n\n## 请求追踪、日志与错误\n\n- Web 与 MCP Server 共用 `@mcp/observability` 的 Request ID、W3C `traceparent` 和 JSON Lines 结构化日志接口；Worker 启动配置复用相同基础配置与日志接口。\n- 外部 `x-request-id` 和 `traceparent` 必须通过格式校验；不合法值会被替换，不直接信任客户端提供的追踪标识。\n- 下游 HTTP 请求通过 `getPropagationHeaders()` 传递 `x-request-id` 和 `traceparent`。\n- 日志字段自动脱敏 Authorization、Cookie、Token、Secret、Password、API Key、Credential 和密文类字段；禁止记录请求/响应正文和模型上下文。\n- API 错误使用统一 `code`、`message`、`requestId`，内部异常统一返回 `INTERNAL_ERROR`，不返回堆栈、内部路径或上游原始错误正文。\n- `LOG_LEVEL` 支持 trace/debug/info/warn/error/fatal；默认 info。
 
 ## 兼容性约束
 
