@@ -25,6 +25,12 @@ CREATE POLICY tenant_members_tenant_isolation ON tenant_members
 --> statement-breakpoint
 COMMENT ON POLICY tenant_members_tenant_isolation ON tenant_members IS '成员关系只能在当前事务租户上下文中读取和写入；缺少上下文时默认拒绝。';
 --> statement-breakpoint
+CREATE POLICY tenant_members_self_membership_read ON tenant_members
+  FOR SELECT
+  USING (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid);
+--> statement-breakpoint
+COMMENT ON POLICY tenant_members_self_membership_read ON tenant_members IS '允许可信用户上下文仅读取当前用户自己的成员关系，用于切换租户前的成员资格验证。';
+--> statement-breakpoint
 
 ALTER TABLE tenant_invitations ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
