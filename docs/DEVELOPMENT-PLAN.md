@@ -404,15 +404,16 @@
 
 #### AUTH-01：MCP OAuth 2.1 授权服务器能力评估与接入
 
-- **任务目标：** 验证同一成熟身份平台是否同时满足 OIDC 与 MCP OAuth Authorization Server 要求，并完成授权接入。
-- **具体实现范围：** MCP Authorization、Protected Resource Metadata、Authorization Server Metadata、Authorization Code + PKCE、Redirect URI、Audience、Scope、撤销、Refresh Token 轮换能力验证。
-- **涉及文件或模块：** 身份 Provider Adapter、`apps/web/src/modules/identity`、MCP Auth Adapter、部署配置。
-- **前置依赖：** BE-01；外部身份平台产品和能力需先确认。
-- **实现要求：** 优先一个成熟身份平台承担 OIDC + OAuth AS；若能力不足，先形成差距报告和方案评审，不自行假定供应商支持。
-- **验收标准：** 能力矩阵、配置与端到端授权结果经确认；Access Token 面向 MCP Resource；ID Token 不作为 API Access Token。
-- **测试要求：** PKCE、State、Redirect URI、Audience、Scope、过期、撤销、Refresh Token 轮换、元数据发现和错误 Issuer 测试。
+- **任务目标：** 验证同一成熟身份平台是否同时满足 OIDC 与当前 MCP Authorization Server 要求，并完成授权接入。
+- **协议基线：** 按 MCP 2026-07-28 Authorization 规范评估；客户端注册以预注册 / CIMD 为优先，DCR 仅用于旧客户端兼容；不得继续把 DCR 作为默认首选。
+- **具体实现范围：** OIDC Discovery、OAuth AS Metadata（RFC 8414）、Protected Resource Metadata（RFC 9728）、Authorization Code + PKCE S256、State / Nonce、Redirect URI、Resource Indicators（RFC 8707）与 Audience 绑定、Scope、CIMD、预注册、DCR 兼容、Token Introspection / Revocation、Refresh Token Rotation。
+- **涉及文件或模块：** 身份 Provider Adapter、`apps/web/src/modules/identity`、MCP Auth Adapter、部署配置、`docs/AUTH-01-PROVIDER-EVALUATION.md`。
+- **前置依赖：** BE-01；外部身份平台产品、托管/自托管方式和测试账户需先确认。
+- **实现要求：** 优先一个成熟身份平台承担 OIDC + OAuth AS；必须验证 `resource` 同时进入授权和 Token 请求，Access Token Audience 精确绑定 MCP Server；MCP Server 必须验证 Issuer、签名、Audience、Scope、有效期和撤销状态；ID Token 不得作为 API Access Token。供应商标记为 Experimental / Early Access 的能力必须单独记录，不能视为生产 GA。
+- **验收标准：** 能力矩阵、供应商 PoC 和端到端授权结果经确认；至少验证 CIMD 或经批准的预注册方案；错误 Audience、错误 Issuer、过期 Token、撤销授权和 Scope 不足均被拒绝；明确生产可用性与供应商能力限制。
+- **测试要求：** PKCE S256、State / Nonce、Redirect URI、CIMD 元数据校验与缓存、Resource Indicator / Audience、Scope、JWKS 轮换、过期、Introspection / Revocation、Refresh Token Rotation、MCP 客户端兼容和错误 Issuer 测试。
 - **前置依赖任务：** BE-01。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 已完成公开资料初筛并形成 `docs/AUTH-01-PROVIDER-EVALUATION.md`；供应商选择、测试账户和 PoC 尚待确认。
 
 #### AUTH-02：平台角色、API Scope 与授权策略
 
