@@ -3,7 +3,7 @@
 - 设计版本：V2.7
 - 基线规格：docs/SPEC.md V2.7
 - 数据库：PostgreSQL
-- ORM/迁移：Drizzle ORM（已在 DB-01 接入；DB-02 落地核心身份与租户 Schema）
+- ORM/迁移：Drizzle ORM（DB-01 连接层、DB-02 身份租户 Schema、DB-03 RLS 与事务上下文已实现）
 - 对象存储：ObjectStorage Provider 抽象；支持阿里云 OSS、AWS S3、Cloudflare R2（部署配置选择）
 - 状态：逻辑模型设计；DB-02 已实现 users、external_identities、tenants、tenant_members、tenant_invitations 五张表，其余模块按开发计划逐步落地
 
@@ -514,17 +514,24 @@ withTenantContext(tenantId, callback):
   COMMIT / ROLLBACK
 ~~~
 
-实际实现使用驱动支持的参数化设置方式。SET LOCAL 只在事务有效期内生效，提交或回滚后自动清理。
+DB-03 已实现 `withTenantContext(database, tenantId, callback)`，通过参数化 `set_config('app.current_tenant_id', tenantId, true)` 在 Drizzle transaction 内设置事务级上下文；提交、回滚和异常结束后 PostgreSQL 自动恢复原值。租户 UUID 在写入前校验格式。回调只能通过传入的事务句柄执行租户查询，不得在事务外继续使用租户上下文。
 
 ### 5.2 策略要求
 
 - 应用数据库角色不得有 BYPASSRLS。
-- 处理表所有者绕过 RLS 风险；必要时 FORCE ROW LEVEL SECURITY。
+- 已落地租户表必须同时启用 `ENABLE ROW LEVEL SECURITY` 和 `FORCE ROW LEVEL SECURITY`；DB-03 对 `tenants`、`tenant_members`、`tenant_invitations` 生效。`users` 与 `external_identities` 是平台级身份数据，不按租户行隔离。
 - RLS Policy 对无上下文访问默认拒绝。
-- 普通应用角色不得切换任意 tenant_id；tenant_id 来源于可信上下文。
+- 运行时应用角色必须是独立的非 SUPERUSER、非 BYPASSRLS 角色，不得作为业务表所有者；迁移角色与运行时角色分离。`tenant_id` 只能来自服务端完成身份认证和成员授权后的可信上下文，不得接受请求体或模型参数直接指定。
+- PostgreSQL 自定义 GUC 本身不是身份认证机制：拥有 SQL 执行能力的同一数据库角色在技术上仍可调用 `set_config`。因此 `withTenantContext` 只允许受信任服务端代码调用；必须继续防范 SQL 注入，并将 RLS 视为 Repository 条件之外的纵深防御，而不是抵御已获得任意 SQL 执行能力的攻击者。
 - 平台级查询走独立平台权限路径，不伪造 tenant_id。
-- 连接池复用、事务异常、并发租户访问必须做集成测试。
-- Worker 消费任务后先验证任务归属，再从数据库任务记录重建 tenant context，不能相信队列 payload 自带 tenantId。
+- 连接池复用、事务提交/回滚、缺失上下文、跨租户读写和并发租户访问已由 PostgreSQL 集成测试覆盖。
+- Worker 消费任务后先从数据库权威任务记录验证任务归属，再重建可信 TenantContext，不能相信队列 payload 自带 tenantId。
+
+### 5.3 DB-03 当前落地范围
+
+`packages/database/migrations/0002_tenant_rls.sql` 为 `tenants`、`tenant_members`、`tenant_invitations` 创建 `FOR ALL` 策略，`USING` 与 `WITH CHECK` 均绑定当前事务 `app.current_tenant_id`；缺失上下文时比较结果为 NULL，默认拒绝读写。`FORCE ROW LEVEL SECURITY` 使普通表所有者也受策略约束，但 PostgreSQL superuser / BYPASSRLS 角色仍可绕过，因此运行时角色必须最小权限。
+
+数据库包导出 `withTenantContext`、`assertUserExists`、`assertTenantExists`、`assertTenantMemberExists`。关联检查应与后续写入在同一事务中执行。`inspectIdentityTenantIntegrity` 使用 `row_security=off` 强制要求维护权限，扫描当前已实现表中的逻辑引用孤儿；普通应用角色不能获得被 RLS 截断的巡检结果。
 
 ## 6. 索引与数据增长
 
