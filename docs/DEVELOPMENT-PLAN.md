@@ -140,7 +140,7 @@
 - **验收标准：** 不同租户无法读写彼此数据；事务提交/回滚后上下文失效；连接池复用无串租户；关联完整性异常可发现。
 - **测试要求：** 跨租户读写、并发、连接池复用、缺失 TenantContext、孤儿记录检测。
 - **前置依赖任务：** DB-02。
-- **当前状态：** [进行中] 实现与 Required CI Gate 验收已通过（PR #12，CI Run #236）；等待 PR Review / Merge 后标记完成。
+- **当前状态：** [x] 已完成并合并（PR #12，Squash Merge：`ced36d800f51a94409cf02383baa113740d7a8dc`；Required CI Gate 及 7 项检查全部通过）。
 
 #### DB-04：SaaS 核心业务 Schema 与 Repository
 
@@ -152,7 +152,7 @@
 - **验收标准：** 所有已批准核心表均有 Schema、Migration、中文 COMMENT、索引和 Repository；数据库注释检查纳入 CI。
 - **测试要求：** Repository 单测/集成测试、RLS 测试、约束测试、迁移升级/回滚演练。
 - **前置依赖任务：** DB-03。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 第一批连接/凭证/Provider/Tool/MCP OAuth Schema、迁移、中文 COMMENT、RLS 与基础 Repository 已提交 PR；任务/文件/审计/用量/Outbox 等剩余模型继续分批实现与验收。
 
 #### DB-05：现有数据盘点、迁移与回滚方案
 
