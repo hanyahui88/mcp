@@ -3,6 +3,8 @@ export { businessConnections, connectionCredentials, userCredentialBindings, mod
 
 import { externalIdentities, tenantInvitations, tenantMembers, tenants, users } from "./identity.js";
 import { businessConnections, connectionCredentials, userCredentialBindings, modelProviderConfigs, modelProviderCredentials, tools, toolVersions, toolPublications, mcpClients, oauthAuthorizations } from "./saas.js";
+export { tasks, taskAttempts, storedFiles, idempotencyRecords, outboxEvents, auditLogs, usageRecords, quotaPolicies } from "./operations.js";
+import { tasks, taskAttempts, storedFiles, idempotencyRecords, outboxEvents, auditLogs, usageRecords, quotaPolicies } from "./operations.js";
 
 /** Drizzle 数据库 Schema 汇总；供连接层和 Repository 复用。 */
 export const schema = {
