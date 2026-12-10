@@ -218,13 +218,21 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
     );
     assert.equal(hiddenTool.length, 0);
 
+    const tenantToolVersionId = await withTenantContext(connection.db, tenantA, async (tx) => {
+      const version = await new ToolRepository(tx, tenantA).createVersion({
+        toolId: tenantToolId, version: 1, inputSchema: {}, executionConfig: {},
+        confirmationPolicy: {}, idempotencyPolicy: {}, createdBy: userA
+      });
+      return version[0]!.id;
+    });
+
     // DB-04 第二批：任务、文件、幂等、Outbox、审计、用量和配额 Repository。
     const operations = await withTenantContext(connection.db, tenantA, async (tx) => {
       const taskRepo = new TaskRepository(tx, tenantA);
       const task = (await taskRepo.create({
         createdBy: userA,
-        toolId: "10000000-0000-4000-8000-000000000001",
-        toolVersionId: "10000000-0000-4000-8000-000000000002",
+        toolId: tenantToolId,
+        toolVersionId: tenantToolVersionId,
         input: { safe: true }
       }))[0]!;
       const attempt = (await taskRepo.createAttempt({ taskId: task.id, attemptNumber: 1 }))[0]!;
@@ -233,7 +241,7 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
 
       const fileRepo = new FileRepository(tx, tenantA);
       const file = (await fileRepo.create({
-        ownerUserId: userA, storageProvider: "oss", bucket: "test-bucket",
+        ownerUserId: userA, taskId: task.id, storageProvider: "oss", bucket: "test-bucket",
         objectKey: `tenant-a/${task.id}/input.txt`, originalFilename: "input.txt",
         contentType: "text/plain", sizeBytes: 4, checksumSha256: "a".repeat(64)
       }))[0]!;
