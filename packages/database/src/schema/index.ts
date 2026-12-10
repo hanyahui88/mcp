@@ -11,5 +11,6 @@ export const schema = {
   users, externalIdentities, tenants, tenantMembers, tenantInvitations,
   businessConnections, connectionCredentials, userCredentialBindings,
   modelProviderConfigs, modelProviderCredentials, tools, toolVersions,
-  toolPublications, mcpClients, oauthAuthorizations
+  toolPublications, mcpClients, oauthAuthorizations,
+  tasks, taskAttempts, storedFiles, idempotencyRecords, outboxEvents, auditLogs, usageRecords, quotaPolicies
 };
