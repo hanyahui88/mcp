@@ -121,3 +121,17 @@ DB-02 只交付数据模型和迁移，不代表 OIDC 登录、租户切换、�
 - 平台公共 Tool / MCP Client 只允许租户授权路径读取；平台级写入由受控维护角色完成。
 - 业务连接 Base URL 只能由管理员配置，保存和执行时均须执行 SSRF 校验；模型参数不得指定 Base URL。
 - DB-04 其余任务、文件、幂等、Outbox、审计和用量模型尚未交付，不能将当前第一批 Schema 视为完整业务数据库。
+
+
+## DB-04 第二批数据仓储
+
+DB-04 现已覆盖任务、任务尝试、文件元数据、幂等记录、事务 Outbox、不可变审计、用量流水和配额策略。
+
+- Task / Attempt：每次重试单独创建 Task Attempt；任务输入输出和错误摘要禁止包含凭证明文。
+- File：数据库只记录对象元数据；实际文件上传/下载/删除由 OSS、S3 或 R2 Storage Adapter 执行，不能把对象 Key 当公开 URL。
+- Idempotency：租户 + scope + key 唯一；相同 key 的请求必须先比较 requestHash，不能把不同请求当作同一次操作。
+- Outbox：在业务事务中追加事件；Worker 通过状态迁移领取/发布/失败，必须实现租约恢复、退避、死信和消费者幂等。
+- Audit：只允许追加和读取；普通应用角色没有 UPDATE / DELETE 策略；metadata 必须先脱敏。
+- Usage / Quota：用量记录是追加事实；配额策略 Repository 不替代并发安全的额度预占与扣减服务。
+
+以上 Repository 均要求在 `withTenantContext` 的事务回调中创建和使用。Repository 负责租户条件与基础逻辑引用校验；业务权限、额度原子性、文件对象生命周期和外部网络操作仍由上层应用服务负责。
