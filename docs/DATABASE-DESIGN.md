@@ -665,3 +665,8 @@ DB-03 已实现 `withTenantContext(database, tenantId, callback)`，通过参数
 新增 Repository：`TaskRepository`、`FileRepository`、`IdempotencyRepository`、`OutboxRepository`、`AuditLogRepository`、`UsageRepository`、`QuotaRepository`。所有 Repository 必须由 `withTenantContext` 创建的事务句柄构造；租户 ID 由可信上下文提供，不接受调用方覆盖。
 
 注意：Outbox Repository 的 claim/markPublished/markFailed 是状态持久化原语，不替代 Worker 的并发领取、租约恢复、退避策略和消费者幂等实现；Quota Repository 只维护策略，不负责原子化额度预占/扣减。后续业务服务需要在同一事务内实现这些并发语义。
+
+
+### 全量逻辑引用巡检
+
+`inspectSaasIntegrity(database)` 覆盖 DB-02 至 DB-04 核心模型中的租户、用户、连接、凭证、Provider、Tool/Version/Publication、MCP Client/OAuth、Task/Attempt、File、Audit 等逻辑引用。该方法使用 `row_security=off`，必须通过受控维护连接（SUPERUSER 或 BYPASSRLS）执行；普通应用角色应明确失败，不能返回 RLS 隐藏后的假阴性结果。巡检只读并返回引用路径与孤儿数量，不自动修复数据。
