@@ -40,7 +40,7 @@ export class FileStorage {
     if (!originalName?.trim()) throw new ApplicationError("VALIDATION_ERROR", "缺少文件名。");
     if (bytes.length > config.upload.maxFileSizeBytes) throw new ApplicationError("PAYLOAD_TOO_LARGE", "文件大小超过限制。");
 
-    const safeName = path.posix.basename(originalName.replaceAll("\\\\", "/")).replace(/[\\r\\n\\0]/g, "");
+    const safeName = path.posix.basename(originalName.replaceAll("\\", "/")).replace(/[\r\n\0]/g, "");
     // 上传层不限制文件扩展名或文件签名：允许 Excel、ZIP 及其他业务文件。
     // 后端是否支持具体文件类型，由实际导入接口负责校验和反馈。
     const extension = path.extname(safeName).toLowerCase().replace(/[^.a-z0-9_-]/g, "");
