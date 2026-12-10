@@ -26,7 +26,7 @@ test("database config validates PostgreSQL URL and pool bounds without exposing 
 });
 
 const testDatabaseUrl = process.env.DATABASE_URL_TEST;
-const identityTables = ["users", "external_identities", "tenants", "tenant_members", "tenant_invitations", "business_connections", "connection_credentials", "user_credential_bindings", "model_provider_configs", "model_provider_credentials", "tools", "tool_versions", "tool_publications", "mcp_clients", "oauth_authorizations"];
+const identityTables = ["users","external_identities","tenants","tenant_members","tenant_invitations","business_connections","connection_credentials","user_credential_bindings","model_provider_configs","model_provider_credentials","tools","tool_versions","tool_publications","mcp_clients","oauth_authorizations","tasks","task_attempts","stored_files","idempotency_records","outbox_events","audit_logs","usage_records","quota_policies"];
 const tenantScopedTables = identityTables.filter((name) => name !== "users" && name !== "external_identities");
 
 test("PostgreSQL connection, transaction rollback and failed migration rollback", {
@@ -83,7 +83,7 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = ${schemaName}
         and c.relkind = 'r'
-        and c.relname = any(${identityTables})
+        and c.relname in (${sql.join(identityTables.map((name) => sql`${name}`), sql`, `)})
         and obj_description(c.oid, 'pg_class') is null
     `);
     assert.equal(Number(missingTableComments[0]?.count), 0, "identity tables must all have Chinese table comments");
