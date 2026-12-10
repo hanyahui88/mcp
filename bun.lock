@@ -21,6 +21,9 @@
       "name": "@mcp/mcp-server",
       "version": "1.0.0",
       "dependencies": {
+        "@mcp/config": "workspace:*",
+        "@mcp/contracts": "workspace:*",
+        "@mcp/observability": "workspace:*",
         "@modelcontextprotocol/express": "2.0.2",
         "@modelcontextprotocol/node": "2.1.2",
         "@modelcontextprotocol/server": "2.4.0",
@@ -34,6 +37,8 @@
       "name": "@mcp/web",
       "version": "1.0.0",
       "dependencies": {
+        "@mcp/config": "workspace:*",
+        "@mcp/observability": "workspace:*",
         "next": "^16.0.0",
         "react": "^19.2.0",
         "react-dom": "^19.2.0",
@@ -48,9 +53,16 @@
     "packages/config": {
       "name": "@mcp/config",
       "version": "1.0.0",
+      "dependencies": {
+        "zod": "4.6.7",
+      },
     },
     "packages/contracts": {
       "name": "@mcp/contracts",
+      "version": "1.0.0",
+    },
+    "packages/observability": {
+      "name": "@mcp/observability",
       "version": "1.0.0",
     },
     "packages/core": {
@@ -60,6 +72,10 @@
     "workers": {
       "name": "@mcp/workers",
       "version": "1.0.0",
+      "dependencies": {
+        "@mcp/config": "workspace:*",
+        "@mcp/observability": "workspace:*",
+      },
     },
   },
   "packages": {
