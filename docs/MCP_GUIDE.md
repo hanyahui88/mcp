@@ -73,3 +73,12 @@ bun audit
 ## 兼容性约束
 
 迁移必须保持既有 HTTP 路径、MCP Tools、Resources、Prompts、Skills、Elicitation、文件上传、商标导入和 Runtime 行为。INF-02 不实现 PostgreSQL/Drizzle、Redis/BullMQ、OIDC/OAuth、租户、凭证管理或统一工具执行服务。后续修改协议能力、端点、工具参数或 Skills 时，必须同步更新本指南和自动化测试。
+
+## PostgreSQL / Drizzle 数据访问边界（DB-01）
+
+- PostgreSQL 是 SaaS 业务主数据源；Drizzle Schema、迁移和连接层集中在 `packages/database`。
+- 连接驱动使用 `postgres.js`，连接池参数由 `DATABASE_URL`、`DB_POOL_MAX`、`DB_IDLE_TIMEOUT_SECONDS`、`DB_CONNECT_TIMEOUT_SECONDS` 和 `DB_MAX_LIFETIME_SECONDS` 控制。
+- Web / Worker 等可信服务端可按最小权限使用数据库连接包；MCP Server 是协议网关，不得直接访问 PostgreSQL、Redis、KMS 或业务凭证。
+- 迁移使用 Drizzle 版本化迁移目录 `packages/database/migrations`；只能追加迁移，不得修改已提交历史迁移。
+- 禁止任何物理外键。不得在 Drizzle Schema 中使用 `references()` / `foreignKey()`，SQL 迁移不得包含 `REFERENCES` 或 `FOREIGN KEY`。
+- DB-01 只建立数据库连接、迁移执行与测试基础，不创建身份、租户或其他业务表；业务 Schema 从 DB-02 开始。
