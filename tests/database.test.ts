@@ -158,10 +158,10 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       `);
     });
     await assert.rejects(
-      connection.client`
+      withTenantContext(connection.db, tenantId, async (transaction) => transaction.execute(sql`
         insert into tenant_members (tenant_id, user_id, role, status)
         values (${tenantId}, ${userId}, 'member', 'active')
-      `,
+      `)),
       (error: unknown) => (error as { code?: string }).code === "23505"
     );
 
@@ -172,10 +172,10 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       `);
     });
     await assert.rejects(
-      connection.client`
+      withTenantContext(connection.db, tenantId, async (transaction) => transaction.execute(sql`
         insert into tenant_invitations (tenant_id, email_normalized, role, token_hash, expires_at, invited_by)
         values (${tenantId}, 'invite@example.test', 'admin', ${Buffer.from([4, 5, 6])}, now() + interval '1 day', ${userId})
-      `,
+      `)),
       (error: unknown) => (error as { code?: string }).code === "23505"
     );
 
