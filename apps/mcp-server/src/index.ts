@@ -28,7 +28,7 @@ const app = createMcpExpressApp(
     : { host: config.host, allowedHosts: config.allowedHosts }
 );
 
-app.use(createRequestContextMiddleware({ service: config.serviceName, requestIdHeader: config.requestIdHeader }));
+app.use(createRequestContextMiddleware({ service: config.serviceName, requestIdHeader: config.requestIdHeader, environment: config.environment }));
 app.use((req, res, next) => {
   const startedAt = Date.now();
   res.on("finish", () => logger.info("http request completed", {
