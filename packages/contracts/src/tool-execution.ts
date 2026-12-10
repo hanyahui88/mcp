@@ -8,7 +8,9 @@ export const RESERVED_TOOL_ARGUMENT_KEYS = [
 
 function rejectReservedKeys(value: unknown, path: Array<string | number>, context: z.RefinementCtx): void {
   if (Array.isArray(value)) {
-    value.forEach((item, index) => rejectReservedKeys(item, [...path, index], context));
+    for (let index = 0; index < value.length; index += 1) {
+      rejectReservedKeys(value[index], [...path, index], context);
+    }
     return;
   }
   if (value === null || typeof value !== "object") return;
