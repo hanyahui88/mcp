@@ -3,7 +3,7 @@
 - 评估日期：2026-12-10
 - 基线：`docs/SPEC.md` V2.7、`docs/TECHNICAL-DESIGN.md` V2.7
 - MCP 协议参考：2026-07-28 Authorization / Client Registration
-- 状态：公开资料初筛完成；供应商选择和真实 PoC 待确认
+- 状态：已选择 Auth0 作为托管 SaaS PoC 候选；四类 MCP 客户端范围已确认；真实租户联调待测试租户准备
 - 结论边界：本文件是供应商能力初筛，不代表任何供应商已通过本项目真实联调。
 
 ## 1. 重要协议更新
@@ -118,7 +118,7 @@ MCP Server 自身需要发布 Protected Resource Metadata（RFC 9728）；Author
 5. Resource Indicator：授权和 Token 请求均携带 `resource`；Access Token 的 `aud` 必须绑定到目标 MCP Server；另一个 MCP Server 的 Token 必须被拒绝。
 6. Scope：Scope 最小授权、未知 Scope 拒绝、Scope 变更后旧授权行为。
 7. Token 生命周期：Access Token 过期、Refresh Token Rotation、重用检测、Logout、Revocation 和授权撤销传播。
-8. 客户端兼容：至少验证 Claude Code、Claude Desktop、ChatGPT（如纳入产品支持范围）及一个标准 MCP SDK Client；分别记录 CIMD 与预注册流程结果。
+8. 客户端兼容：必须覆盖 Claude Code、Claude Desktop、ChatGPT，以及一个标准 MCP SDK Client（协议基准）；逐个记录实际客户端版本、传输方式、客户端注册方式（CIMD / 预注册 / DCR 回退）、授权与 Token 请求、成功/拒绝用例和证据。不得把一个客户端的成功结果外推到其他客户端。
 9. 服务隔离：OIDC ID Token 不得被 MCP Resource Server 接受为 Access Token；不同 Issuer 的 client credentials 不得混用。
 10. 运维：域名/Issuer 迁移、JWKS 轮换、身份服务不可用、备份恢复、限流和费用/配额。
 
@@ -130,12 +130,19 @@ MCP Server 自身需要发布 Protected Resource Metadata（RFC 9728）；Author
 - 不能只凭“支持 OIDC”“支持 OAuth 2.0”或供应商宣传页标记为 MCP 兼容。
 - Mock 测试、官方文档确认、供应商测试租户 PoC 和生产环境真实联调分开记录。
 
-## 5. 尚待确认
+## 5. 已确认决策与尚待确认
 
-供应商最终选择至少需要确认：
-- 托管身份服务，还是自托管身份服务；
-- 需要首批兼容的 MCP Client（Claude Code、Claude Desktop、ChatGPT 等）；
-- 是否接受 CIMD / Resource Indicators 在候选产品中的 Early Access / Experimental 状态；
-- 是否已有可用供应商账户/测试 Realm，以及是否允许为 PoC 创建隔离测试配置。
+已确认：
+- 身份服务采用托管 SaaS。
+- Auth0 作为首选 PoC 候选；这不是生产供应商最终批准。
+- 首批客户端范围固定为 Claude Code、Claude Desktop、ChatGPT，以及一个标准 MCP SDK Client（协议基准）。
+- 测试必须分别记录各客户端实际版本与能力，不允许用一个客户端的结果代表全部客户端。
+- PoC 使用独立测试租户、虚构用户和虚构业务数据；不连接生产用户、生产凭证或生产业务系统。
 
-在上述事项明确前，AUTH-01 保持进行中；不创建生产身份租户、不配置真实域名、不启用开放 DCR，也不在应用代码中绑定供应商。
+尚待确认：
+- 是否已有可用 Auth0 账户，且能创建独立测试租户/应用。
+- Auth0 测试租户是否已开放 CIMD Early Access；如未开放，需评估预注册作为受控替代路径，并记录其与动态客户端发现的差异。
+- 是否允许配置专用测试回调域名；若暂时没有，先使用本地回调/隧道方案并单独记录风险。
+- PoC 的 Auth0 区域、套餐限制、M2M/API 配额和成本边界。
+
+在这些外部条件具备前，不创建生产身份租户、不配置生产域名、不启用开放 DCR，也不把 Auth0 SDK、Issuer 或租户值写入正式应用配置。
