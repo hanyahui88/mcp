@@ -82,3 +82,21 @@ bun audit
 - 迁移使用 Drizzle 版本化迁移目录 `packages/database/migrations`；只能追加迁移，不得修改已提交历史迁移。
 - 禁止任何物理外键。不得在 Drizzle Schema 中使用 `references()` / `foreignKey()`，SQL 迁移不得包含 `REFERENCES` 或 `FOREIGN KEY`。
 - DB-01 只建立数据库连接、迁移执行与测试基础，不创建身份、租户或其他业务表；业务 Schema 从 DB-02 开始。
+
+## 核心身份与租户数据模型（DB-02）
+
+身份与租户 Schema 位于 `packages/database/src/schema/identity.ts`，由 `packages/database/src/schema/index.ts` 汇总，并通过 Drizzle 连接层加载。
+
+| 表 | 用途 | 关键约束 |
+|---|---|---|
+| `users` | 平台用户主体 | UUID 主键；状态为 active / suspended / deleted |
+| `external_identities` | OIDC 外部身份映射 | `(issuer, subject)` 全局唯一；`user_id` 为逻辑引用；邮箱快照不参与身份匹配 |
+| `tenants` | 租户 | slug 全局唯一且小写；支持软删除 |
+| `tenant_members` | 用户与租户成员关系 | `(tenant_id, user_id)` 唯一；角色 owner / admin / member |
+| `tenant_invitations` | 租户邀请 | 仅保存 Token 哈希；同租户同邮箱最多一条未接受且未撤销邀请 |
+
+数据库表之间禁止物理外键，所有 UUID 关联均由应用服务校验记录存在、租户边界和操作者权限；多表写入在同一事务中完成。每张表及每个字段均由迁移添加中文 PostgreSQL COMMENT，CI 集成测试从系统目录检查注释覆盖率并检查无物理外键。
+
+邀请邮箱在写入前必须 trim 并转为小写。待处理邀请使用部分唯一索引；过期但尚未接受/撤销的邀请仍占用唯一位置，重新邀请前应用服务必须在事务内先将旧邀请标记为 revoked，再创建新邀请。邀请 Token 只向邀请链接交付一次，数据库只存安全哈希。成员 Owner 数量、最后一个 Owner 不可移除等跨行规则由后续租户应用服务通过事务和行锁实现。
+
+DB-02 只交付数据模型和迁移，不代表 OIDC 登录、租户切换、成员管理或邀请 HTTP API 已实现。
