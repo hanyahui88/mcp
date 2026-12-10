@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { sql } from "../packages/database/src/index.js";
 import { createDatabase } from "../packages/database/src/client.js";
 import { runMigrations } from "../packages/database/src/migrations.js";
-import { assertTenantExists, assertTenantMemberExists, assertUserExists, inspectIdentityTenantIntegrity } from "../packages/database/src/integrity.js";
+import { assertTenantExists, assertTenantMemberExists, assertUserExists, inspectIdentityTenantIntegrity, inspectSaasIntegrity } from "../packages/database/src/integrity.js";
 import { withTenantContext, withUserContext } from "../packages/database/src/tenant-context.js";
 import { BusinessConnectionRepository } from "../packages/database/src/repositories/business-connection-repository.js";
 import { ToolRepository } from "../packages/database/src/repositories/tool-repository.js";
@@ -337,6 +337,7 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
 
     // 普通应用角色不能执行全租户孤儿巡检；避免 RLS 隐藏数据造成假阴性。
     await assert.rejects(inspectIdentityTenantIntegrity(connection.db));
+    await assert.rejects(inspectSaasIntegrity(connection.db));
     await connection.client.unsafe("reset role");
   } finally {
     if (concurrentConnection) await concurrentConnection.close();
