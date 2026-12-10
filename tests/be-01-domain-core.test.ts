@@ -11,19 +11,19 @@ const validInput = () => ({
   authorizationId: "authorization-123",
   scopes: ["tools:read", "tools:execute"],
   requestId: "req-123",
-  expiresAt: new Date("2030-01-01T00:00:00.000Z")
+  expiresAt: Date.parse("2030-01-01T00:00:00.000Z")
 });
 
-test("BE-01 creates normalized immutable tenant context", () => {
+test("BE-01 creates normalized immutable tenant context without rewriting issuer", () => {
   const input = validInput();
   const context = createTenantContext(input);
   assert.equal(context.tenantId, input.tenantId);
-  assert.equal(context.issuer, "https://identity.example.com");
+  assert.equal(context.issuer, input.issuer);
   assert.equal(context.platformSubject, input.platformSubject);
   assert.deepEqual(context.scopes, input.scopes);
   assert.equal(Object.isFrozen(context), true);
   assert.equal(Object.isFrozen(context.scopes), true);
-  assert.notEqual(context.expiresAt, input.expiresAt);
+  assert.equal(context.expiresAt, input.expiresAt);
 });
 
 test("BE-01 rejects invalid identity identifiers and non-HTTPS issuers", () => {
@@ -35,7 +35,7 @@ test("BE-01 rejects invalid identity identifiers and non-HTTPS issuers", () => {
 
 test("BE-01 permits loopback HTTP issuer for local mock identity only", () => {
   const context = createTenantContext({ ...validInput(), issuer: "http://localhost:4444/" });
-  assert.equal(context.issuer, "http://localhost:4444");
+  assert.equal(context.issuer, "http://localhost:4444/");
 });
 
 test("BE-01 rejects duplicate scopes and malformed request identifiers", () => {
@@ -44,7 +44,7 @@ test("BE-01 rejects duplicate scopes and malformed request identifiers", () => {
 });
 
 test("BE-01 rejects expired tenant contexts at service boundary", () => {
-  const context = createTenantContext({ ...validInput(), expiresAt: new Date("2025-01-01T00:00:00.000Z") });
-  assert.throws(() => assertTenantContextActive(context, new Date("2026-01-01T00:00:00.000Z")),
+  const context = createTenantContext({ ...validInput(), expiresAt: Date.parse("2025-01-01T00:00:00.000Z") });
+  assert.throws(() => assertTenantContextActive(context, Date.parse("2026-01-01T00:00:00.000Z")),
     (error: unknown) => error instanceof DomainError && error.code === "TENANT_CONTEXT_EXPIRED");
 });
