@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createRequire } from "node:module";
 import {
   context as otelContext,
   propagation,
@@ -10,7 +11,9 @@ import {
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import { NodeSDK } from "@opentelemetry/sdk-node";
-import pino, { type Logger as PinoLogger } from "pino";
+import type { Logger as PinoLogger, LoggerOptions } from "pino";
+
+const pinoFactory = createRequire(import.meta.url)("pino") as (options: LoggerOptions) => PinoLogger;
 
 export interface RequestContext {
   service: string;
@@ -33,13 +36,13 @@ let telemetrySdk: NodeSDK | undefined;
 let pinoLogger: PinoLogger = createPinoLogger("info");
 
 function createPinoLogger(level: LogLevel): PinoLogger {
-  return pino({
+  return pinoFactory({
     level,
     base: null,
     messageKey: "message",
     timestamp: () => `,"timestamp":"${new Date().toISOString()}"`,
     formatters: {
-      level: (label) => ({ level: label })
+      level: (label: string) => ({ level: label })
     },
     mixin: () => {
       const request = getRequestContext();
