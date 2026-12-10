@@ -114,8 +114,8 @@ function writeLog(level: LogLevel, message: string, fields: LogFields = {}): voi
     ...fields
   });
   const line = JSON.stringify(record);
-  if (level === "error" || level === "warn") process.stderr.write(line + "\\n");
-  else process.stdout.write(line + "\\n");
+  if (level === "error" || level === "warn") process.stderr.write(line + "\n");
+  else process.stdout.write(line + "\n");
 }
 
 /** JSON Lines 结构化日志接口；输出字段稳定，后续可无损替换为 Pino transport。 */
