@@ -148,7 +148,10 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
         insert into external_identities (user_id, issuer, subject, email_snapshot)
         values (${userId}, 'https://issuer.example.test', 'subject-db02', 'different@example.test')
       `,
-      (error: unknown) => (error as { code?: string }).code === "23505"
+      (error: unknown) => {
+        const postgresError = error as { code?: string; cause?: { code?: string } };
+        return postgresError.code === "23505" || postgresError.cause?.code === "23505";
+      }
     );
 
     await withTenantContext(connection.db, tenantId, async (transaction) => {
@@ -162,7 +165,10 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
         insert into tenant_members (tenant_id, user_id, role, status)
         values (${tenantId}, ${userId}, 'member', 'active')
       `)),
-      (error: unknown) => (error as { code?: string }).code === "23505"
+      (error: unknown) => {
+        const postgresError = error as { code?: string; cause?: { code?: string } };
+        return postgresError.code === "23505" || postgresError.cause?.code === "23505";
+      }
     );
 
     await withTenantContext(connection.db, tenantId, async (transaction) => {
@@ -176,7 +182,10 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
         insert into tenant_invitations (tenant_id, email_normalized, role, token_hash, expires_at, invited_by)
         values (${tenantId}, 'invite@example.test', 'admin', ${Buffer.from([4, 5, 6])}, now() + interval '1 day', ${userId})
       `)),
-      (error: unknown) => (error as { code?: string }).code === "23505"
+      (error: unknown) => {
+        const postgresError = error as { code?: string; cause?: { code?: string } };
+        return postgresError.code === "23505" || postgresError.cause?.code === "23505";
+      }
     );
 
     // 唯一身份键不依赖邮箱：相同邮箱可对应不同 issuer/subject。
