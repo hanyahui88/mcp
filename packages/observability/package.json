@@ -1,0 +1,19 @@
+{
+  "name": "@mcp/observability",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "跨应用 Request ID、Trace Context 与结构化日志",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "peerDependencies": {
+    "express": "^5.1.0"
+  }
+}
