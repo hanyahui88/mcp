@@ -26,18 +26,18 @@ export function createMcpOAuthMiddleware(options: {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const authorization = req.get("authorization") ?? "";
     const match = /^Bearer ([^\s]+)$/i.exec(authorization);
-    const challenge = (error: "invalid_token" | "insufficient_scope", scope?: string): string => {
+    const challenge = (error?: "invalid_token" | "insufficient_scope", scope?: string): string => {
       const details = [
         'realm="mcp"',
         'resource_metadata="' + options.resourceMetadataUrl + '"',
-        'error="' + error + '"'
+        ...(error ? ['error="' + error + '"'] : [])
       ];
       if (scope) details.push('scope="' + scope + '"');
       return "Bearer " + details.join(", ");
     };
 
     if (!match) {
-      res.setHeader("WWW-Authenticate", challenge("invalid_token"));
+      res.setHeader("WWW-Authenticate", challenge());
       res.status(401).json({ error: "unauthorized", message: "需要有效的 OAuth Access Token。" });
       return;
     }
