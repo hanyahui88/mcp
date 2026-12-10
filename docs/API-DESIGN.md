@@ -295,3 +295,279 @@ requestId 由服务端生成或严格校验；authorizationId 是授权引用，
 - Tool Version 是模型调用契约的版本边界。
 - OpenAPI 导入只生成 Draft，不自动发布。
 - API 契约变化同步更新 OpenAPI、TypeScript Contracts、测试和相关技术文档。
+
+
+## 10. API 具体入参与出参契约（强制要求）
+
+当前接口清单用于说明资源范围和路由规划，**不能单独作为开发/联调依据**。每一个准备进入开发的接口，都必须补齐可执行的请求/响应契约；不得只写 Method、Path 和用途。
+
+每个接口至少定义：
+
+| 项目 | 必须明确的内容 |
+|---|---|
+| 接口标识 | 唯一 operationId、名称、用途 |
+| 请求 | HTTP Method、完整 Path、Content-Type |
+| 认证 | 是否需要登录、Token 类型、服务身份要求 |
+| 授权 | 所需平台角色、租户角色、OAuth Scope |
+| Path 参数 | 名称、类型、格式、是否必填、校验规则 |
+| Query 参数 | 名称、类型、默认值、边界、排序/分页规则 |
+| Header | 必需/可选 Header、幂等要求 |
+| Request Body | 完整 JSON Schema、字段类型、必填/可空、长度/范围/枚举、示例 |
+| Response | HTTP 状态码、完整成功 JSON、字段含义和可空性 |
+| Error | 可能的 HTTP 状态码、稳定 error code、触发条件 |
+| 行为约束 | 事务、幂等、并发、审计、异步状态和副作用 |
+| 安全约束 | 租户归属校验、敏感字段处理、是否允许重复提交 |
+
+接口契约以 OpenAPI 3.x 为机器可读事实来源；TypeScript Contracts/Zod Schema 从同一契约或同一源模型生成/校验，避免手工维护多套不一致定义。实现、测试和文档必须一致。
+
+### 10.1 分页与列表契约
+
+列表接口统一使用以下 Query 约定（具体资源可声明不支持的参数）：
+
+| 参数 | 类型 | 必填 | 规则 |
+|---|---|---|---|
+| page | integer | 否 | 默认 1，最小 1 |
+| pageSize | integer | 否 | 默认 20，范围 1–100 |
+| sort | string | 否 | 仅允许接口声明的字段 |
+| order | string | 否 | asc / desc，默认 desc |
+
+分页响应：
+
+~~~json
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "items": [],
+    "pagination": {
+      "page": 1,
+      "pageSize": 20,
+      "total": 0,
+      "hasNext": false
+    }
+  },
+  "requestId": "req_01J..."
+}
+~~~
+
+高频或大数据量列表可采用 cursor 分页，但必须在接口定义中明确 cursor 的不透明性、有效期和排序稳定性，不得同时混用 page 与 cursor。
+
+### 10.2 创建业务连接
+
+**POST /api/v1/connections**
+
+- 认证：OIDC 登录会话。
+- 授权：当前租户 Tenant Owner/Admin；若产品策略允许成员创建连接，必须在此处明确。
+- Header：Content-Type: application/json；X-Request-Id 可选。
+- TenantContext：从已验证会话构建；请求体不得包含 tenantId。
+- 幂等：创建操作建议支持 Idempotency-Key。
+
+请求：
+
+~~~json
+{
+  "name": "生产 ERP",
+  "systemType": "rest",
+  "environment": "production",
+  "baseUrl": "https://erp.example.com/api",
+  "authType": "bearer",
+  "fallbackPolicy": "user_then_tenant_shared",
+  "timeoutMs": 10000
+}
+~~~
+
+字段规则：
+- name：string，必填，1–160 字符。
+- systemType：rest / openapi / adapter，必填。
+- environment：production / staging / development，必填。
+- baseUrl：合法 HTTPS URL，必填；保存时执行 SSRF 校验，执行请求时再次校验。
+- authType：none / bearer / api_key / basic / custom（最终枚举以 Adapter 能力为准）。
+- fallbackPolicy：user_only / user_then_tenant_shared，必填；共享回退必须经租户管理员明确配置。
+- timeoutMs：integer，1000–60000，默认 10000。
+
+成功响应（201）：
+
+~~~json
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "id": "0193c8a0-7b12-7a31-9d21-7d3e6d3e2c10",
+    "name": "生产 ERP",
+    "systemType": "rest",
+    "environment": "production",
+    "baseUrl": "https://erp.example.com/api",
+    "authType": "bearer",
+    "fallbackPolicy": "user_then_tenant_shared",
+    "timeoutMs": 10000,
+    "status": "active",
+    "createdAt": "2026-12-10T02:00:00Z"
+  },
+  "requestId": "req_01J..."
+}
+~~~
+
+错误：400 VALIDATION_FAILED；401 AUTHENTICATION_REQUIRED；403 AUTHORIZATION_DENIED；409 RESOURCE_STATE_CONFLICT；422 SSRF_BLOCKED。
+
+### 10.3 添加业务凭证
+
+**POST /api/v1/connections/{connectionId}/credentials**
+
+- 认证：OIDC 登录会话。
+- 授权：个人凭证仅允许当前用户写入 personal scope；tenant_shared 仅 Tenant Owner/Admin 可写。
+- Path：connectionId，UUID，必填；必须属于当前可信租户。
+- Header：Content-Type: application/json；建议 Idempotency-Key。
+- 明文 Token 仅在本次创建请求中传输；服务端验证并加密保存，响应永不回显。
+
+请求：
+
+~~~json
+{
+  "scope": "personal",
+  "token": "一次性提交的业务系统 Token",
+  "expiresAt": "2027-01-10T00:00:00Z"
+}
+~~~
+
+字段规则：
+- scope：personal / tenant_shared，必填；服务端还要校验操作者权限。
+- token：string，必填，长度按目标系统限制；不得记录日志、审计正文或错误信息。
+- expiresAt：RFC 3339 时间，可选；必须晚于当前时间。
+
+成功响应（201）：
+
+~~~json
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "credentialId": "0193c8a0-7b12-7a31-9d21-7d3e6d3e2c11",
+    "scope": "personal",
+    "maskedValue": "****9f3a",
+    "status": "pending_validation",
+    "expiresAt": "2027-01-10T00:00:00Z",
+    "createdAt": "2026-12-10T02:01:00Z"
+  },
+  "requestId": "req_01J..."
+}
+~~~
+
+错误：400 VALIDATION_FAILED；401 AUTHENTICATION_REQUIRED；403 AUTHORIZATION_DENIED；404 RESOURCE_NOT_FOUND；422 CREDENTIAL_INVALID。凭证失效、过期、撤销或验证失败时，不允许静默回退到租户共享凭证。
+
+### 10.4 创建异步任务
+
+**POST /api/v1/tasks**
+
+- 认证：OIDC 登录会话或经授权的服务身份（按任务类型限制）。
+- 授权：当前租户角色和任务类型策略。
+- Header：Idempotency-Key 必填；Content-Type: application/json。
+- tenantId、createdBy 不允许由请求体指定；从可信上下文写入。
+
+请求：
+
+~~~json
+{
+  "taskType": "openapi_import",
+  "payload": {
+    "connectionId": "0193c8a0-7b12-7a31-9d21-7d3e6d3e2c12",
+    "sourceType": "url",
+    "sourceUrl": "https://api.example.com/openapi.json"
+  }
+}
+~~~
+
+字段规则：
+- taskType：string，必填，只允许服务端注册的任务类型。
+- payload：object，必填；由 taskType 对应的 Zod Schema 严格校验。
+- connectionId：UUID，必须属于当前租户。
+- sourceUrl：HTTPS URL；Worker 拉取前必须重新执行 SSRF/DNS/重定向校验。
+- payload 不得包含业务 Token、Provider Key、tenantId 或任意凭证标识。
+
+成功响应（202）：
+
+~~~json
+{
+  "code": 0,
+  "message": "accepted",
+  "data": {
+    "taskId": "0193c8a0-7b12-7a31-9d21-7d3e6d3e2c13",
+    "taskType": "openapi_import",
+    "status": "queued",
+    "createdAt": "2026-12-10T02:02:00Z",
+    "statusUrl": "/api/v1/tasks/0193c8a0-7b12-7a31-9d21-7d3e6d3e2c13"
+  },
+  "requestId": "req_01J..."
+}
+~~~
+
+错误：400 VALIDATION_FAILED；401 AUTHENTICATION_REQUIRED；403 AUTHORIZATION_DENIED；409 IDEMPOTENCY_CONFLICT；413 PAYLOAD_TOO_LARGE。
+
+### 10.5 查询任务状态
+
+**GET /api/v1/tasks/{taskId}**
+
+- Path：taskId，UUID，必填。
+- Query：无。
+- 认证/授权：当前租户成员；资源必须属于当前 tenant_id。
+- 请求 Body：无。
+
+成功响应（200）：
+
+~~~json
+{
+  "code": 0,
+  "message": "success",
+  "data": {
+    "taskId": "0193c8a0-7b12-7a31-9d21-7d3e6d3e2c13",
+    "taskType": "openapi_import",
+    "status": "running",
+    "progress": {
+      "current": 3,
+      "total": 10,
+      "unit": "operations"
+    },
+    "result": null,
+    "error": null,
+    "createdAt": "2026-12-10T02:02:00Z",
+    "startedAt": "2026-12-10T02:02:03Z",
+    "completedAt": null
+  },
+  "requestId": "req_01J..."
+}
+~~~
+
+result 仅在 succeeded 后返回安全结果引用或摘要；error 仅返回稳定 errorCode 和脱敏 message，不返回堆栈、原始响应或凭证内容。无权访问与资源不存在可统一返回 404，避免资源枚举。
+
+### 10.6 统一错误响应示例
+
+HTTP 422：
+
+~~~json
+{
+  "code": "VALIDATION_FAILED",
+  "message": "请求参数无效",
+  "details": {
+    "fields": [
+      {
+        "field": "timeoutMs",
+        "reason": "必须在 1000 到 60000 之间"
+      }
+    ]
+  },
+  "requestId": "req_01J..."
+}
+~~~
+
+错误 details 只能包含字段名、规则和安全提示；不得包含输入中的 Token、API Key、Cookie 或完整敏感数据。
+
+### 10.7 接口交付门禁
+
+接口进入实现前，必须具备：
+1. OpenAPI 3.x operation 定义和请求/响应 Schema。
+2. Zod 运行时校验 Schema 或可验证的生成流程。
+3. TypeScript Request/Response 类型。
+4. 成功、参数错误、认证失败、权限失败和资源不存在测试。
+5. 幂等、租户隔离、敏感字段不回显测试（适用时）。
+6. 与本文示例和错误码一致的契约测试。
+
+本文中的 UUID、时间和域名均为示例值，不代表真实资源。示例契约在实现前仍需与具体业务规则评审确认。
