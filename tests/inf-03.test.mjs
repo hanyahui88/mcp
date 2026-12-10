@@ -12,6 +12,7 @@ test("base config applies safe defaults and validates log level", () => {
   assert.equal(config.environment, "development");
   assert.equal(config.logLevel, "info");
   assert.throws(() => parseBaseConfig("worker", { LOG_LEVEL: "verbose" }), ConfigurationError);
+  assert.throws(() => parseBaseConfig("worker", { OTEL_EXPORTER_OTLP_ENDPOINT: "not-a-url" }), ConfigurationError);
 });
 
 test("MCP config preserves existing defaults and validates positive integer settings", () => {
