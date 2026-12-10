@@ -22,7 +22,9 @@
     "test": "bun run build && bun run test:unit",
     "build:database": "bun run --cwd packages/database build",
     "db:generate": "drizzle-kit generate --config=drizzle.config.ts",
-    "db:migrate": "bun run --cwd packages/database migrate"
+    "db:migrate": "bun run --cwd packages/database migrate",
+    "db:test:create": "bun run --cwd packages/database test-db:create",
+    "db:test:drop": "bun run --cwd packages/database test-db:drop"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.4.0",
