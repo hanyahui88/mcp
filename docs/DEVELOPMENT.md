@@ -15,9 +15,9 @@
 - `apps/mcp-server`：独立 Express 5 + 官方 MCP SDK 服务。
 - `packages/core`：领域核心与 Ports 边界。
 - `packages/contracts`：跨应用共享契约边界。
-- `packages/config`：共享配置边界。
+- `packages/config`：共享配置 Schema、环境变量解析与启动校验。\n- `packages/contracts`：跨应用统一错误码和 API 错误响应契约。\n- `packages/observability`：Request ID、W3C Trace Context、结构化日志和敏感字段脱敏。
 - `workers`：后台 Worker 进程边界。
-- 根目录 `src/runtime`、`src/providers`、`src/skills` 暂时保留现有 Runtime；后续按对应任务渐进迁移。
+- 根目录 `src/runtime`、`src/providers`、`src/skills` 暂时保留现有 Runtime；INF-03 不负责搬迁，后续按独立迁移任务渐进处理。
 
 依赖方向为应用/Worker → Packages。Domain Core 不依赖 Next.js、Express、Drizzle 或 BullMQ。INF-02 只建立边界，不提前实现数据库、租户、身份、凭证和队列业务。
 
@@ -35,7 +35,7 @@ CI 和 Docker 必须使用冻结锁文件安装。
 
 ```bash
 bun run dev                 # MCP Server 开发模式
-bun run build:mcp-server    # MCP Server 独立构建
+bun run build:mcp-server    # MCP Server 独立构建（自动构建共享依赖包）
 bun run build               # 构建全部 Workspace
 bun run test                # 全部构建 + Node.js node:test 回归
 bun run start               # 启动 MCP Server
