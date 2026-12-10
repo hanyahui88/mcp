@@ -117,14 +117,18 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
         sql`update tenant_members set role = 'admin' where tenant_id = ${tenantB}`
       );
       assert.equal(hiddenUpdate.length, 0);
-      await assert.rejects(
-        tx.execute(sql`insert into tenant_members (tenant_id, user_id, role) values (${tenantB}, ${userB}, 'member')`),
-        (error: unknown) => {
-          const postgresError = error as { code?: string; cause?: { code?: string } };
-          return postgresError.code === "42501" || postgresError.cause?.code === "42501";
-        }
-      );
     });
+    await assert.rejects(
+      withTenantContext(connection.db, tenantA, async (tx) => {
+        await tx.execute(
+          sql`insert into tenant_members (tenant_id, user_id, role) values (${tenantB}, ${userB}, 'member')`
+        );
+      }),
+      (error: unknown) => {
+        const postgresError = error as { code?: string; cause?: { code?: string } };
+        return postgresError.code === "42501" || postgresError.cause?.code === "42501";
+      }
+    );
 
     // 提交后上下文清除；复用同一条池连接也不会泄漏租户 A 的上下文。
     const afterCommit = await connection.db.execute(sql`select id from tenants`);
