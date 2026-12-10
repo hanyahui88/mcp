@@ -150,3 +150,14 @@ bun run db:test:drop     # 强制断开测试库会话并删除测试库
 DB-02 新增五张 PostgreSQL 表：`users`、`external_identities`、`tenants`、`tenant_members`、`tenant_invitations`。OIDC 身份使用 `issuer + subject` 唯一匹配；邮箱仅为快照/邀请信息。所有表和列必须有中文 COMMENT，数据库中不创建物理外键。新增迁移只允许追加到 `packages/database/migrations`，并同步 Drizzle Schema 与迁移 Journal。
 
 运行数据库集成测试前设置独立的 `DATABASE_URL_TEST`。测试会在该数据库内创建临时 Schema、执行从 DB-01 baseline 到当前版本的完整迁移，验证唯一约束、中文 COMMENT 覆盖率、无外键和迁移失败回滚，结束后删除临时 Schema。CI 使用一次性 PostgreSQL 17 服务执行相同验证。
+
+
+## PostgreSQL RLS 与租户事务上下文（DB-03）
+
+DB-03 新增 `packages/database/src/tenant-context.ts` 与 `packages/database/src/integrity.ts`，并追加迁移 `0002_tenant_rls.sql`。
+
+- 使用 `withTenantContext(database, tenantId, callback)` 包裹租户数据库操作；租户上下文通过事务内参数化 `set_config(..., true)` 设置，不得使用连接级 `SET`。
+- RLS / FORCE RLS 已覆盖当前已落地的租户表 `tenants`、`tenant_members`、`tenant_invitations`。缺失上下文默认拒绝。后续 DB-04 每新增一张带 `tenant_id` 的租户表，必须在同一迁移中增加 RLS Policy 和隔离测试。
+- 应用运行时角色必须为非 SUPERUSER、非 BYPASSRLS，且与迁移/维护角色分离。RLS 上下文必须由服务端认证和成员授权后构造；自定义 GUC 不是防 SQL 注入机制。
+- `assertUserExists`、`assertTenantExists`、`assertTenantMemberExists` 用于在同一事务内校验逻辑引用；`inspectIdentityTenantIntegrity` 由受控维护角色执行，检查无物理外键模式下的孤儿引用。
+- CI 数据库测试会创建临时非特权应用角色，验证跨租户隔离、事务结束清理、连接池复用、并发连接隔离和维护巡检权限。
