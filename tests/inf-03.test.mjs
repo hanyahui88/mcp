@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { parseBaseConfig, parseMcpServerConfig, ConfigurationError } from "../packages/config/src/index.ts";
 import { ApplicationError, toErrorResponse } from "../packages/contracts/src/errors.ts";
 import { createRequestContextFromHeaders, getPropagationHeaders, getRequestContext, logger, runWithRequestContext, sanitizeLogFields } from "../packages/observability/src/index.ts";
+import { GET as liveHealth } from "../apps/web/src/app/api/health/live/route.ts";
+import { GET as readyHealth } from "../apps/web/src/app/api/health/ready/route.ts";
 
 test("base config applies safe defaults and validates log level", () => {
   const config = parseBaseConfig("worker", {});
@@ -77,4 +79,26 @@ test("structured log fields redact secrets recursively", () => {
     nested: { apiKey: "[REDACTED]", status: "ok" }
   });
   assert.equal(JSON.stringify(sanitized).includes("do-not-log"), false);
+});
+
+test("web liveness and readiness endpoints return request and trace headers", async () => {
+  const request = new Request("http://localhost/api/health/live", {
+    headers: { "x-request-id": "health-check-1234" }
+  });
+  const live = liveHealth(request);
+  assert.equal(live.status, 200);
+  assert.equal(live.headers.get("x-request-id"), "health-check-1234");
+  assert.match(live.headers.get("traceparent"), /^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+  assert.equal((await live.json()).status, "ok");
+
+  const ready = readyHealth(new Request("http://localhost/api/health/ready"));
+  assert.equal(ready.status, 200);
+  assert.equal((await ready.json()).status, "ready");
+});
+
+test("configuration errors do not echo invalid secret values", () => {
+  assert.throws(
+    () => parseMcpServerConfig({ WAREHOUSE_API_BASE_URL: "secret-token-value" }),
+    (error) => error instanceof ConfigurationError && !error.message.includes("secret-token-value")
+  );
 });
