@@ -26,8 +26,8 @@ test("database config validates PostgreSQL URL and pool bounds without exposing 
 });
 
 const testDatabaseUrl = process.env.DATABASE_URL_TEST;
-const identityTables = ["users","external_identities","tenants","tenant_members","tenant_invitations","business_connections","connection_credentials","user_credential_bindings","model_provider_configs","model_provider_credentials","tools","tool_versions","tool_publications","mcp_clients","oauth_authorizations","tasks","task_attempts","stored_files","idempotency_records","outbox_events","audit_logs","usage_records","quota_policies"];
-const tenantScopedTables = identityTables.filter((name) => name !== "users" && name !== "external_identities");
+const coreTables = ["users","external_identities","tenants","tenant_members","tenant_invitations","business_connections","connection_credentials","user_credential_bindings","model_provider_configs","model_provider_credentials","tools","tool_versions","tool_publications","mcp_clients","oauth_authorizations","tasks","task_attempts","stored_files","idempotency_records","outbox_events","audit_logs","usage_records","quota_policies"];
+const tenantScopedTables = coreTables.filter((name) => name !== "users" && name !== "external_identities");
 
 test("PostgreSQL connection, transaction rollback and failed migration rollback", {
   skip: !testDatabaseUrl
@@ -72,9 +72,9 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = ${schemaName}
         and c.relkind = 'r'
-        and c.relname in (${sql.join(identityTables.map((name) => sql`${name}`), sql`, `)})
+        and c.relname in (${sql.join(coreTables.map((name) => sql`${name}`), sql`, `)})
     `);
-    assert.equal(Number(migratedTables[0]?.count), identityTables.length);
+    assert.equal(Number(migratedTables[0]?.count), coreTables.length);
 
     // 每张表和每个物理字段都必须有非空中文 COMMENT。
     const missingTableComments = await connection.db.execute(sql`
@@ -83,10 +83,10 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = ${schemaName}
         and c.relkind = 'r'
-        and c.relname in (${sql.join(identityTables.map((name) => sql`${name}`), sql`, `)})
+        and c.relname in (${sql.join(coreTables.map((name) => sql`${name}`), sql`, `)})
         and obj_description(c.oid, 'pg_class') is null
     `);
-    assert.equal(Number(missingTableComments[0]?.count), 0, "identity tables must all have Chinese table comments");
+    assert.equal(Number(missingTableComments[0]?.count), 0, "core tables must all have Chinese table comments");
 
     const missingColumnComments = await connection.db.execute(sql`
       select count(*)::integer as count
@@ -95,12 +95,12 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       join pg_attribute a on a.attrelid = c.oid
       where n.nspname = ${schemaName}
         and c.relkind = 'r'
-        and c.relname in (${sql.join(identityTables.map((name) => sql`${name}`), sql`, `)})
+        and c.relname in (${sql.join(coreTables.map((name) => sql`${name}`), sql`, `)})
         and a.attnum > 0
         and not a.attisdropped
         and col_description(c.oid, a.attnum) is null
     `);
-    assert.equal(Number(missingColumnComments[0]?.count), 0, "identity columns must all have Chinese column comments");
+    assert.equal(Number(missingColumnComments[0]?.count), 0, "core columns must all have Chinese column comments");
 
     const foreignKeys = await connection.db.execute(sql`
       select count(*)::integer as count
@@ -108,10 +108,10 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       join pg_class table_row on table_row.oid = constraint_row.conrelid
       join pg_namespace namespace_row on namespace_row.oid = table_row.relnamespace
       where namespace_row.nspname = ${schemaName}
-        and table_row.relname in (${sql.join(identityTables.map((name) => sql`${name}`), sql`, `)})
+        and table_row.relname in (${sql.join(coreTables.map((name) => sql`${name}`), sql`, `)})
         and constraint_row.contype = 'f'
     `);
-    assert.equal(Number(foreignKeys[0]?.count), 0, "identity schema must not create physical foreign keys");
+    assert.equal(Number(foreignKeys[0]?.count), 0, "core schema must not create physical foreign keys");
 
     // DB-04 所有租户业务表必须启用并强制 RLS；平台/租户混合表也必须启用 RLS。
     const rlsTables = await connection.db.execute(sql`
