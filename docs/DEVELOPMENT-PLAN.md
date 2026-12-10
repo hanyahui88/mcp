@@ -158,13 +158,13 @@
 
 - **任务目标：** 在 SaaS 数据结构接入前保护现有文件、Token 和商标业务数据。
 - **具体实现范围：** 盘点当前本地/文件/Token 存储格式与数据量；定义迁移映射、备份、增量同步、校验、切换和回滚。
-- **涉及文件或模块：** 现有 `src/file-storage.ts`、`src/token-storage.ts`、`src/warehouse-client.ts`；迁移脚本和迁移文档。
+- **涉及文件或模块：** `apps/mcp-server/src/file-storage.ts`、`apps/mcp-server/src/token-storage.ts`、`apps/mcp-server/src/warehouse-client.ts`、`packages/config/src/index.ts`；`docs/DB-05-MIGRATION-PLAN.md` 和后续经评审批准的迁移工具。
 - **前置依赖：** DB-04；INF-03。
 - **实现要求：** 不推测现有数据格式；先只读盘点；迁移可重复执行且有检查点；禁止明文导出凭证；切换失败可恢复旧路径。
 - **验收标准：** 数据映射、数量/校验和核对、差异报告、备份恢复和回滚步骤经评审；迁移结果可追踪。
 - **测试要求：** 小样本演练、重复执行、部分失败恢复、校验失败阻断切换、备份恢复演练。
 - **前置依赖任务：** DB-04。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 已完成代码层只读盘点与迁移/回滚方案初稿；部署环境实物盘点、归属确认、备份恢复演练、小样本迁移和业务评审待完成。详见 `docs/DB-05-MIGRATION-PLAN.md`。
 
 ### C. 后端核心业务模块
 
