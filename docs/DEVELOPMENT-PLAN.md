@@ -178,7 +178,7 @@
 - **验收标准：** 模块边界清晰；Web、MCP Server、Worker 可共享契约；依赖检查无非法反向依赖。
 - **测试要求：** 领域规则单测、契约 Schema 测试、模块依赖检查。
 - **前置依赖任务：** INF-02、INF-03。
-- **当前状态：** [进行中] 正在实现领域核心、TenantContext、ToolExecutionService Port、Zod 跨应用契约和依赖边界测试；待 PR 与 CI 验收。
+- **当前状态：** [x] 已完成并通过验收（PR #19，Squash Merge：`93935368188253eaa188716d127976aab3d2efc2`；CI Run #48539142946 全部通过）。已交付框架无关 Domain Core、不可变 TenantContext 与过期校验、ToolExecutionService Port、Zod DTO 契约、保留字段拒绝和依赖边界测试。
 
 #### BE-02：OIDC 身份接入与平台用户映射
 
