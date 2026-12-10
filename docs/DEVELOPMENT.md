@@ -46,9 +46,9 @@ bun run runtime:cli -- "请检查 MCP 服务状态"
 也可指定 Workspace：
 
 ```bash
-bun --cwd apps/web run dev
-bun --cwd apps/web run build
-bun --cwd apps/mcp-server run build
+bun run --cwd apps/web dev
+bun run --cwd apps/web build
+bun run --cwd apps/mcp-server build
 ```
 
 MCP Server 根脚本固定仓库根目录为工作目录，以兼容现有 `data/uploads`、`data/credentials` 和环境变量相对路径。
