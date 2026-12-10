@@ -2,7 +2,7 @@ import { z } from "zod";
 
 const positiveInteger = (fallback: string, maximum: number) =>
   z.string().trim().regex(/^\d+$/).transform(Number)
-    .pipe(z.number().int().positive().max(maximum)).default(fallback);
+    .pipe(z.number().int().positive().max(maximum)).default(Number(fallback));
 
 const databaseConfigSchema = z.object({
   DATABASE_URL: z.string().trim().url().refine((value) => {
