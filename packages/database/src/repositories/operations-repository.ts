@@ -1,10 +1,11 @@
-import { and, asc, desc, eq, gt, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lte, or } from "drizzle-orm";
 import type { TenantTransaction } from "../tenant-context.js";
 import {
   tasks, taskAttempts, storedFiles, idempotencyRecords, outboxEvents,
   auditLogs, usageRecords, quotaPolicies
 } from "../schema/operations.js";
 import { assertUserExists, LogicalReferenceNotFoundError } from "../integrity.js";
+import { businessConnections, tools, toolVersions } from "../schema/saas.js";
 
 /** 异步任务仓储；租户标识始终来自服务端 TenantContext。 */
 export class TaskRepository {
@@ -18,6 +19,20 @@ export class TaskRepository {
   }
   async create(input: Omit<typeof tasks.$inferInsert, "tenantId">) {
     await assertUserExists(this.tx, input.createdBy);
+    if (input.connectionId) {
+      const connection = await this.tx.select({ id: businessConnections.id }).from(businessConnections)
+        .where(and(eq(businessConnections.id, input.connectionId), eq(businessConnections.tenantId, this.tenantId))).limit(1);
+      if (!connection.length) throw new LogicalReferenceNotFoundError("tasks.connection_id");
+    }
+    const tool = await this.tx.select({ id: tools.id }).from(tools).where(and(
+      eq(tools.id, input.toolId),
+      or(eq(tools.ownerScope, "platform"), and(eq(tools.ownerScope, "tenant"), eq(tools.tenantId, this.tenantId)))
+    )).limit(1);
+    if (!tool.length) throw new LogicalReferenceNotFoundError("tasks.tool_id");
+    const version = await this.tx.select({ id: toolVersions.id }).from(toolVersions).where(and(
+      eq(toolVersions.id, input.toolVersionId), eq(toolVersions.toolId, input.toolId)
+    )).limit(1);
+    if (!version.length) throw new LogicalReferenceNotFoundError("tasks.tool_version_id");
     return this.tx.insert(tasks).values({ ...input, tenantId: this.tenantId }).returning();
   }
   async createAttempt(input: Omit<typeof taskAttempts.$inferInsert, "tenantId">) {
@@ -44,6 +59,12 @@ export class FileRepository {
   }
   async create(input: Omit<typeof storedFiles.$inferInsert, "tenantId">) {
     await assertUserExists(this.tx, input.ownerUserId);
+    if (input.taskId) {
+      const task = await this.tx.select({ id: tasks.id }).from(tasks).where(and(
+        eq(tasks.id, input.taskId), eq(tasks.tenantId, this.tenantId)
+      )).limit(1);
+      if (!task.length) throw new LogicalReferenceNotFoundError("stored_files.task_id");
+    }
     return this.tx.insert(storedFiles).values({ ...input, tenantId: this.tenantId }).returning();
   }
   markDeleted(id: string) {
@@ -102,7 +123,8 @@ export class OutboxRepository {
 /** 审计仓储；数据库策略仅授予 SELECT/INSERT，禁止普通应用角色更新或删除。 */
 export class AuditLogRepository {
   constructor(private readonly tx: TenantTransaction, private readonly tenantId: string) {}
-  append(input: Omit<typeof auditLogs.$inferInsert, "tenantId">) {
+  async append(input: Omit<typeof auditLogs.$inferInsert, "tenantId">) {
+    if (input.actorUserId) await assertUserExists(this.tx, input.actorUserId);
     return this.tx.insert(auditLogs).values({ ...input, tenantId: this.tenantId }).returning();
   }
   list(limit = 100) {
