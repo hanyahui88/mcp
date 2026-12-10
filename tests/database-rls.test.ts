@@ -6,6 +6,8 @@ import { createDatabase } from "../packages/database/src/client.js";
 import { runMigrations } from "../packages/database/src/migrations.js";
 import { assertTenantExists, assertTenantMemberExists, assertUserExists, inspectIdentityTenantIntegrity } from "../packages/database/src/integrity.js";
 import { withTenantContext, withUserContext } from "../packages/database/src/tenant-context.js";
+import { BusinessConnectionRepository } from "../packages/database/src/repositories/business-connection-repository.js";
+import { ToolRepository } from "../packages/database/src/repositories/tool-repository.js";
 
 const databaseUrl = process.env.DATABASE_URL_TEST;
 
@@ -171,6 +173,49 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
       })
     ]);
     assert.deepEqual(concurrent, [[tenantA], [tenantB]]);
+
+    // DB-04：Repository 条件与 RLS 双重隔离；普通应用角色不能访问其他租户记录。
+    const connectionA = await withTenantContext(connection.db, tenantA, async (tx) => {
+      const repository = new BusinessConnectionRepository(tx, tenantA);
+      const created = await repository.create({
+        name: "DB-04 Test Connection",
+        systemType: "rest",
+        environment: "development",
+        baseUrl: "https://api.example.test",
+        authType: "bearer",
+        fallbackPolicy: "user_only",
+        timeoutMs: 5000,
+        status: "active",
+        createdBy: userA
+      });
+      assert.equal(created.length, 1);
+      assert.equal(created[0]?.tenantId, tenantA);
+      assert.equal((await repository.list()).length, 1);
+      return created[0]!.id;
+    });
+    const hiddenConnection = await withTenantContext(connection.db, tenantB, async (tx) =>
+      new BusinessConnectionRepository(tx, tenantB).getById(connectionA)
+    );
+    assert.equal(hiddenConnection.length, 0);
+
+    const tenantToolId = await withTenantContext(connection.db, tenantA, async (tx) => {
+      const repository = new ToolRepository(tx, tenantA);
+      const created = await repository.createTenantTool({
+        namespace: "tenant-test",
+        internalName: "db04_test_tool",
+        externalName: "db04_test_tool",
+        description: "DB-04 RLS repository test",
+        status: "draft",
+        riskLevel: "low",
+        createdBy: userA
+      });
+      assert.equal(created.length, 1);
+      return created[0]!.id;
+    });
+    const hiddenTool = await withTenantContext(connection.db, tenantB, async (tx) =>
+      tx.execute(sql`select id from tools where id = ${tenantToolId}`)
+    );
+    assert.equal(hiddenTool.length, 0);
 
     // 普通应用角色不能执行全租户孤儿巡检；避免 RLS 隐藏数据造成假阴性。
     await assert.rejects(inspectIdentityTenantIntegrity(connection.db));
