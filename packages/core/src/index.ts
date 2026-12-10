@@ -1,2 +1,12 @@
-/** 共享领域核心与 Ports；具体实现由后续对应任务建设。 */
-export {};
+export { DomainError } from "./errors.js";
+export type { DomainErrorCode } from "./errors.js";
+export {
+  assertTenantContextActive,
+  createTenantContext
+} from "./tenant-context.js";
+export type { TenantContext, TenantContextInput } from "./tenant-context.js";
+export type {
+  ToolExecutionCommand,
+  ToolExecutionResult,
+  ToolExecutionService
+} from "./ports/index.js";
