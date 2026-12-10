@@ -39,7 +39,10 @@ export interface TenantContextInput {
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const REQUEST_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/;
 
-function requireText(value: string, field: string, maxLength: number): string {
+function requireText(value: unknown, field: string, maxLength: number): string {
+  if (typeof value !== "string") {
+    throw new DomainError("INVALID_TENANT_CONTEXT", `Tenant context ${field} is invalid`);
+  }
   const normalized = value.trim();
   if (!normalized || normalized.length > maxLength) {
     throw new DomainError("INVALID_TENANT_CONTEXT", `Tenant context ${field} is invalid`);
@@ -52,7 +55,8 @@ function requireText(value: string, field: string, maxLength: number): string {
  * issuer + platformSubject 对应 OIDC 的 issuer + subject 身份映射规则。
  */
 export function createTenantContext(input: TenantContextInput): TenantContext {
-  if (!UUID_PATTERN.test(input.tenantId) || !UUID_PATTERN.test(input.userId)) {
+  if (typeof input.tenantId !== "string" || typeof input.userId !== "string" ||
+      !UUID_PATTERN.test(input.tenantId) || !UUID_PATTERN.test(input.userId)) {
     throw new DomainError("INVALID_TENANT_CONTEXT", "Tenant context identifiers must be canonical UUIDs");
   }
 
