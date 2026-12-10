@@ -3,7 +3,7 @@
 - 评估日期：2026-12-10
 - 基线：`docs/SPEC.md` V2.7、`docs/TECHNICAL-DESIGN.md` V2.7
 - MCP 协议参考：2026-07-28 Authorization / Client Registration
-- 状态：Auth0 测试租户与 MCP API 基础配置已由用户确认完成；资源服务器验证适配正在实现；真实客户端联调尚未执行
+- 状态：Auth0 测试租户与 MCP API 基础配置已由用户确认完成；资源服务器验证基础已实现并通过 PR #23 Required CI Gate；真实 Auth0 Token 联调和真实客户端联调尚未执行
 - 结论边界：本文件是供应商能力初筛，不代表任何供应商已通过本项目真实联调。
 
 ## 1. 重要协议更新
@@ -167,7 +167,7 @@ MCP Server 自身需要发布 Protected Resource Metadata（RFC 9728）；Author
 - Auth0 配置通过环境变量注入，不将租户 Secret 或 Access Token 放入仓库。
 
 仍未完成/未验证：
-- 本地和 CI 自动化结果尚待 PR CI。
+- 使用本地生成 RSA 密钥和虚构 Claims 的自动化测试、全 Workspace 类型检查、Lint、回归测试、依赖审计及 Docker 构建均已通过 PR #23 CI Run #48562851105。该结果不代表 Auth0 真实租户联调。
 - Auth0 Discovery / JWKS 真实端点连通性、真实 Access Token Audience 和 Scope 尚未通过本地测试报告确认。
 - JWT Access Token 的即时撤销状态尚未接入在线复核；自包含 JWT 在过期前的撤销传播必须单独验证，不能宣称已支持即时撤销。
 - CIMD 是否被 Auth0 AS Metadata 实际声明，以及 Claude Code、Claude Desktop、ChatGPT、标准 MCP SDK Client 的真实注册/授权/Tool 调用均待逐客户端测试。
