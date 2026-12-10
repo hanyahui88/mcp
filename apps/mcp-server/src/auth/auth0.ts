@@ -119,10 +119,13 @@ export function createAuth0TokenVerifier(
     try {
       if (accessToken.length > 16_384) throw new OAuthTokenValidationError();
       const parts = accessToken.split(".");
-      if (parts.length !== 3 || parts.some((part) => !part)) throw new OAuthTokenValidationError();
+      const [encodedHeader, encodedClaims, encodedSignature] = parts;
+      if (parts.length !== 3 || !encodedHeader || !encodedClaims || !encodedSignature) {
+        throw new OAuthTokenValidationError();
+      }
 
-      const header = parseJsonObject(parts[0]);
-      const claims = parseJsonObject(parts[1]);
+      const header = parseJsonObject(encodedHeader);
+      const claims = parseJsonObject(encodedClaims);
       if (header.alg !== "RS256" || typeof header.kid !== "string" || !header.kid) {
         throw new OAuthTokenValidationError();
       }
@@ -151,9 +154,9 @@ export function createAuth0TokenVerifier(
       });
       const validSignature = verifySignature(
         "RSA-SHA256",
-        Buffer.from(parts[0] + "." + parts[1]),
+        Buffer.from(encodedHeader + "." + encodedClaims),
         publicKey,
-        Buffer.from(parts[2], "base64url")
+        Buffer.from(encodedSignature, "base64url")
       );
       if (!validSignature) throw new OAuthTokenValidationError();
 
