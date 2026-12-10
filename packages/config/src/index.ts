@@ -14,7 +14,9 @@ export class ConfigurationError extends Error {
 const baseSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   LOG_LEVEL: z.enum(["trace", "debug", "info", "warn", "error", "fatal"]).default("info"),
-  REQUEST_ID_HEADER: z.string().trim().regex(/^[a-zA-Z0-9-]{1,64}$/).default("x-request-id")
+  REQUEST_ID_HEADER: z.string().trim().regex(/^[a-zA-Z0-9-]{1,64}$/).default("x-request-id"),
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().optional(),
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: z.string().url().optional()
 });
 
 const positiveInteger = z.string().trim().regex(/^\d+$/).transform(Number)
