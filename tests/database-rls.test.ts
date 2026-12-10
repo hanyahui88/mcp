@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { sql } from "../packages/database/src/index.js";
 import { createDatabase } from "../packages/database/src/client.js";
 import { runMigrations } from "../packages/database/src/migrations.js";
-import { inspectIdentityTenantIntegrity } from "../packages/database/src/integrity.js";
+import { assertTenantExists, assertTenantMemberExists, assertUserExists, inspectIdentityTenantIntegrity } from "../packages/database/src/integrity.js";
 import { withTenantContext } from "../packages/database/src/tenant-context.js";
 
 const databaseUrl = process.env.DATABASE_URL_TEST;
@@ -58,6 +58,19 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
     const healthy = await inspectIdentityTenantIntegrity(connection.db);
     assert.ok(healthy.every((entry) => entry.orphanCount === 0));
 
+    const orphanUserId = "00000000-0000-4000-8000-000000000001";
+    await connection.client.unsafe(
+      `insert into external_identities (user_id, issuer, subject) values ('${orphanUserId}', 'https://orphan.example.test', 'db03-orphan')`
+    );
+    const orphanReport = await inspectIdentityTenantIntegrity(connection.db);
+    assert.equal(
+      orphanReport.find((entry) => entry.reference === "external_identities.user_id -> users.id")?.orphanCount,
+      1
+    );
+    await connection.client.unsafe(
+      "delete from external_identities where issuer = 'https://orphan.example.test'"
+    );
+
     await connection.client.unsafe(`create role "${roleName}" NOLOGIN NOSUPERUSER NOBYPASSRLS`);
     await connection.client.unsafe(`grant usage on schema "${schemaName}" to "${roleName}"`);
     await connection.client.unsafe(`grant select, insert, update, delete on all tables in schema "${schemaName}" to "${roleName}"`);
@@ -74,6 +87,9 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
     assert.equal(Number(missingContext[0]?.count), 0);
 
     const visibleA = await withTenantContext(connection.db, tenantA, async (tx) => {
+      await assertUserExists(tx, userA);
+      await assertTenantExists(tx, tenantA);
+      await assertTenantMemberExists(tx, userA);
       const tenants = await tx.execute(sql`select id from tenants`);
       const members = await tx.execute(sql`select id from tenant_members`);
       const invitations = await tx.execute(sql`select id from tenant_invitations`);
