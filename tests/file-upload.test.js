@@ -7,7 +7,7 @@ import path from "node:path";
 const temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), "mcp-upload-test-"));
 process.env.UPLOAD_STORAGE_DIRECTORY = temporaryDirectory;
 
-const { FileStorage } = await import("../dist/file-storage.js");
+const { FileStorage } = await import("../apps/mcp-server/dist/file-storage.js");
 const storage = new FileStorage();
 
 try {

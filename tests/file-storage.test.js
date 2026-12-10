@@ -10,7 +10,7 @@ process.env.UPLOAD_MAX_FILE_SIZE_BYTES = "1024";
 process.env.UPLOAD_FILE_TTL_MS = "60000";
 process.env.UPLOAD_CLEANUP_INTERVAL_MS = "60000";
 
-const { FileStorage } = await import("../dist/file-storage.js");
+const { FileStorage } = await import("../apps/mcp-server/dist/file-storage.js");
 const storage = new FileStorage();
 
 test("stores a valid xlsx and retrieves it by fileId", async () => {
