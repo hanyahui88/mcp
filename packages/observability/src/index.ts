@@ -35,7 +35,7 @@ let pinoLogger: PinoLogger = createPinoLogger("info");
 function createPinoLogger(level: LogLevel): PinoLogger {
   return pino({
     level,
-    base: undefined,
+    base: null,
     messageKey: "message",
     timestamp: () => `,"timestamp":"${new Date().toISOString()}"`,
     formatters: {
@@ -55,9 +55,9 @@ function createPinoLogger(level: LogLevel): PinoLogger {
     },
     redact: {
       paths: [
-        "authorization", "cookie", "set-cookie", "token", "secret", "password",
+        "authorization", "cookie", "token", "secret", "password",
         "apiKey", "api_key", "credential", "privateKey", "cipher", "requestBody", "responseBody",
-        "*.authorization", "*.cookie", "*.set-cookie", "*.token", "*.secret", "*.password",
+        "*.authorization", "*.cookie", "*.token", "*.secret", "*.password",
         "*.apiKey", "*.api_key", "*.credential", "*.privateKey", "*.cipher",
         "*.requestBody", "*.responseBody"
       ],
