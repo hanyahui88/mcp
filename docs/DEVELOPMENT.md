@@ -95,3 +95,15 @@ bun audit
 GitHub Actions 对 Web、MCP Server、Worker 执行独立构建矩阵，并保留 MCP Server Docker 构建。CI 还会向 Biome 提交故意无效的 TypeScript 片段，确认 Lint 命令确实以非零状态拒绝无效输入。
 
 数据库 COMMENT 覆盖率和 Migration 检查将在数据库 Schema/迁移任务引入后再加入，不在数据库尚不存在时执行空检查。
+
+### 将 CI 设为合并必需检查
+
+在 GitHub 仓库 Settings → Rules → Rulesets（或 Branch protection rules）中，为 `main` 配置必需状态检查：
+
+- 必需检查名称：`Required CI Gate`
+- 规则目标：`main`
+- 要求 PR 通过必需检查后才能合并；建议同时禁止直接推送到 `main`。
+
+工作流中的 `Required CI Gate` 汇总 Lint、类型检查、回归测试、依赖审计、Workspace 构建矩阵和 Docker 构建结果。任何上游任务失败、取消或跳过，汇总检查都会失败。
+
+仓库分支规则属于 GitHub 仓库管理设置，不由工作流文件自动创建。完成该规则配置后，CI 失败才能在 GitHub 层面真正阻止合并。
