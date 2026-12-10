@@ -5,7 +5,7 @@
 - 数据库：PostgreSQL
 - ORM/迁移：Drizzle ORM（DB-01 连接层、DB-02 身份租户 Schema、DB-03 RLS 与事务上下文已实现）
 - 对象存储：ObjectStorage Provider 抽象；支持阿里云 OSS、AWS S3、Cloudflare R2（部署配置选择）
-- 状态：逻辑模型设计；DB-02 已实现 users、external_identities、tenants、tenant_members、tenant_invitations 五张表，其余模块按开发计划逐步落地
+- 状态：DB-02 身份租户表、DB-03 RLS 已落地；DB-04 第一批连接、凭证、Provider、Tool、MCP OAuth Schema 与 Repository 正在实现，其余任务/文件/审计/用量表分批交付
 
 ## 1. 设计原则
 
@@ -635,3 +635,15 @@ DB-03 已实现 `withTenantContext(database, tenantId, callback)`，通过参数
 - 删除字段时同步删除/更新注释。
 - 自动化检查覆盖所有业务 Schema；注释缺失不得合并。
 - 数据库设计评审同时检查注释准确性、字段命名、类型、默认值、NULL 语义、索引和租户隔离。
+
+
+## DB-04 实施记录（第一批）
+
+迁移 `0003_saas_core.sql` 新增以下核心表：`business_connections`、`connection_credentials`、`user_credential_bindings`、`model_provider_configs`、`model_provider_credentials`、`tools`、`tool_versions`、`tool_publications`、`mcp_clients`、`oauth_authorizations`。
+
+- 所有表均不创建物理外键；UUID 逻辑引用由应用服务在同一事务内校验。
+- 所有表和字段均在迁移中添加中文 COMMENT；状态、范围和策略字段使用 CHECK 约束限制合法值。
+- 租户表启用并强制 RLS；`tools`、`mcp_clients` 和其版本/发布记录允许租户读取平台公共记录，但平台记录写入必须走受控维护角色。
+- 凭证表只保存 AEAD 密文、Nonce、认证标签、包装 DEK 和 KMS/算法版本元数据；不保存明文密钥。
+- `BusinessConnectionRepository` 与 `ToolRepository` 要求使用 `TenantTransaction`，并在每次查询中显式附加 tenant 条件。
+- 该批次不代表 DB-04 全部完成；任务、文件、幂等、Outbox、审计和用量表及对应 Repository 将继续分批加入，并补齐全量引用巡检。
