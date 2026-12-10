@@ -26,6 +26,7 @@ export function createMcpOAuthMiddleware(options: {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const authorization = req.get("authorization") ?? "";
     const match = /^Bearer ([^\s]+)$/i.exec(authorization);
+    const accessToken = match?.[1];
     const challenge = (error?: "invalid_token" | "insufficient_scope", scope?: string): string => {
       const details = [
         'realm="mcp"',
