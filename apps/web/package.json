@@ -5,7 +5,13 @@
   "type": "module",
   "description": "Next.js SaaS 管理端与 API 应用",
   "scripts": { "dev": "next dev", "build": "next build", "start": "next start" },
-  "dependencies": { "next": "^16.0.0", "react": "^19.2.0", "react-dom": "^19.2.0" },
+  "dependencies": {
+    "@mcp/config": "workspace:*",
+    "@mcp/observability": "workspace:*",
+    "next": "^16.0.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
   "devDependencies": {
     "@types/node": "24.19.4",
     "@types/react": "^19.2.0",

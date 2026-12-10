@@ -9,19 +9,37 @@ import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
 import { config } from "./config.js";
+import { ApplicationError, toErrorResponse } from "@mcp/contracts";
+import { configureLogger, createRequestContextMiddleware, getRequestContext, logger, startTelemetry } from "@mcp/observability";
 import { fileStorage } from "./file-storage.js";
 import { createMcpServer } from "./mcp-server.js";
 import { tokenStorage } from "./token-storage.js";
 
+configureLogger(config.logLevel);
+startTelemetry(config.serviceName, config.environment);
+let isReady = false;
 await fileStorage.initialize();
 await tokenStorage.initialize();
 fileStorage.startCleanup();
+isReady = true;
 
 const app = createMcpExpressApp(
   config.host === "127.0.0.1" || config.host === "localhost"
     ? undefined
     : { host: config.host, allowedHosts: config.allowedHosts }
 );
+
+app.use(createRequestContextMiddleware({ service: config.serviceName, requestIdHeader: config.requestIdHeader, environment: config.environment }));
+app.use((req, res, next) => {
+  const startedAt = Date.now();
+  res.on("finish", () => logger.info("http request completed", {
+    method: req.method,
+    path: req.path,
+    statusCode: res.statusCode,
+    durationMs: Date.now() - startedAt
+  }));
+  next();
+});
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -56,7 +74,7 @@ document.querySelector("#logout").addEventListener("click",async()=>{try{const r
 
 const requireLocalOrigin = (req: express.Request, res: express.Response): boolean => {
   if (!isLoopbackRequest(req) || (config.host !== "127.0.0.1" && config.host !== "localhost")) {
-    res.status(403).json({ message: "仅允许本机访问授权接口。" });
+    res.status(403).json(toErrorResponse(new ApplicationError("FORBIDDEN", "仅允许本机访问授权接口。"), getRequestContext()?.requestId ?? "unknown").body);
     return false;
   }
   const origin = req.get("origin");
@@ -64,7 +82,7 @@ const requireLocalOrigin = (req: express.Request, res: express.Response): boolea
   try {
     if (!origin || !host || new URL(origin).host !== host) throw new Error("origin mismatch");
   } catch {
-    res.status(403).json({ message: "授权请求来源校验失败。" });
+    res.status(403).json(toErrorResponse(new ApplicationError("FORBIDDEN", "授权请求来源校验失败。"), getRequestContext()?.requestId ?? "unknown").body);
     return false;
   }
   return true;
@@ -75,7 +93,7 @@ app.post("/api/auth/token", async (req, res, next) => {
     if (!requireLocalOrigin(req, res)) return;
     const token = req.body?.token;
     if (typeof token !== "string" || token.trim().length < 8 || token.length > 8192 || /[\\r\\n]/.test(token)) {
-      res.status(400).json({ message: "Token 格式无效，请重新复制 Qdstoken。" });
+      next(new ApplicationError("VALIDATION_ERROR", "Token 格式无效，请重新复制 Qdstoken。"));
       return;
     }
     await tokenStorage.setToken(token.trim());
@@ -96,14 +114,27 @@ app.post("/api/auth/logout", async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+app.get("/health/live", (_req, res) => {
+  res.json({ status: "ok", service: config.serviceName, runtime: "node" });
+});
+
+app.get("/health/ready", (_req, res) => {
+  if (!isReady) {
+    res.status(503).json({ status: "not_ready", service: config.serviceName });
+    return;
+  }
+  res.json({ status: "ready", service: config.serviceName });
+});
+
+// 兼容旧探针路径；新部署应使用独立的 live / ready 探针。
 app.get("/health", (_req, res) => {
-  res.json({ status: "ok", service: "trademark-warehouse-mcp", runtime: "node" });
+  res.json({ status: isReady ? "ok" : "starting", service: config.serviceName, runtime: "node" });
 });
 
 app.post("/api/files", upload.single("file"), async (req, res, next) => {
   try {
     if (!req.file) {
-      res.status(400).json({ message: "缺少 file 文件字段。" });
+      next(new ApplicationError("VALIDATION_ERROR", "缺少 file 文件字段。"));
       return;
     }
     const result = await fileStorage.store(req.file.originalname, req.file.buffer);
@@ -126,16 +157,22 @@ app.use((
   res: express.Response,
   _next: express.NextFunction
 ) => {
-  if (error instanceof multer.MulterError) {
-    res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({
-      message: error.code === "LIMIT_FILE_SIZE" ? "文件大小超过限制（20 MB）。" : "文件上传请求无效。"
-    });
-    return;
-  }
-  const message = error instanceof Error ? error.message : "文件上传失败。";
-  res.status(400).json({ message });
+  const mappedError = error instanceof multer.MulterError
+    ? new ApplicationError(
+      error.code === "LIMIT_FILE_SIZE" ? "PAYLOAD_TOO_LARGE" : "VALIDATION_ERROR",
+      error.code === "LIMIT_FILE_SIZE" ? "文件大小超过限制（20 MB）。" : "文件上传请求无效。"
+    )
+    : error;
+  const requestId = getRequestContext()?.requestId ?? "unknown";
+  const response = toErrorResponse(mappedError, requestId);
+  logger.error("http request failed", {
+    errorCode: response.body.code,
+    statusCode: response.statusCode,
+    errorName: error instanceof Error ? error.name : "UnknownError"
+  });
+  res.status(response.statusCode).json(response.body);
 });
 
 app.listen(config.port, config.host, () => {
-  console.error("trademark-warehouse-mcp listening on http://" + config.host + ":" + config.port + "; MCP endpoint /mcp");
+  logger.info("mcp server listening", { host: config.host, port: config.port, endpoint: "/mcp" });
 });

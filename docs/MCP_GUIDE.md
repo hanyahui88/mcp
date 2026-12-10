@@ -9,7 +9,9 @@ MCP Server 位于 `apps/mcp-server`，使用 Express 5 和官方 MCP SDK，独�
 | 方法 | 路径 | 用途 |
 |---|---|---|
 | POST | `/mcp` | MCP Streamable HTTP 协议入口 |
-| GET | `/health` | 服务健康检查 |
+| GET | `/health` | 兼容旧版健康检查路径 |
+| GET | `/health/live` | 存活探针：进程可响应 |
+| GET | `/health/ready` | 就绪探针：本地文件存储和 Token 存储初始化完成 |
 | POST | `/api/files` | multipart/form-data 的 `file` 字段上传文件 |
 | GET | `/auth` | 本机商标仓库授权页面，仅 loopback 访问 |
 | POST | `/api/auth/token` | 保存本机 Token，仅 loopback 且校验 Origin |
@@ -35,7 +37,7 @@ MCP Server 位于 `apps/mcp-server`，使用 Express 5 和官方 MCP SDK，独�
 
 ## 环境配置
 
-配置来自仓库根目录 `.env`，示例见 `.env.example`。主要包括 `HOST`、`PORT`、`ALLOWED_HOSTS`、`WAREHOUSE_API_*`、`WAREHOUSE_IMPORT_*` 和 `UPLOAD_*`。Runtime 的 `MCP_SERVER_URL`、`MCP_BEARER_TOKEN`、`MODEL_PROVIDER` 及 Provider API Key 只供独立 Runtime 使用；MCP Server 不读取模型密钥。不得提交真实 Token 或 API Key。
+配置来自仓库根目录 `.env`，示例见 `.env.example`。共享基础配置包括 `NODE_ENV`、`LOG_LEVEL`、`REQUEST_ID_HEADER`；MCP Server 业务配置包括 `HOST`、`PORT`、`ALLOWED_HOSTS`、`WAREHOUSE_API_*`、`WAREHOUSE_IMPORT_*` 和 `UPLOAD_*`。配置由 `@mcp/config` 的 Zod Schema 在启动时校验，端口、超时、文件大小和 TTL 必须为正安全整数；无效配置会阻止服务启动，错误消息不会回显变量值。Runtime 的 `MCP_SERVER_URL`、`MCP_BEARER_TOKEN`、`MODEL_PROVIDER` 及 Provider API Key 只供独立 Runtime 使用；MCP Server 不读取模型密钥。不得提交真实 Token 或 API Key。
 
 ## 本地运行
 
@@ -59,8 +61,15 @@ bun run test
 bun audit
 ```
 
-默认监听 `127.0.0.1:8081`，MCP 地址为 `http://127.0.0.1:8081/mcp`。
+默认监听 `127.0.0.1:8081`，MCP 地址为 `http://127.0.0.1:8081/mcp`。\n\n## 请求追踪、日志与错误
 
+- Web、MCP Server、Worker 共用 `@mcp/observability`。
+- 结构化日志使用 **Pino**，输出 JSON Lines，包含 timestamp、level、service、environment、requestId 和当前 Trace 的 traceId/spanId。
+- 日志级别支持 trace/debug/info/warn/error/fatal，由 `LOG_LEVEL` 控制，默认 info。
+- 敏感字段先递归脱敏，再由 Pino redact 二次保护；Authorization、Cookie、Token、Secret、Password、API Key、Credential、密文以及请求/响应正文不得写入日志。
+- 分布式追踪使用 **OpenTelemetry SDK** 和 W3C Trace Context。HTTP 入口创建 Server Span，校验并提取外部 `traceparent`，向下游传递当前 Span 的 `traceparent` 与 `x-request-id`。
+- 配置 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` 或 `OTEL_EXPORTER_OTLP_ENDPOINT` 后，通过 OTLP/HTTP 导出 Trace；可选使用 `OTEL_EXPORTER_OTLP_TRACES_HEADERS` 或 `OTEL_EXPORTER_OTLP_HEADERS` 配置 Collector 认证 Header。未配置 Collector 时服务仍可启动。
+- API 错误使用统一 `code`、`message`、`requestId`；内部异常统一返回 `INTERNAL_ERROR`，不返回堆栈、内部路径或上游原始错误正文。
 ## 兼容性约束
 
 迁移必须保持既有 HTTP 路径、MCP Tools、Resources、Prompts、Skills、Elicitation、文件上传、商标导入和 Runtime 行为。INF-02 不实现 PostgreSQL/Drizzle、Redis/BullMQ、OIDC/OAuth、租户、凭证管理或统一工具执行服务。后续修改协议能力、端点、工具参数或 Skills 时，必须同步更新本指南和自动化测试。

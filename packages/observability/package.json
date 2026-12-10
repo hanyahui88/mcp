@@ -1,0 +1,23 @@
+{
+  "name": "@mcp/observability",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pino 结构化日志、OpenTelemetry 分布式追踪与请求上下文",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "1.9.0",
+    "@opentelemetry/exporter-trace-otlp-http": "0.223.2",
+    "@opentelemetry/resources": "2.12.1",
+    "@opentelemetry/sdk-node": "0.223.2",
+    "pino": "9.6.0"
+  }
+}

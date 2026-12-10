@@ -361,6 +361,13 @@ Trace 跨 MCP Server → Web 内部 API → Connector → Worker 传播。外部
 
 初期使用 Pino 和 OpenTelemetry 标准；Prometheus/Grafana 按运维环境决定。
 
+INF-03 落地约束：
+- Pino 输出 JSON Lines；统一注入 service、environment、requestId、traceId、spanId；日志字段递归脱敏并启用 Pino redact。
+- OpenTelemetry SDK 在 Web、MCP Server、Worker 进程初始化；HTTP 入口创建 Server Span，W3C Trace Context 通过 `traceparent` 提取和传播。
+- Trace 使用 OTLP/HTTP Exporter；通过 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`（完整 traces URL）或 `OTEL_EXPORTER_OTLP_ENDPOINT`（自动追加 `/v1/traces`）启用导出。Collector 未配置时不阻止服务启动。
+- Collector 认证 Header 使用 `OTEL_EXPORTER_OTLP_TRACES_HEADERS` 或 `OTEL_EXPORTER_OTLP_HEADERS`；环境变量中的 Header/密钥不得写入日志。
+- 当前阶段手动创建 HTTP Server Span；后续接入数据库、Redis、Provider 和 Connector 时，应按实际边界增加 instrumentation 与业务 Span，不得伪造未采集的调用指标。
+
 ## 12. 缓存与一致性
 
 Redis 用于 BullMQ、限流、短期非敏感缓存和必要协调。可缓存已发布 Tool Schema、OIDC JWKS、连接健康状态等。

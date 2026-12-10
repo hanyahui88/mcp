@@ -5,11 +5,14 @@
   "type": "module",
   "description": "独立 MCP 协议服务",
   "scripts": {
-    "dev": "cd ../.. && bunx tsx watch apps/mcp-server/src/index.ts",
+    "dev": "cd ../.. && bun run --cwd packages/config build && bun run --cwd packages/contracts build && bun run --cwd packages/observability build && bunx tsx watch apps/mcp-server/src/index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "cd ../.. && node apps/mcp-server/dist/index.js"
   },
   "dependencies": {
+    "@mcp/config": "workspace:*",
+    "@mcp/contracts": "workspace:*",
+    "@mcp/observability": "workspace:*",
     "@modelcontextprotocol/express": "2.0.2",
     "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/server": "2.4.0",
