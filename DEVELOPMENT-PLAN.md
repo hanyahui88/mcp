@@ -66,7 +66,7 @@
 - **验收标准：** 本地和 CI 使用 Node 24；干净环境可执行 `bun install --frozen-lockfile`；Docker build 成功；仓库只维护 `bun.lock`；原有 MCP/Runtime 启动行为不回退。
 - **测试要求：** Bun 安装、构建、现有测试、Docker 构建和 CI 全流程。
 - **前置依赖任务：** 无。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 正在开发（实现与 CI 验证已通过，等待 PR 审查/合并验收）
 
 #### INF-02：单仓库 Workspace 与应用边界搭建
 
