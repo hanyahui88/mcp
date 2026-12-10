@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parseBaseConfig, parseMcpServerConfig, ConfigurationError } from "../packages/config/src/index.ts";
 import { ApplicationError, toErrorResponse } from "../packages/contracts/src/errors.ts";
-import { getPropagationHeaders, getRequestContext, logger, runWithRequestContext } from "../packages/observability/src/index.ts";
+import { createRequestContextFromHeaders, getPropagationHeaders, getRequestContext, logger, runWithRequestContext, sanitizeLogFields } from "../packages/observability/src/index.ts";
 
 test("base config applies safe defaults and validates log level", () => {
   const config = parseBaseConfig("worker", {});
@@ -50,4 +50,31 @@ test("request context produces propagation headers", () => {
 test("logger exposes stable JSON logging methods", () => {
   assert.equal(typeof logger.info, "function");
   assert.equal(typeof logger.error, "function");
+});
+
+test("request context rejects malformed external identifiers", () => {
+  const context = createRequestContextFromHeaders({
+    get(name) {
+      if (name === "x-request-id") return "bad id with spaces";
+      if (name === "traceparent") return "invalid";
+      return null;
+    }
+  }, "web");
+  assert.match(context.requestId, /^[0-9a-f-]{36}$/);
+  assert.match(context.traceId, /^[0-9a-f]{32}$/);
+  assert.match(context.spanId, /^[0-9a-f]{16}$/);
+});
+
+test("structured log fields redact secrets recursively", () => {
+  const sanitized = sanitizeLogFields({
+    tenantId: "tenant-1",
+    token: "do-not-log",
+    nested: { apiKey: "also-secret", status: "ok" }
+  });
+  assert.deepEqual(sanitized, {
+    tenantId: "tenant-1",
+    token: "[REDACTED]",
+    nested: { apiKey: "[REDACTED]", status: "ok" }
+  });
+  assert.equal(JSON.stringify(sanitized).includes("do-not-log"), false);
 });
