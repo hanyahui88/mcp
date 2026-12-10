@@ -108,7 +108,7 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
       assert.equal(hiddenUpdate.length, 0);
       await assert.rejects(
         tx.execute(sql`insert into tenant_members (tenant_id, user_id, role) values (${tenantB}, ${userB}, 'member')`),
-        (error: unknown) => (error as { code?: string }).code === "42501"
+        (error: unknown) => (error as { cause?: { code?: string } }).cause?.code === "42501"
       );
     });
 
