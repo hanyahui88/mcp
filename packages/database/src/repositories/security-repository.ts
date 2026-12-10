@@ -24,7 +24,7 @@ export class ConnectionCredentialRepository {
   }
   setStatus(id: string, status: "pending_validation" | "active" | "invalid" | "expired" | "revoked") {
     return this.tx.update(connectionCredentials).set({
-      status, revokedAt: status === "revoked" ? new Date() : null, updatedAt: new Date()
+      status, revokedAt: status === "revoked" ? new Date() : null, lastValidatedAt: status === "active" ? new Date() : undefined, updatedAt: new Date()
     }).where(and(eq(connectionCredentials.id, id), eq(connectionCredentials.tenantId, this.tenantId))).returning();
   }
   async bindPersonalCredential(input: Omit<typeof userCredentialBindings.$inferInsert, "tenantId">) {
@@ -74,7 +74,8 @@ export class ModelProviderRepository {
 /** MCP OAuth 元数据仓储；实际 OAuth 授权码、访问令牌和刷新令牌由成熟身份平台管理。 */
 export class McpAuthorizationRepository {
   constructor(private readonly tx: TenantTransaction, private readonly tenantId: string) {}
-  createTenantClient(input: Omit<typeof mcpClients.$inferInsert, "tenantId" | "ownerScope">) {
+  async createTenantClient(input: Omit<typeof mcpClients.$inferInsert, "tenantId" | "ownerScope">) {
+    await assertTenantExists(this.tx, this.tenantId);
     return this.tx.insert(mcpClients).values({ ...input, ownerScope: "tenant", tenantId: this.tenantId }).returning();
   }
   listVisibleClients() {
@@ -84,6 +85,7 @@ export class McpAuthorizationRepository {
     ));
   }
   async createAuthorization(input: Omit<typeof oauthAuthorizations.$inferInsert, "tenantId">) {
+    await assertTenantExists(this.tx, this.tenantId);
     await assertUserExists(this.tx, input.userId);
     const client = await this.tx.select({ id: mcpClients.id }).from(mcpClients).where(and(
       eq(mcpClients.id, input.mcpClientId),
