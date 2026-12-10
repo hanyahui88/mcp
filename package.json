@@ -24,7 +24,8 @@
     "db:generate": "drizzle-kit generate --config=drizzle.config.ts",
     "db:migrate": "bun run --cwd packages/database migrate",
     "db:test:create": "bun run --cwd packages/database test-db:create",
-    "db:test:drop": "bun run --cwd packages/database test-db:drop"
+    "db:test:drop": "bun run --cwd packages/database test-db:drop",
+    "db05:inventory": "node --import tsx scripts/db05/inventory.ts"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.4.0",
