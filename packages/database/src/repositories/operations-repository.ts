@@ -87,9 +87,9 @@ export class OutboxRepository {
     return this.tx.update(outboxEvents).set({ status: "published", publishedAt: new Date() })
       .where(and(eq(outboxEvents.id, id), eq(outboxEvents.tenantId, this.tenantId), eq(outboxEvents.status, "processing"))).returning();
   }
-  markFailed(id: string, message: string, retryAt: Date, maxAttempts = 10) {
+  markFailed(id: string, message: string, retryAt: Date, attempts: number, maxAttempts = 10) {
     return this.tx.update(outboxEvents).set({
-      status: maxAttempts <= 1 ? "dead" : "pending", attempts: 1, lastError: message, availableAt: retryAt
+      status: attempts >= maxAttempts ? "dead" : "pending", attempts, lastError: message, availableAt: retryAt
     }).where(and(eq(outboxEvents.id, id), eq(outboxEvents.tenantId, this.tenantId), eq(outboxEvents.status, "processing"))).returning();
   }
 }
