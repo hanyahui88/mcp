@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { config } from "./config.js";
+import { ApplicationError } from "@mcp/contracts";
 
 export interface UploadedFile {
   fileId: string;
@@ -33,9 +34,9 @@ export class FileStorage {
 
   async store(originalName: string | undefined, bytes: Buffer): Promise<UploadResult> {
     await this.cleanupExpired();
-    if (bytes.length === 0) throw new Error("上传文件不能为空。");
-    if (!originalName?.trim()) throw new Error("缺少文件名。");
-    if (bytes.length > config.upload.maxFileSizeBytes) throw new Error("文件大小超过限制。");
+    if (bytes.length === 0) throw new ApplicationError("VALIDATION_ERROR", "上传文件不能为空。");
+    if (!originalName?.trim()) throw new ApplicationError("VALIDATION_ERROR", "缺少文件名。");
+    if (bytes.length > config.upload.maxFileSizeBytes) throw new ApplicationError("PAYLOAD_TOO_LARGE", "文件大小超过限制。");
 
     const safeName = path.posix.basename(originalName.replaceAll("\\", "/")).replace(/[\r\n\0]/g, "");
     // 上传层不限制文件扩展名或文件签名：允许 Excel、ZIP 及其他业务文件。
@@ -53,11 +54,11 @@ export class FileStorage {
   async get(fileId: string): Promise<{ file: UploadedFile; bytes: Buffer }> {
     await this.cleanupExpired();
     const file = this.files.get(fileId);
-    if (!file) throw new Error("文件不存在或已过期，请重新上传。");
+    if (!file) throw new ApplicationError("NOT_FOUND", "文件不存在或已过期，请重新上传。");
     const fileStat = await stat(file.path).catch(() => null);
     if (!fileStat?.isFile()) {
       this.files.delete(fileId);
-      throw new Error("服务端临时文件不存在，请重新上传。");
+      throw new ApplicationError("NOT_FOUND", "服务端临时文件不存在，请重新上传。");
     }
     return { file, bytes: await readFile(file.path) };
   }
