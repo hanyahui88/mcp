@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { config } from "./config.js";
 import { ApplicationError } from "@mcp/contracts";
@@ -22,14 +22,16 @@ export interface UploadResult {
 export class FileStorage {
   private readonly files = new Map<string, UploadedFile>();
 
+  constructor(
+    private readonly storageDirectory: string = config.upload.storageDirectory
+  ) {}
+
   async initialize(): Promise<void> {
-    await mkdir(config.upload.storageDirectory, { recursive: true });
-    // Metadata is in-memory in this migration. Files from a previous process
-    // cannot be referenced safely, so remove these orphaned files at startup.
-    const entries = await readdir(config.upload.storageDirectory, { withFileTypes: true });
-    await Promise.all(entries.filter((entry) => entry.isFile()).map((entry) =>
-      rm(path.join(config.upload.storageDirectory, entry.name), { force: true })
-    ));
+    await mkdir(this.storageDirectory, { recursive: true });
+    // Do not delete files during startup. The in-memory metadata Map is empty
+    // after a restart, so the process cannot prove that any existing file is
+    // expired or disposable. Unknown files are deliberately preserved until a
+    // persistent metadata/index and an explicit orphan-retention policy exist.
   }
 
   async store(originalName: string | undefined, bytes: Buffer): Promise<UploadResult> {
@@ -43,7 +45,7 @@ export class FileStorage {
     // 后端是否支持具体文件类型，由实际导入接口负责校验和反馈。
     const extension = path.extname(safeName).toLowerCase().replace(/[^.a-z0-9_-]/g, "");
     const fileId = randomUUID();
-    const filePath = path.join(config.upload.storageDirectory, fileId + extension);
+    const filePath = path.join(this.storageDirectory, fileId + extension);
     const expiresAt = new Date(Date.now() + config.upload.fileTtlMs);
     await writeFile(filePath, bytes, { flag: "wx", mode: 0o600 });
     this.files.set(fileId, { fileId, originalName: safeName, path: filePath, sizeBytes: bytes.length, expiresAt });
@@ -77,7 +79,6 @@ export class FileStorage {
     timer.unref();
     return timer;
   }
-
 }
 
 export const fileStorage = new FileStorage();
