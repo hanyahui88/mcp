@@ -43,11 +43,10 @@ function requireText(value: unknown, field: string, maxLength: number): string {
   if (typeof value !== "string") {
     throw new DomainError("INVALID_TENANT_CONTEXT", `Tenant context ${field} is invalid`);
   }
-  const normalized = value.trim();
-  if (!normalized || normalized.length > maxLength) {
+  if (!value || value.trim() !== value || value.length > maxLength) {
     throw new DomainError("INVALID_TENANT_CONTEXT", `Tenant context ${field} is invalid`);
   }
-  return normalized;
+  return value;
 }
 
 /**
@@ -70,7 +69,7 @@ export function createTenantContext(input: TenantContextInput): TenantContext {
   if (issuerUrl.protocol !== "https:" && !(issuerUrl.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(issuerUrl.hostname))) {
     throw new DomainError("INVALID_TENANT_CONTEXT", "Tenant context issuer must use HTTPS");
   }
-  if (!issuerUrl.hostname || issuerUrl.username || issuerUrl.password || issuerUrl.hash) {
+  if (!issuerUrl.hostname || issuerUrl.username || issuerUrl.password || issuerUrl.search || issuerUrl.hash) {
     throw new DomainError("INVALID_TENANT_CONTEXT", "Tenant context issuer URL is invalid");
   }
 
