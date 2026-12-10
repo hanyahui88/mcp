@@ -24,6 +24,14 @@
     "./integrity": {
       "types": "./dist/integrity.d.ts",
       "import": "./dist/integrity.js"
+    },
+    "./repositories/business-connections": {
+      "types": "./dist/repositories/business-connection-repository.d.ts",
+      "import": "./dist/repositories/business-connection-repository.js"
+    },
+    "./repositories/tools": {
+      "types": "./dist/repositories/tool-repository.d.ts",
+      "import": "./dist/repositories/tool-repository.js"
     }
   },
   "scripts": {
