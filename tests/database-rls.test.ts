@@ -9,6 +9,7 @@ import { withTenantContext, withUserContext } from "../packages/database/src/ten
 import { BusinessConnectionRepository } from "../packages/database/src/repositories/business-connection-repository.js";
 import { ToolRepository } from "../packages/database/src/repositories/tool-repository.js";
 import { TaskRepository, FileRepository, IdempotencyRepository, OutboxRepository, AuditLogRepository, UsageRepository, QuotaRepository } from "../packages/database/src/repositories/operations-repository.js";
+import { ConnectionCredentialRepository, ModelProviderRepository, McpAuthorizationRepository } from "../packages/database/src/repositories/security-repository.js";
 
 const databaseUrl = process.env.DATABASE_URL_TEST;
 
@@ -198,6 +199,50 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
       new BusinessConnectionRepository(tx, tenantB).getById(connectionA)
     );
     assert.equal(hiddenConnection.length, 0);
+
+    const securityRecords = await withTenantContext(connection.db, tenantA, async (tx) => {
+      const credentialRepo = new ConnectionCredentialRepository(tx, tenantA);
+      const credential = (await credentialRepo.create({
+        connectionId: connectionA, ownerUserId: userA, credentialScope: "personal",
+        secretCiphertext: Buffer.from([1, 2, 3]), secretNonce: Buffer.from([4, 5, 6]),
+        secretTag: Buffer.from([7, 8, 9]), encryptedDek: Buffer.from([10, 11, 12]),
+        kmsKeyId: "kms/test-key", keyVersion: "v1", algorithmVersion: "aead-v1", status: "active"
+      }))[0]!;
+      assert.equal((await credentialRepo.bindPersonalCredential({
+        connectionId: connectionA, userId: userA, credentialId: credential.id, status: "active"
+      })).length, 1);
+
+      const providerRepo = new ModelProviderRepository(tx, tenantA);
+      const provider = (await providerRepo.createConfig({
+        provider: "openai", displayName: "DB-04 Provider", model: "test-model", enabled: true,
+        isDefault: true, personalFallbackPolicy: "disabled", timeoutMs: 60000,
+        createdBy: userA
+      }))[0]!;
+      const providerCredential = (await providerRepo.createCredential({
+        providerConfigId: provider.id, ownerUserId: null, credentialScope: "tenant_shared",
+        secretCiphertext: Buffer.from([1]), secretNonce: Buffer.from([2]), secretTag: Buffer.from([3]),
+        encryptedDek: Buffer.from([4]), kmsKeyId: "kms/test-key", keyVersion: "v1",
+        algorithmVersion: "aead-v1", status: "pending_validation"
+      }))[0]!;
+
+      const mcpRepo = new McpAuthorizationRepository(tx, tenantA);
+      const client = (await mcpRepo.createTenantClient({
+        externalClientId: `db04-test-${process.pid}`, clientName: "DB-04 Test MCP Client",
+        registrationType: "pre_registered", redirectUris: [], status: "active"
+      }))[0]!;
+      const authorization = (await mcpRepo.createAuthorization({
+        userId: userA, mcpClientId: client.id, authorizationServerIssuer: "https://issuer.example.test",
+        resourceAudience: "https://mcp.example.test", scopes: ["tools:read"],
+        expiresAt: new Date(Date.now() + 60_000)
+      }))[0]!;
+      return { providerCredentialId: providerCredential.id, authorizationId: authorization.id };
+    });
+    const hiddenSecurity = await withTenantContext(connection.db, tenantB, async (tx) => ({
+      providerCredentials: await tx.execute(sql`select id from model_provider_credentials where id = ${securityRecords.providerCredentialId}`),
+      oauthAuthorizations: await tx.execute(sql`select id from oauth_authorizations where id = ${securityRecords.authorizationId}`)
+    }));
+    assert.equal(hiddenSecurity.providerCredentials.length, 0);
+    assert.equal(hiddenSecurity.oauthAuthorizations.length, 0);
 
     const tenantToolId = await withTenantContext(connection.db, tenantA, async (tx) => {
       const repository = new ToolRepository(tx, tenantA);
