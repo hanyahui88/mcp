@@ -6,6 +6,7 @@ import {
   createProtectedResourceMetadata
 } from "../apps/mcp-server/src/auth/auth0.js";
 import { requiredScopesForMcpBody } from "../apps/mcp-server/src/auth/middleware.js";
+import { ConfigurationError, parseMcpServerConfig } from "../packages/config/src/index.js";
 
 const issuer = "https://example-test.us.auth0.com/";
 const resource = "http://127.0.0.1:8081/mcp";
@@ -101,4 +102,28 @@ test("maps MCP tool discovery and execution to separate scopes", () => {
     { method: "tools/list" },
     { method: "tools/call" }
   ]), ["tools:read", "tools:call"]);
+});
+
+test("requires both OAuth issuer and resource when either is configured", () => {
+  assert.throws(() => parseMcpServerConfig({
+    NODE_ENV: "development",
+    MCP_AUTH_ISSUER_URL: issuer
+  }), ConfigurationError);
+});
+
+test("requires OAuth resource authentication in production", () => {
+  assert.throws(() => parseMcpServerConfig({
+    NODE_ENV: "production"
+  }), ConfigurationError);
+});
+
+test("parses complete Auth0 resource configuration", () => {
+  const config = parseMcpServerConfig({
+    NODE_ENV: "production",
+    MCP_AUTH_ISSUER_URL: issuer,
+    MCP_AUTH_RESOURCE_URL: resource
+  });
+  assert.equal(config.mcpOAuth?.issuerUrl, issuer);
+  assert.equal(config.mcpOAuth?.resourceUrl, resource);
+  assert.deepEqual(config.mcpOAuth?.requiredScopes, ["tools:read", "tools:call"]);
 });
