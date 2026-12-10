@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -35,7 +35,7 @@ test("FileStorage.initialize creates a missing storage directory", async () => {
   try {
     const storage = new FileStorage(storageDirectory);
     await storage.initialize();
-    assert.deepEqual(await import("node:fs/promises").then(({ stat }) => stat(storageDirectory).then((value) => value.isDirectory())), true);
+    assert.equal((await stat(storageDirectory)).isDirectory(), true);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
