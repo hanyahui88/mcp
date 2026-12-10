@@ -5,7 +5,7 @@ import { sql } from "../packages/database/src/index.js";
 import { createDatabase } from "../packages/database/src/client.js";
 import { runMigrations } from "../packages/database/src/migrations.js";
 import { assertTenantExists, assertTenantMemberExists, assertUserExists, inspectIdentityTenantIntegrity } from "../packages/database/src/integrity.js";
-import { withTenantContext } from "../packages/database/src/tenant-context.js";
+import { withTenantContext, withUserContext } from "../packages/database/src/tenant-context.js";
 
 const databaseUrl = process.env.DATABASE_URL_TEST;
 
@@ -85,6 +85,17 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
       sql`select count(*)::integer as count from tenants`
     );
     assert.equal(Number(missingContext[0]?.count), 0);
+
+    // 租户尚未选定时，用户上下文只能读取自己的成员关系，不能读取租户主体或他人成员。
+    const ownMemberships = await withUserContext(connection.db, userA, async (tx) => {
+      const ownRows = await tx.execute(sql`select tenant_id, user_id from tenant_members`);
+      const tenantRows = await tx.execute(sql`select id from tenants`);
+      return { members: ownRows.map((row) => ({ tenantId: String(row.tenant_id), userId: String(row.user_id) })), tenants: tenantRows.length };
+    });
+    assert.deepEqual(ownMemberships.members, [{ tenantId: tenantA, userId: userA }]);
+    assert.equal(ownMemberships.tenants, 0);
+    const afterUserContext = await connection.db.execute(sql`select id from tenant_members`);
+    assert.equal(afterUserContext.length, 0);
 
     const visibleA = await withTenantContext(connection.db, tenantA, async (tx) => {
       await assertUserExists(tx, userA);
