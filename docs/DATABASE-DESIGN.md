@@ -5,7 +5,7 @@
 - 数据库：PostgreSQL
 - ORM/迁移：Drizzle ORM（DB-01 连接层、DB-02 身份租户 Schema、DB-03 RLS 与事务上下文已实现）
 - 对象存储：ObjectStorage Provider 抽象；支持阿里云 OSS、AWS S3、Cloudflare R2（部署配置选择）
-- 状态：DB-02 身份租户表、DB-03 RLS 已落地；DB-04 两批 SaaS 核心 Schema、迁移、RLS 和 Repository 已实现，等待完整 CI 验收
+- 状态：DB-02 身份租户表、DB-03 RLS、DB-04 SaaS 核心 Schema / Migration / RLS / Repository 均已实现并通过 Required CI Gate；DB-04 已随 PR #13 合并
 
 ## 1. 设计原则
 
