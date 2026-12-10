@@ -94,7 +94,8 @@ export const modelProviderConfigs = pgTable("model_provider_configs", {
   index("model_provider_configs_tenant_enabled_idx").on(t.tenantId, t.enabled),
   uniqueIndex("model_provider_configs_default_uidx").on(t.tenantId).where(sql`${t.isDefault} = true`),
   check("model_provider_configs_fallback_check", sql`${t.personalFallbackPolicy} in ('disabled','tenant_shared_if_personal_absent')`),
-  check("model_provider_configs_timeout_check", sql`${t.timeoutMs} between 1000 and 300000`)
+  check("model_provider_configs_timeout_check", sql`${t.timeoutMs} between 1000 and 300000`),
+  check("model_provider_configs_output_check", sql`${t.maxOutputTokens} is null or ${t.maxOutputTokens} > 0`)
 ]);
 
 /** BYOK Provider 凭证密文；个人凭证无效时绝不静默回退租户共享凭证。 */
