@@ -152,7 +152,7 @@
 - **验收标准：** 所有已批准核心表均有 Schema、Migration、中文 COMMENT、索引和 Repository；数据库注释检查纳入 CI。
 - **测试要求：** Repository 单测/集成测试、RLS 测试、约束测试、迁移升级/回滚演练。
 - **前置依赖任务：** DB-03。
-- **当前状态：** [进行中] 第一批连接/凭证/Provider/Tool/MCP OAuth Schema、迁移、中文 COMMENT、RLS 与基础 Repository 已提交 PR；任务/文件/审计/用量/Outbox 等剩余模型继续分批实现与验收。
+- **当前状态：** [进行中] 两批共 23 张表、两份迁移、中文 COMMENT、无物理外键、租户 RLS、平台共享数据读取策略及 9 个 Repository 已实现；等待修复后的 Required CI Gate 完整验收。
 
 #### DB-05：现有数据盘点、迁移与回滚方案
 
