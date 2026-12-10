@@ -18,6 +18,7 @@ jobs:
     name: Lint, typecheck and regression tests
     runs-on: ubuntu-latest
     env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/mcp_test
       DATABASE_URL_TEST: postgres://postgres:postgres@localhost:5432/mcp_test
     services:
       postgres:
@@ -51,6 +52,8 @@ jobs:
         run: bun run build:shared
       - name: Type check all Workspaces
         run: bun run typecheck
+      - name: Apply Drizzle migrations to the empty PostgreSQL test database
+        run: bun run db:migrate
       - name: Build all Workspaces and run regression tests
         run: bun run test
       - name: Verify lint gate rejects invalid source
