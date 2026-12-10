@@ -48,20 +48,20 @@ export function parseBaseConfig(
 
 const mcpSchema = baseSchema.extend({
   HOST: z.string().trim().min(1).default("127.0.0.1"),
-  PORT: positiveInteger.default("8081"),
+  PORT: positiveInteger.default(8081),
   ALLOWED_HOSTS: z.string().default(""),
   WAREHOUSE_API_BASE_URL: z.string().url().default("http://127.0.0.1:30600"),
   WAREHOUSE_API_BATCH_IMPORT_PATH: z.string().startsWith("/").default("/warehouse/warehouse/batchImport"),
   WAREHOUSE_IMPORT_FILE_FIELD: z.string().trim().min(1).default("file"),
   WAREHOUSE_IMPORT_TYPE_FIELD: z.string().trim().min(1).default("type"),
-  WAREHOUSE_API_TIMEOUT_MS: positiveInteger.default("600000"),
+  WAREHOUSE_API_TIMEOUT_MS: positiveInteger.default(600000),
   WAREHOUSE_IMPORT_USER_ID: z.string().default(""),
   WAREHOUSE_IMPORT_AGENCY_ID: z.string().default(""),
   WAREHOUSE_IMPORT_AGENCY_NAME: z.string().default(""),
   UPLOAD_STORAGE_DIRECTORY: z.string().trim().min(1).default("./data/uploads"),
-  UPLOAD_MAX_FILE_SIZE_BYTES: positiveInteger.default("20971520"),
-  UPLOAD_FILE_TTL_MS: positiveInteger.default("7200000"),
-  UPLOAD_CLEANUP_INTERVAL_MS: positiveInteger.default("600000")
+  UPLOAD_MAX_FILE_SIZE_BYTES: positiveInteger.default(20971520),
+  UPLOAD_FILE_TTL_MS: positiveInteger.default(7200000),
+  UPLOAD_CLEANUP_INTERVAL_MS: positiveInteger.default(600000)
 });
 
 /** MCP Server 完整配置；保留原有默认值和相对路径语义。 */
