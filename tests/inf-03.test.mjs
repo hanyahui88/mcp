@@ -103,7 +103,7 @@ test("configuration errors do not echo invalid secret values", () => {
   );
 });
 
-test("OpenTelemetry creates a server span and propagates the W3C trace context", () => {
+test("OpenTelemetry creates a server span and propagates the W3C trace context across async work", async () => {
   const traceId = "0123456789abcdef0123456789abcdef";
   const parentSpanId = "0123456789abcdef";
   const headers = {
@@ -115,13 +115,17 @@ test("OpenTelemetry creates a server span and propagates the W3C trace context",
   };
   const request = createRequestContextFromHeaders(headers, "test-service", "x-request-id", "test");
   let propagated = {};
-  runWithRequestSpan(
+  await runWithRequestSpan(
     request,
     "GET /test",
     headers,
     { "http.request.method": "GET", "url.path": "/test" },
-    () => { propagated = getPropagationHeaders(); }
+    async () => {
+      await Promise.resolve();
+      propagated = getPropagationHeaders();
+    }
   );
+
   assert.equal(propagated["x-request-id"], "otel-test-request");
   assert.match(propagated.traceparent, /^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
   assert.equal(propagated.traceparent.slice(3, 35), traceId);
