@@ -10,12 +10,13 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
 import { config } from "./config.js";
 import { ApplicationError, toErrorResponse } from "@mcp/contracts";
-import { configureLogger, createRequestContextMiddleware, getRequestContext, logger } from "@mcp/observability";
+import { configureLogger, createRequestContextMiddleware, getRequestContext, logger, startTelemetry } from "@mcp/observability";
 import { fileStorage } from "./file-storage.js";
 import { createMcpServer } from "./mcp-server.js";
 import { tokenStorage } from "./token-storage.js";
 
 configureLogger(config.logLevel);
+startTelemetry(config.serviceName, config.environment);
 let isReady = false;
 await fileStorage.initialize();
 await tokenStorage.initialize();
