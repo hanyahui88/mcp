@@ -142,3 +142,15 @@ DB-04 现已覆盖任务、任务尝试、文件元数据、幂等记录、事�
 - MCP Server 启动时，`FileStorage.initialize()` 只创建上传目录；不会删除目录中的普通文件或子目录。
 - 进程内文件元数据在重启后丢失，旧 fileId 不可恢复；遗留文件保留为孤立文件，不能仅因当前进程没有索引就认定其已过期。
 - 定时清理只处理当前进程 Map 中登记且过期的文件。持久化文件索引和孤立文件审批清理机制尚未完成前，不得增加启动目录扫描删除逻辑。
+
+
+## 领域核心与跨应用契约（BE-01）
+
+- `@mcp/core` 只包含框架无关的领域类型、领域错误和 Ports；不得依赖 Next.js、Express、MCP SDK、Drizzle、PostgreSQL、Redis、BullMQ 或云厂商 SDK。
+- `TenantContext` 由已完成身份认证、OAuth 授权和租户成员关系校验的可信服务端边界创建。领域工厂只验证结构、Issuer URL、Scope、请求 ID 和有效期，不执行 OIDC/OAuth 签名验证；未经认证的 HTTP/模型输入不得直接传给该工厂。
+- TenantContext 使用 `issuer + platformSubject` 表达 OIDC 的 `issuer + subject` 唯一身份映射；`expiresAt` 使用 Unix epoch 毫秒，调用应用服务前必须检查上下文未过期。
+- `@mcp/contracts` 使用 Zod 提供跨进程 DTO Schema。TenantContext DTO 的 `expiresAt` 使用 ISO 8601 字符串；传输层负责与领域时间戳转换。
+- `ToolExecutionCommandSchema` 对顶层字段采用 strict 校验，并拒绝调用方在工具参数中提交 `tenantId`、`userId`、`clientId`、`authorizationId`、`credentialId`、`providerCredentialId`、`connectionId`、`baseUrl`、`Authorization` 和 `Cookie`。
+- `ToolExecutionService` 是统一执行应用服务的 Port。MCP Server、Web Runtime 和 Worker 传入可信 TenantContext 与业务工具命令；本阶段只定义接口，不实现授权、凭证解析、Connector、审计或实际执行逻辑。
+- 领域错误不携带 HTTP 状态或框架对象；由外层应用/传输适配器映射到 `@mcp/contracts` 的稳定错误响应。
+- BE-01 自动化测试覆盖 TenantContext 格式/过期、工具调用契约、保留字段拒绝和 core 依赖边界。

@@ -61,6 +61,9 @@
     "packages/contracts": {
       "name": "@mcp/contracts",
       "version": "1.0.0",
+      "dependencies": {
+        "zod": "4.6.7",
+      },
     },
     "packages/core": {
       "name": "@mcp/core",
