@@ -485,3 +485,10 @@ Mock、集成、真实 Provider API E2E 和真实业务系统 E2E 分开报告�
 8. OSS、AWS S3、Cloudflare R2 的 API 能力、Endpoint/Region、签名 URL、分段上传、生命周期、加密、费用和数据删除策略；Provider 能力差异及切换/迁移方案。
 
 这些是设计落地前置验证项，不代表本次已经实现或通过。
+
+
+## 数据库与 API 契约落地约束（V2.7 文档修订）
+
+数据库访问层遵循 `docs/DATABASE-DESIGN.md` 与 ADR-005：不创建物理外键；关联完整性由应用服务事务校验、租户一致性校验、唯一约束和巡检保障。所有 PostgreSQL 表和字段必须维护中文 COMMENT，Drizzle Schema 与 Migration 同步。
+
+API 层遵循 `docs/API-DESIGN.md`：接口进入实现前必须具有完整 OpenAPI 3.x 请求/响应契约，明确 Path/Query/Header/Body 参数、字段约束、认证授权、成功响应、错误响应、幂等和安全行为；路由清单不能替代接口契约。
