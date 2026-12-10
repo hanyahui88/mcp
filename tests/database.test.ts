@@ -26,6 +26,7 @@ test("database config validates PostgreSQL URL and pool bounds without exposing 
 
 const testDatabaseUrl = process.env.DATABASE_URL_TEST;
 const identityTables = ["users", "external_identities", "tenants", "tenant_members", "tenant_invitations", "business_connections", "connection_credentials", "user_credential_bindings", "model_provider_configs", "model_provider_credentials", "tools", "tool_versions", "tool_publications", "mcp_clients", "oauth_authorizations"];
+const tenantScopedTables = identityTables.filter((name) => name !== "users" && name !== "external_identities");
 
 test("PostgreSQL connection, transaction rollback and failed migration rollback", {
   skip: !testDatabaseUrl
