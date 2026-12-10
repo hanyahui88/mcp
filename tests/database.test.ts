@@ -65,7 +65,7 @@ test("PostgreSQL connection, transaction rollback and Drizzle migrations", {
     assert.ok(migrationTable[0]?.relation);
 
     await assert.rejects(
-      migrate(connection.db, {
+      runMigrations(connection.db, {
         migrationsFolder: resolve(process.cwd(), "tests/fixtures/database-migrations-failure"),
         migrationsSchema: failureSchemaName
       })
