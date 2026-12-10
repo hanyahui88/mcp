@@ -63,7 +63,26 @@ const mcpSchema = baseSchema.extend({
   UPLOAD_STORAGE_DIRECTORY: z.string().trim().min(1).default("./data/uploads"),
   UPLOAD_MAX_FILE_SIZE_BYTES: positiveInteger.default(20971520),
   UPLOAD_FILE_TTL_MS: positiveInteger.default(7200000),
-  UPLOAD_CLEANUP_INTERVAL_MS: positiveInteger.default(600000)
+  UPLOAD_CLEANUP_INTERVAL_MS: positiveInteger.default(600000),
+  MCP_AUTH_ISSUER_URL: z.string().url().refine((value) => new URL(value).protocol === "https:", "必须使用 HTTPS").optional(),
+  MCP_AUTH_RESOURCE_URL: z.string().url().optional()
+}).superRefine((value, context) => {
+  const hasIssuer = Boolean(value.MCP_AUTH_ISSUER_URL);
+  const hasResource = Boolean(value.MCP_AUTH_RESOURCE_URL);
+  if (hasIssuer !== hasResource) {
+    context.addIssue({
+      code: "custom",
+      path: [hasIssuer ? "MCP_AUTH_RESOURCE_URL" : "MCP_AUTH_ISSUER_URL"],
+      message: "启用 MCP OAuth 时必须同时配置 Issuer 和 Resource URL"
+    });
+  }
+  if (value.NODE_ENV === "production" && !hasIssuer) {
+    context.addIssue({
+      code: "custom",
+      path: ["MCP_AUTH_ISSUER_URL"],
+      message: "生产环境必须启用 MCP OAuth Resource Server 认证"
+    });
+  }
 });
 
 /** MCP Server 完整配置；保留原有默认值和相对路径语义。 */
@@ -94,6 +113,13 @@ export function parseMcpServerConfig(env: NodeJS.ProcessEnv = process.env, cwd =
       }
     },
     auth: { credentialsDirectory: path.resolve(cwd, "./data/credentials") },
+    mcpOAuth: value.MCP_AUTH_ISSUER_URL && value.MCP_AUTH_RESOURCE_URL
+      ? {
+        issuerUrl: new URL(value.MCP_AUTH_ISSUER_URL).toString(),
+        resourceUrl: new URL(value.MCP_AUTH_RESOURCE_URL).toString(),
+        requiredScopes: ["tools:read", "tools:call"] as const
+      }
+      : null,
     upload: {
       storageDirectory: path.resolve(cwd, value.UPLOAD_STORAGE_DIRECTORY),
       maxFileSizeBytes: value.UPLOAD_MAX_FILE_SIZE_BYTES,

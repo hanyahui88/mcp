@@ -413,7 +413,7 @@
 - **验收标准：** 能力矩阵、供应商 PoC 和端到端授权结果经确认；至少验证 CIMD 或经批准的预注册方案；错误 Audience、错误 Issuer、过期 Token、撤销授权和 Scope 不足均被拒绝；明确生产可用性与供应商能力限制。
 - **测试要求：** PKCE S256、State / Nonce、Redirect URI、CIMD 元数据校验与缓存、Resource Indicator / Audience、Scope、JWKS 轮换、过期、Introspection / Revocation、Refresh Token Rotation、MCP 客户端兼容和错误 Issuer 测试。
 - **前置依赖任务：** BE-01。
-- **当前状态：** [进行中] 已完成公开资料初筛；已确认托管 SaaS、Auth0 PoC 候选及 Claude Code / Claude Desktop / ChatGPT / 标准 MCP SDK Client 四类客户端范围。PoC 方案见 `docs/AUTH-01-CLIENT-POC.md`；真实联调等待独立 Auth0 测试租户和配置条件。
+- **当前状态：** [进行中] 已完成公开资料初筛；已确认托管 SaaS、Auth0 PoC 候选及 Claude Code / Claude Desktop / ChatGPT / 标准 MCP SDK Client 四类客户端范围。用户已确认独立 Auth0 测试租户、MCP API Identifier、Resource Parameter Compatibility Profile、CIMD Registration 和 `tools:read` / `tools:call` Scope 配置完成。当前分支实现 Auth0 OIDC Discovery/JWKS RS256 Access Token 验证、RFC 9728 Protected Resource Metadata、MCP Bearer 认证与工具读/写 Scope 校验，并补充本地密钥夹具的负向测试；尚未通过 CI、尚未执行 Auth0 真实 Token 联调或四类真实 MCP 客户端兼容性测试。PoC 方案见 `docs/AUTH-01-CLIENT-POC.md`。
 
 #### AUTH-02：平台角色、API Scope 与授权策略
 

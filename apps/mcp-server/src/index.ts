@@ -14,6 +14,8 @@ import { configureLogger, createRequestContextMiddleware, getRequestContext, log
 import { fileStorage } from "./file-storage.js";
 import { createMcpServer } from "./mcp-server.js";
 import { tokenStorage } from "./token-storage.js";
+import { createAuth0TokenVerifier, createProtectedResourceMetadata } from "./auth/auth0.js";
+import { createMcpOAuthMiddleware } from "./auth/middleware.js";
 
 configureLogger(config.logLevel);
 startTelemetry(config.serviceName, config.environment);
@@ -148,8 +150,26 @@ const skillsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 const skills = await loadSkills(skillsDirectory);
 const mcpHandler = createMcpHandler(() => createMcpServer(skills));
 const nodeMcpHandler = toNodeHandler(mcpHandler);
+const mcpOAuthMiddleware: express.RequestHandler = config.mcpOAuth
+  ? createMcpOAuthMiddleware({
+    verifyAccessToken: createAuth0TokenVerifier(config.mcpOAuth),
+    resourceMetadataUrl: new URL(
+      "/.well-known/oauth-protected-resource/mcp",
+      new URL(config.mcpOAuth.resourceUrl).origin
+    ).toString()
+  })
+  : (_req, _res, next) => next();
+
+if (config.mcpOAuth) {
+  const metadata = createProtectedResourceMetadata(config.mcpOAuth);
+  app.get("/.well-known/oauth-protected-resource/mcp", (_req, res) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json(metadata);
+  });
+}
+
 // createMcpExpressApp already runs express.json(); pass the parsed body because the request stream is consumed.
-app.all("/mcp", (req, res) => void nodeMcpHandler(req, res, req.body));
+app.all("/mcp", mcpOAuthMiddleware, (req, res) => void nodeMcpHandler(req, res, req.body));
 
 app.use((
   error: unknown,

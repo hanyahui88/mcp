@@ -3,7 +3,7 @@
 - 评估日期：2026-12-10
 - 基线：`docs/SPEC.md` V2.7、`docs/TECHNICAL-DESIGN.md` V2.7
 - MCP 协议参考：2026-07-28 Authorization / Client Registration
-- 状态：已选择 Auth0 作为托管 SaaS PoC 候选；四类 MCP 客户端范围已确认；真实租户联调待测试租户准备
+- 状态：Auth0 测试租户与 MCP API 基础配置已由用户确认完成；资源服务器验证适配正在实现；真实客户端联调尚未执行
 - 结论边界：本文件是供应商能力初筛，不代表任何供应商已通过本项目真实联调。
 
 ## 1. 重要协议更新
@@ -146,3 +146,29 @@ MCP Server 自身需要发布 Protected Resource Metadata（RFC 9728）；Author
 - PoC 的 Auth0 区域、套餐限制、M2M/API 配额和成本边界。
 
 在这些外部条件具备前，不创建生产身份租户、不配置生产域名、不启用开放 DCR，也不把 Auth0 SDK、Issuer 或租户值写入正式应用配置。
+
+
+## 6. Auth0 测试租户配置确认与代码接入进度
+
+用户已确认以下测试租户配置完成（配置事实来自用户确认，尚未由本仓库自动读取 Auth0 Dashboard 验证）：
+
+- Auth0 托管租户已创建，Issuer 使用该租户的 OIDC Issuer。
+- 独立 MCP API Identifier：`http://127.0.0.1:8081/mcp`。
+- Resource Parameter Compatibility Profile：已开启。
+- Client ID Metadata Document Registration：已开启；开放 DCR 保持关闭。
+- MCP API Permissions：`tools:read`、`tools:call` 已添加。
+- PoC 使用 RS256 签名；正式代码只接受 RS256 Access Token。
+
+当前分支新增资源服务器验证基础：
+- 从配置的 Issuer 执行 OIDC Discovery，并按发现文档获取 JWKS。
+- 只接受 RS256 签名，校验 Issuer、MCP Resource Audience、签名、过期时间和 nbf。
+- 发布 RFC 9728 `/.well-known/oauth-protected-resource/mcp`。
+- `tools/list` 要求 `tools:read`，`tools/call` 要求 `tools:call`；批量 JSON-RPC 请求逐项合并检查所需 Scope。
+- Auth0 配置通过环境变量注入，不将租户 Secret 或 Access Token 放入仓库。
+
+仍未完成/未验证：
+- 本地和 CI 自动化结果尚待 PR CI。
+- Auth0 Discovery / JWKS 真实端点连通性、真实 Access Token Audience 和 Scope 尚未通过本地测试报告确认。
+- JWT Access Token 的即时撤销状态尚未接入在线复核；自包含 JWT 在过期前的撤销传播必须单独验证，不能宣称已支持即时撤销。
+- CIMD 是否被 Auth0 AS Metadata 实际声明，以及 Claude Code、Claude Desktop、ChatGPT、标准 MCP SDK Client 的真实注册/授权/Tool 调用均待逐客户端测试。
+- 本阶段不把 Auth0 Management API Audience 当作 MCP Resource，也不启用开放 DCR。

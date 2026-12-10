@@ -1,6 +1,6 @@
 # AUTH-01：Auth0 MCP 客户端兼容性 PoC 方案
 
-- 状态：测试范围已确认；等待独立 Auth0 测试租户和客户端联调条件
+- 状态：测试范围和 Auth0 Dashboard 基础配置已确认；资源服务器适配进入 CI 验证；真实客户端联调待执行
 - 身份平台候选：Auth0（托管 SaaS）
 - MCP 协议基线：2026-07-28 Authorization / Client Registration
 - 客户端范围：Claude Code、Claude Desktop、ChatGPT、标准 MCP SDK Client
@@ -80,3 +80,31 @@
 - 不采集或保存完整 Authorization Header、完整 Token、Token 前缀/长度/哈希等派生信息。
 - 如需协作排障，只提供脱敏错误码、请求阶段、非敏感配置名称和是否满足字段断言。
 - 测试账户与生产账户隔离；PoC 结束后撤销测试授权并按 Auth0 规则删除临时应用/测试数据。
+
+
+## 8. 当前代码接入与本地启动
+
+在独立测试环境的 MCP Server 配置以下变量（不要提交真实配置文件）：
+
+```dotenv
+MCP_AUTH_ISSUER_URL=https://YOUR_AUTH0_DOMAIN/
+MCP_AUTH_RESOURCE_URL=http://127.0.0.1:8081/mcp
+```
+
+Issuer 必须与 Auth0 OIDC Discovery 文档中的 `issuer` 完全一致；Resource URL 必须与 Auth0 API Identifier 完全一致。两项必须同时配置；两项都留空时，服务保持未启用 OAuth 的既有本地开发行为。启用后，`/mcp` 强制要求 Bearer Access Token，且公开 RFC 9728 Metadata：
+
+```text
+GET http://127.0.0.1:8081/.well-known/oauth-protected-resource/mcp
+```
+
+元数据中的 `resource` 应等于 Auth0 MCP API Identifier，`authorization_servers` 应等于 Auth0 Issuer。工具发现和调用分别要求 `tools:read`、`tools:call`。服务端只记录请求路径、状态码和耗时，不记录 Authorization Header、Token、Claims 或 Token 派生信息。
+
+本地验证只输出是否通过及错误类别，不复制 Token 或任何 Token 派生信息。禁止将 Token 粘贴到聊天、Issue、PR 或终端共享记录。当前自动化测试使用本地生成的 RSA 测试密钥，不代表 Auth0 真实联调。
+
+## 9. 当前实现限制
+
+- 当前资源服务器验证支持 Auth0 RS256 JWT Access Token；不接受 ID Token，因为其 Audience 不匹配 MCP Resource。
+- JWKS 缓存有过期时间，遇到未知 `kid` 会刷新一次，以支持密钥轮换。
+- 尚未接入在线 Introspection / 即时撤销状态复核；JWT 自包含令牌的撤销行为需要在真实 Auth0 PoC 中验证。
+- 当前 Scope 校验覆盖 MCP `tools/list` 与 `tools/call`；后续 AUTH-02 / MCP-01 需进一步统一资源、提示词和其他协议方法的授权矩阵。
+- 真实客户端的 CIMD 支持不能由 Auth0 Dashboard 开关推断，必须检查 AS Metadata 声明并逐个客户端执行。

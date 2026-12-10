@@ -538,3 +538,12 @@ MCP 2026-07-28 已将 DCR 标记为 Deprecated；新实现不得把开放 DCR �
 - OIDC ID Token 只用于身份认证，不得作为 MCP Resource Access Token。
 
 供应商能力若处于 Experimental / Early Access，必须在 AUTH-01 能力矩阵中明确标记，并通过目标 MCP 客户端 PoC；不能把文档中“支持 OAuth/OIDC”直接等同于 MCP 当前版本合规。
+
+
+## 24. AUTH-01 Auth0 Resource Server PoC 接入约束
+
+Auth0 仅作为托管 SaaS PoC 候选，不等于生产身份平台最终批准。MCP Resource Server 使用独立 API Identifier 作为 OAuth Resource/Audience，不得使用 Auth0 Management API Audience。Issuer 从 Auth0 OIDC Discovery 获取并精确匹配，JWKS 仅从该 Issuer 发布的 Discovery 文档中发现；当前 PoC 只接受 RS256 JWT Access Token。
+
+MCP Server 在启用 `MCP_AUTH_ISSUER_URL` 与 `MCP_AUTH_RESOURCE_URL` 两项配置后强制验证 Bearer Access Token，并发布 RFC 9728 Protected Resource Metadata。两项配置必须同时存在；均未配置时保留本地旧开发行为。工具发现要求 `tools:read`，工具执行要求 `tools:call`。认证层不得记录 Token、Authorization Header、Claims 或 Token 派生信息。
+
+当前适配仅覆盖 JWT 签名、Issuer、Audience、exp/nbf、JWKS 缓存/轮换和工具 Scope；在线 Introspection/即时撤销、Refresh Token Rotation、CIMD 实际声明及客户端真实互操作仍需 PoC 验证。MCP-01 负责后续完整网关/内部 API 转发，不得把本阶段的资源认证中间件误认为完整 MCP SaaS 网关。
