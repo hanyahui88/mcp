@@ -65,7 +65,7 @@ export function getPropagationHeaders(): Record<string, string> {
   };
 }
 
-const sensitiveKey = /(authorization|cookie|token|secret|password|api.?key|credential|private.?key|cipher|request.?body|response.?body)/i;
+const sensitiveKey = /(authorization|cookie|token|secret|password|api.?key|credential|private.?key|cipher|request.?body|response.?body|set-cookie)/i;
 
 function sanitize(value: unknown, depth = 0): unknown {
   if (depth > 8) return "[TRUNCATED]";
@@ -83,8 +83,15 @@ function sanitize(value: unknown, depth = 0): unknown {
 
 type LogFields = Record<string, unknown>;
 type LogLevel = "debug" | "info" | "warn" | "error";
+const levelWeight: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40 };
+let configuredLevel: LogLevel = "info";
+
+export function configureLogger(level: "trace" | "debug" | "info" | "warn" | "error" | "fatal"): void {
+  configuredLevel = level === "trace" ? "debug" : level === "fatal" ? "error" : level;
+}
 
 function writeLog(level: LogLevel, message: string, fields: LogFields = {}): void {
+  if (levelWeight[level] < levelWeight[configuredLevel]) return;
   const context = getRequestContext();
   const record = sanitize({
     timestamp: new Date().toISOString(),
