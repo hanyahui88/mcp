@@ -33,10 +33,5 @@
     "apps/*",
     "packages/*",
     "workers"
-  ],
-  "overrides": {
-    "@opentelemetry/core": "2.9.0",
-    "@opentelemetry/propagator-jaeger": "2.9.0",
-    "protobufjs": "8.7.3"
-  }
+  ]
 }
