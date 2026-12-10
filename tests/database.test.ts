@@ -107,7 +107,7 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       join pg_class table_row on table_row.oid = constraint_row.conrelid
       join pg_namespace namespace_row on namespace_row.oid = table_row.relnamespace
       where namespace_row.nspname = ${schemaName}
-        and table_row.relname = any(array['users', 'external_identities', 'tenants', 'tenant_members', 'tenant_invitations'])
+        and table_row.relname = any(${identityTables})
         and constraint_row.contype = 'f'
     `);
     assert.equal(Number(foreignKeys[0]?.count), 0, "identity schema must not create physical foreign keys");
@@ -116,9 +116,9 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
     const rlsTables = await connection.db.execute(sql`
       select c.relname, c.relrowsecurity, c.relforcerowsecurity
       from pg_class c join pg_namespace n on n.oid=c.relnamespace
-      where n.nspname=${schemaName} and c.relname = any(${identityTables})
+      where n.nspname=${schemaName} and c.relname = any(${tenantScopedTables})
     `);
-    assert.equal(rlsTables.length, identityTables.length);
+    assert.equal(rlsTables.length, tenantScopedTables.length);
     for (const table of rlsTables) {
       assert.equal(table.relrowsecurity, true, `${table.relname} must enable RLS`);
       assert.equal(table.relforcerowsecurity, true, `${table.relname} must force RLS`);
