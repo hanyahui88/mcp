@@ -184,14 +184,29 @@ export function runWithRequestSpan<T>(
       request.traceId = spanContext.traceId;
       request.spanId = spanContext.spanId;
       request.traceFlags = spanContext.traceFlags.toString(16).padStart(2, "0");
-      try {
-        const result = callback();
-        span.end();
-        return result;
-      } catch (error) {
+      const recordFailure = (error: unknown) => {
         span.recordException(error instanceof Error ? error : new Error("Unknown request error"));
         span.setStatus({ code: SpanStatusCode.ERROR });
         span.end();
+      };
+      try {
+        const result = callback();
+        if (result && typeof (result as { then?: unknown }).then === "function") {
+          return Promise.resolve(result).then(
+            (value) => {
+              span.end();
+              return value;
+            },
+            (error: unknown) => {
+              recordFailure(error);
+              throw error;
+            }
+          ) as T;
+        }
+        span.end();
+        return result;
+      } catch (error) {
+        recordFailure(error);
         throw error;
       }
     })
