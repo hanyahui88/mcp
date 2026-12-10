@@ -156,7 +156,7 @@ DB-02 新增五张 PostgreSQL 表：`users`、`external_identities`、`tenants`�
 
 DB-03 新增 `packages/database/src/tenant-context.ts` 与 `packages/database/src/integrity.ts`，并追加迁移 `0002_tenant_rls.sql`。
 
-- 使用 `withTenantContext(database, tenantId, callback)` 包裹租户数据库操作；租户上下文通过事务内参数化 `set_config(..., true)` 设置，不得使用连接级 `SET`。
+- 租户选择前使用 `withUserContext(database, userId, callback)` 仅读取当前用户自己的成员关系；完成成员资格校验后，使用 `withTenantContext(database, tenantId, callback)` 包裹租户数据库操作；租户上下文通过事务内参数化 `set_config(..., true)` 设置，不得使用连接级 `SET`。
 - RLS / FORCE RLS 已覆盖当前已落地的租户表 `tenants`、`tenant_members`、`tenant_invitations`。缺失上下文默认拒绝。后续 DB-04 每新增一张带 `tenant_id` 的租户表，必须在同一迁移中增加 RLS Policy 和隔离测试。
 - 应用运行时角色必须为非 SUPERUSER、非 BYPASSRLS，且与迁移/维护角色分离。RLS 上下文必须由服务端认证和成员授权后构造；自定义 GUC 不是防 SQL 注入机制。
 - `assertUserExists`、`assertTenantExists`、`assertTenantMemberExists` 用于在同一事务内校验逻辑引用；`inspectIdentityTenantIntegrity` 由受控维护角色执行，检查无物理外键模式下的孤儿引用。
