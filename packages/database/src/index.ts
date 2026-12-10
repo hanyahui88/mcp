@@ -16,4 +16,4 @@ export {
 } from "./integrity.js";
 export type { OrphanReferenceCount } from "./integrity.js";
 
-export { BusinessConnectionRepository, ToolRepository } from "./repositories/index.js";
+export { BusinessConnectionRepository, ToolRepository, TaskRepository, FileRepository, IdempotencyRepository, OutboxRepository, AuditLogRepository, UsageRepository, QuotaRepository } from "./repositories/index.js";
