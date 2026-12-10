@@ -2082,3 +2082,20 @@ V2.7 在保留 V2.6 产品范围、技术栈方向和安全红线的基础上，
 - Node.js 24 是唯一目标运行时基线；当前仓库 Docker/CI 的实际版本仍需在独立工程迁移 PR 中更新和验证，不保留 Node.js 22 过渡基线。
 - Bun 是唯一目标包管理和脚本工具，统一 Bun Workspaces 与 bun.lock；当前仓库仍需在独立工程迁移 PR 中清理 npm 安装流程。
 - PostgreSQL、Drizzle、Redis、BullMQ、KMS 和 OSS/S3/R2 Provider 均为目标技术选型；未完成实现和测试前不代表当前仓库已经具备这些能力。
+
+
+## 数据库与 API 契约补充规范（V2.7 文档修订）
+
+### 数据库约束
+
+- PostgreSQL Schema **禁止创建物理外键约束**，包括普通外键和复合外键。
+- 表间关系通过 UUID 引用字段表达，由 Application Service 在事务中校验记录存在、租户归属、资源状态和操作者权限。
+- 使用主键、唯一/部分唯一索引、NOT NULL、单行 CHECK、RLS、事务、并发控制和一致性巡检保障数据完整性。
+- 所有数据库表必须有中文表注释，所有字段必须有中文字段注释；Drizzle Schema 和 Migration 必须同步维护 PostgreSQL COMMENT，缺失注释属于数据库 PR 阻断项。
+- 具体规范以 `docs/DATABASE-DESIGN.md` 和 ADR-005 为准。
+
+### API 契约
+
+- API 路由清单不等于完整接口设计。每个进入开发的接口必须定义完整请求参数、字段类型/必填/校验规则、认证与权限、成功响应结构、错误码和 HTTP 状态。
+- 以 OpenAPI 3.x 作为机器可读契约，配套 Zod、TypeScript Contracts、契约测试。
+- 具体规范与示例以 `docs/API-DESIGN.md` 为准。
