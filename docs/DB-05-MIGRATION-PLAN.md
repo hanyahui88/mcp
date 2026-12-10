@@ -73,6 +73,22 @@
 
 其中 userId、agencyId、agencyName 是请求商标仓库时附带的业务身份字段。它们可以作为人工核对线索，但不能单独证明平台用户、租户或成员关系。Base URL 和路径属于连接配置候选项；迁移到 SaaS Connection 前仍需经过 URL/SSRF 校验和权限审查。
 
+### 2.3.1 Docker 宿主机挂载信息（由部署负责人提供）
+
+当前部署目录已确认如下：
+
+| 用途 | 宿主机目录 | 容器目录（依据 Dockerfile 的 `WORKDIR /app`） |
+|---|---|---|
+| 上传文件暂存 | `~/.dev-stack/mcp/uploads` | `/app/data/uploads` |
+| 商标仓库 Token | `~/.dev-stack/mcp/credentials` | `/app/data/credentials` |
+
+Docker volume 建议使用宿主机绝对路径，例如 `${HOME}/.dev-stack/mcp/uploads:/app/data/uploads` 和 `${HOME}/.dev-stack/mcp/credentials:/app/data/credentials`。Compose 对 `~` 的展开行为不应依赖，建议在部署配置中使用 `${HOME}` 或显式绝对路径。
+
+- `UPLOAD_STORAGE_DIRECTORY` 已支持环境变量配置，应在容器环境中设为 `/app/data/uploads`，且与 volume 右侧路径一致。
+- 凭证目录当前由代码固定解析为工作目录下的 `data/credentials`，即 `/app/data/credentials`；当前没有 `CREDENTIALS_STORAGE_DIRECTORY` 环境变量，不应在 `.env` 中伪造该配置项。
+- 当前 `FileStorage.initialize()` 会删除上传目录中的普通文件，而文件元数据只保存在进程内存。挂载卷只能保证文件系统层面的持久性，不能保证应用重启后文件可恢复。**在文件元数据持久化和启动清理策略调整前，不得把该目录当作长期文件仓库；重启前需确认目录内容可丢弃或已备份。**
+- Token 文件虽然位于持久卷，但仍是明文凭证；必须限制宿主机目录权限和 Docker 主机访问权限，不得将其作为多人共享卷或公开备份。
+
 ### 2.4 SaaS 数据库目标
 
 DB-04 已建立：
