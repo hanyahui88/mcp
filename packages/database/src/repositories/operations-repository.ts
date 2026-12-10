@@ -83,6 +83,11 @@ export class OutboxRepository {
       eq(outboxEvents.tenantId, this.tenantId), eq(outboxEvents.status, "pending"), lte(outboxEvents.availableAt, now)
     )).orderBy(asc(outboxEvents.availableAt)).limit(Math.min(Math.max(limit, 1), 500));
   }
+  claim(id: string, now = new Date()) {
+    return this.tx.update(outboxEvents).set({ status: "processing" })
+      .where(and(eq(outboxEvents.id, id), eq(outboxEvents.tenantId, this.tenantId),
+        eq(outboxEvents.status, "pending"), lte(outboxEvents.availableAt, now))).returning();
+  }
   markPublished(id: string) {
     return this.tx.update(outboxEvents).set({ status: "published", publishedAt: new Date() })
       .where(and(eq(outboxEvents.id, id), eq(outboxEvents.tenantId, this.tenantId), eq(outboxEvents.status, "processing"))).returning();
