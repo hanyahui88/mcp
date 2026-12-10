@@ -8,6 +8,7 @@ import { assertTenantExists, assertTenantMemberExists, assertUserExists, inspect
 import { withTenantContext, withUserContext } from "../packages/database/src/tenant-context.js";
 import { BusinessConnectionRepository } from "../packages/database/src/repositories/business-connection-repository.js";
 import { ToolRepository } from "../packages/database/src/repositories/tool-repository.js";
+import { TaskRepository, FileRepository, IdempotencyRepository, OutboxRepository, AuditLogRepository, UsageRepository, QuotaRepository } from "../packages/database/src/repositories/operations-repository.js";
 
 const databaseUrl = process.env.DATABASE_URL_TEST;
 
@@ -216,6 +217,70 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
       tx.execute(sql`select id from tools where id = ${tenantToolId}`)
     );
     assert.equal(hiddenTool.length, 0);
+
+    // DB-04 第二批：任务、文件、幂等、Outbox、审计、用量和配额 Repository。
+    const operations = await withTenantContext(connection.db, tenantA, async (tx) => {
+      const taskRepo = new TaskRepository(tx, tenantA);
+      const task = (await taskRepo.create({
+        createdBy: userA,
+        toolId: "10000000-0000-4000-8000-000000000001",
+        toolVersionId: "10000000-0000-4000-8000-000000000002",
+        input: { safe: true }
+      }))[0]!;
+      const attempt = (await taskRepo.createAttempt({ taskId: task.id, attemptNumber: 1 }))[0]!;
+      assert.equal((await taskRepo.getById(task.id)).length, 1);
+      assert.equal((await taskRepo.finishAttempt(attempt.id, "succeeded")).length, 1);
+
+      const fileRepo = new FileRepository(tx, tenantA);
+      const file = (await fileRepo.create({
+        ownerUserId: userA, storageProvider: "oss", bucket: "test-bucket",
+        objectKey: `tenant-a/${task.id}/input.txt`, originalFilename: "input.txt",
+        contentType: "text/plain", sizeBytes: 4, checksumSha256: "a".repeat(64)
+      }))[0]!;
+
+      const idempotency = new IdempotencyRepository(tx, tenantA);
+      const idem = (await idempotency.create({
+        scope: "tool.execute", idempotencyKey: "db04-test-key", requestHash: "b".repeat(64),
+        expiresAt: new Date(Date.now() + 60_000)
+      }))[0]!;
+      assert.equal((await idempotency.get("tool.execute", "db04-test-key")).length, 1);
+      assert.equal((await idempotency.complete(idem.id, { ok: true })).length, 1);
+
+      const outbox = new OutboxRepository(tx, tenantA);
+      const event = (await outbox.enqueue({
+        aggregateType: "task", aggregateId: task.id, eventType: "task.created", payload: { taskId: task.id }
+      }))[0]!;
+      assert.equal((await outbox.claim(event.id)).length, 1);
+      assert.equal((await outbox.markPublished(event.id)).length, 1);
+
+      const audit = new AuditLogRepository(tx, tenantA);
+      const log = (await audit.append({
+        actorType: "user", actorUserId: userA, action: "task.create",
+        resourceType: "task", resourceId: task.id, outcome: "success", metadata: { taskId: task.id }
+      }))[0]!;
+      assert.equal((await audit.list()).length, 1);
+      const forbiddenAuditUpdate = await tx.execute(sql`update audit_logs set action = 'tampered' where id = ${log.id}`);
+      assert.equal(forbiddenAuditUpdate.length, 0);
+
+      const usage = new UsageRepository(tx, tenantA);
+      await usage.record({
+        subjectType: "tenant", metric: "tool_calls", quantity: 1, unit: "call",
+        periodStart: new Date(Date.now() - 1000), periodEnd: new Date(Date.now() + 60_000),
+        sourceType: "task", sourceId: task.id
+      });
+      assert.equal((await usage.listMetric("tool_calls", new Date(Date.now() - 2000), new Date(Date.now() + 120_000))).length, 1);
+
+      const quota = new QuotaRepository(tx, tenantA);
+      await quota.upsert({ metric: "tool_calls", period: "day", limitValue: 100, hardLimit: true, enabled: true });
+      assert.equal((await quota.get("tool_calls", "day")).length, 1);
+      return { taskId: task.id, fileId: file.id };
+    });
+    const hiddenOperations = await withTenantContext(connection.db, tenantB, async (tx) => ({
+      tasks: await tx.execute(sql`select id from tasks where id = ${operations.taskId}`),
+      files: await tx.execute(sql`select id from stored_files where id = ${operations.fileId}`)
+    }));
+    assert.equal(hiddenOperations.tasks.length, 0);
+    assert.equal(hiddenOperations.files.length, 0);
 
     // 普通应用角色不能执行全租户孤儿巡检；避免 RLS 隐藏数据造成假阴性。
     await assert.rejects(inspectIdentityTenantIntegrity(connection.db));
