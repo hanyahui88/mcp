@@ -122,3 +122,28 @@ jobs:
           bun-version: 1.4.5
       - name: Build MCP Server Docker image
         run: docker build --pull --tag mcp-inf04-ci:${{ github.sha }} .
+
+  required-ci:
+    name: Required CI Gate
+    if: always()
+    needs: [quality-gates, dependency-audit, workspace-build, docker-build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every quality gate to succeed
+        env:
+          QUALITY_GATES_RESULT: ${{ needs.quality-gates.result }}
+          DEPENDENCY_AUDIT_RESULT: ${{ needs.dependency-audit.result }}
+          WORKSPACE_BUILD_RESULT: ${{ needs.workspace-build.result }}
+          DOCKER_BUILD_RESULT: ${{ needs.docker-build.result }}
+        shell: bash
+        run: |
+          if [[ "$QUALITY_GATES_RESULT" != "success" \
+            || "$DEPENDENCY_AUDIT_RESULT" != "success" \
+            || "$WORKSPACE_BUILD_RESULT" != "success" \
+            || "$DOCKER_BUILD_RESULT" != "success" ]]; then
+            echo "::error::At least one required CI job did not succeed."
+            printf 'quality-gates=%s dependency-audit=%s workspace-build=%s docker-build=%s\\n' \
+              "$QUALITY_GATES_RESULT" "$DEPENDENCY_AUDIT_RESULT" "$WORKSPACE_BUILD_RESULT" "$DOCKER_BUILD_RESULT"
+            exit 1
+          fi
+          echo "All required CI jobs succeeded."
