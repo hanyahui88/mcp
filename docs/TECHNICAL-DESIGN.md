@@ -512,3 +512,29 @@ INF-02 在独立 Feature Branch 中建立以下 Workspace 边界：
 - 根目录 `src/runtime`、`src/providers`、`src/skills/runtime.ts` 与 `skills/` 暂时保留，避免在 INF-02 中重写 Runtime 或改变 MCP Skills 加载语义。
 
 INF-02 不引入数据库、Redis、BullMQ、租户、身份、凭证或工具执行业务。MCP Server 运行时工作目录仍固定为仓库根目录，以保持原有相对数据目录和环境变量行为。
+
+
+## 23. MCP 2026-07-28 客户端注册与资源 Audience 约束
+
+AUTH-01 以 MCP 2026-07-28 Authorization 规范作为供应商能力评估基线。客户端注册机制按以下优先级处理：
+
+1. 已预注册客户端信息；
+2. Authorization Server Metadata 声明支持时使用 Client ID Metadata Documents（CIMD）；
+3. 仅为旧客户端兼容时使用 Dynamic Client Registration（DCR）。
+
+MCP 2026-07-28 已将 DCR 标记为 Deprecated；新实现不得把开放 DCR 作为默认接入方式。CIMD 使用客户端控制的 HTTPS 元数据 URL 作为 client_id；授权服务器必须校验文档中的 client_id 与 URL 完全一致、校验 Redirect URI，并按安全要求限制远程获取和缓存。MCP Server 不负责替 OAuth Authorization Server 注册客户端。
+
+资源绑定是强制安全边界：
+
+- MCP Client 在 Authorization Request 和 Token Request 中都必须传递 RFC 8707 的 `resource`。
+- Resource 值必须标识目标 MCP Server。
+- Authorization Server 必须将该资源约束反映到 Access Token Audience（或等效的强资源绑定）。
+- MCP Server 必须拒绝 Audience 不包含自身资源标识的 Token；不得只依赖签名、Issuer 或过期时间。
+
+发现端点职责分离：
+
+- MCP Server 发布 RFC 9728 Protected Resource Metadata，说明自身资源标识和 Authorization Server。
+- Authorization Server 发布 RFC 8414 Authorization Server Metadata 或符合要求的 OIDC Discovery 文档，并公布支持的 CIMD 能力。
+- OIDC ID Token 只用于身份认证，不得作为 MCP Resource Access Token。
+
+供应商能力若处于 Experimental / Early Access，必须在 AUTH-01 能力矩阵中明确标记，并通过目标 MCP 客户端 PoC；不能把文档中“支持 OAuth/OIDC”直接等同于 MCP 当前版本合规。
