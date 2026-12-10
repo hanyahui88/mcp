@@ -5,6 +5,7 @@ import { sql } from "../packages/database/src/index.js";
 import { runMigrations } from "../packages/database/src/migrations.js";
 import { DatabaseConfigurationError, parseDatabaseConfig } from "../packages/database/src/config.js";
 import { createDatabase } from "../packages/database/src/client.js";
+import { withTenantContext } from "../packages/database/src/tenant-context.js";
 
 test("database config validates PostgreSQL URL and pool bounds without exposing secrets", () => {
   const parsed = parseDatabaseConfig({ DATABASE_URL: "postgres://user:secret@localhost:5432/app" });
@@ -71,7 +72,7 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = ${schemaName}
         and c.relkind = 'r'
-        and c.relname = any(${identityTables})
+        and c.relname in (${sql.join(identityTables.map((name) => sql`${name}`), sql`, `)})
     `);
     assert.equal(Number(migratedTables[0]?.count), identityTables.length);
 
@@ -107,7 +108,7 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       join pg_class table_row on table_row.oid = constraint_row.conrelid
       join pg_namespace namespace_row on namespace_row.oid = table_row.relnamespace
       where namespace_row.nspname = ${schemaName}
-        and table_row.relname = any(${identityTables})
+        and table_row.relname in (${sql.join(identityTables.map((name) => sql`${name}`), sql`, `)})
         and constraint_row.contype = 'f'
     `);
     assert.equal(Number(foreignKeys[0]?.count), 0, "identity schema must not create physical foreign keys");
@@ -116,7 +117,7 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
     const rlsTables = await connection.db.execute(sql`
       select c.relname, c.relrowsecurity, c.relforcerowsecurity
       from pg_class c join pg_namespace n on n.oid=c.relnamespace
-      where n.nspname=${schemaName} and c.relname = any(${tenantScopedTables})
+      where n.nspname=${schemaName} and c.relname in (${sql.join(tenantScopedTables.map((name) => sql`${name}`), sql`, `)})
     `);
     assert.equal(rlsTables.length, tenantScopedTables.length);
     for (const table of rlsTables) {
@@ -150,10 +151,12 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       (error: unknown) => (error as { code?: string }).code === "23505"
     );
 
-    await connection.client`
-      insert into tenant_members (tenant_id, user_id, role, status, joined_at)
-      values (${tenantId}, ${userId}, 'owner', 'active', now())
-    `;
+    await withTenantContext(connection.db, tenantId, async (transaction) => {
+      await transaction.execute(sql`
+        insert into tenant_members (tenant_id, user_id, role, status, joined_at)
+        values (${tenantId}, ${userId}, 'owner', 'active', now())
+      `);
+    });
     await assert.rejects(
       connection.client`
         insert into tenant_members (tenant_id, user_id, role, status)
@@ -162,10 +165,12 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       (error: unknown) => (error as { code?: string }).code === "23505"
     );
 
-    await connection.client`
-      insert into tenant_invitations (tenant_id, email_normalized, role, token_hash, expires_at, invited_by)
-      values (${tenantId}, 'invite@example.test', 'member', ${Buffer.from([1, 2, 3])}, now() + interval '1 day', ${userId})
-    `;
+    await withTenantContext(connection.db, tenantId, async (transaction) => {
+      await transaction.execute(sql`
+        insert into tenant_invitations (tenant_id, email_normalized, role, token_hash, expires_at, invited_by)
+        values (${tenantId}, 'invite@example.test', 'member', ${Buffer.from([1, 2, 3])}, now() + interval '1 day', ${userId})
+      `);
+    });
     await assert.rejects(
       connection.client`
         insert into tenant_invitations (tenant_id, email_normalized, role, token_hash, expires_at, invited_by)
@@ -191,8 +196,10 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
     );
     assert.equal(failedTable[0]?.relation, null);
 
-    await connection.client`delete from tenant_invitations where tenant_id = ${tenantId}`;
-    await connection.client`delete from tenant_members where tenant_id = ${tenantId}`;
+    await withTenantContext(connection.db, tenantId, async (transaction) => {
+      await transaction.execute(sql`delete from tenant_invitations where tenant_id = ${tenantId}`);
+      await transaction.execute(sql`delete from tenant_members where tenant_id = ${tenantId}`);
+    });
     await connection.client`delete from external_identities where user_id = ${userId}`;
     await connection.client`delete from tenants where id = ${tenantId}`;
     await connection.client`delete from users where id = ${userId}`;
