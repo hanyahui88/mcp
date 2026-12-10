@@ -520,7 +520,7 @@ DB-03 已实现 `withTenantContext(database, tenantId, callback)`，通过参数
 
 - 应用数据库角色不得有 BYPASSRLS。
 - 已落地租户表必须同时启用 `ENABLE ROW LEVEL SECURITY` 和 `FORCE ROW LEVEL SECURITY`；DB-03 对 `tenants`、`tenant_members`、`tenant_invitations` 生效。`users` 与 `external_identities` 是平台级身份数据，不按租户行隔离。
-- RLS Policy 对无上下文访问默认拒绝。
+- RLS Policy 对无上下文访问默认拒绝；成员表另有 `FOR SELECT` 自身成员策略，`withUserContext` 只能读取 `user_id` 等于当前用户上下文的成员关系，供租户选择前验证成员资格。
 - 运行时应用角色必须是独立的非 SUPERUSER、非 BYPASSRLS 角色，不得作为业务表所有者；迁移角色与运行时角色分离。`tenant_id` 只能来自服务端完成身份认证和成员授权后的可信上下文，不得接受请求体或模型参数直接指定。
 - PostgreSQL 自定义 GUC 本身不是身份认证机制：拥有 SQL 执行能力的同一数据库角色在技术上仍可调用 `set_config`。因此 `withTenantContext` 只允许受信任服务端代码调用；必须继续防范 SQL 注入，并将 RLS 视为 Repository 条件之外的纵深防御，而不是抵御已获得任意 SQL 执行能力的攻击者。
 - 平台级查询走独立平台权限路径，不伪造 tenant_id。
@@ -531,7 +531,7 @@ DB-03 已实现 `withTenantContext(database, tenantId, callback)`，通过参数
 
 `packages/database/migrations/0002_tenant_rls.sql` 为 `tenants`、`tenant_members`、`tenant_invitations` 创建 `FOR ALL` 策略，`USING` 与 `WITH CHECK` 均绑定当前事务 `app.current_tenant_id`；缺失上下文时比较结果为 NULL，默认拒绝读写。`FORCE ROW LEVEL SECURITY` 使普通表所有者也受策略约束，但 PostgreSQL superuser / BYPASSRLS 角色仍可绕过，因此运行时角色必须最小权限。
 
-数据库包导出 `withTenantContext`、`assertUserExists`、`assertTenantExists`、`assertTenantMemberExists`。关联检查应与后续写入在同一事务中执行。`inspectIdentityTenantIntegrity` 使用 `row_security=off` 强制要求维护权限，扫描当前已实现表中的逻辑引用孤儿；普通应用角色不能获得被 RLS 截断的巡检结果。
+数据库包导出 `withUserContext` 与 `withTenantContext`：租户切换前先通过用户上下文仅读取当前用户自己的 `tenant_members` 行，完成成员资格校验后，再进入租户上下文；`assertUserExists`、`assertTenantExists`、`assertTenantMemberExists` 用于事务内逻辑引用检查。关联检查应与后续写入在同一事务中执行。`inspectIdentityTenantIntegrity` 使用 `row_security=off` 强制要求维护权限，扫描当前已实现表中的逻辑引用孤儿；普通应用角色不能获得被 RLS 截断的巡检结果。
 
 ## 6. 索引与数据增长
 
