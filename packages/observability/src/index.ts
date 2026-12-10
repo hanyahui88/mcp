@@ -1,6 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { NextFunction, Request, Response } from "express";
 
 export interface RequestContext {
   service: string;
@@ -56,7 +55,7 @@ export function createRequestContextMiddleware(options: {
   requestIdHeader?: string;
 }) {
   const requestHeader = (options.requestIdHeader ?? "x-request-id").toLowerCase();
-  return (req: Request, res: Response, next: NextFunction): void => {
+  return (req: { get(name: string): string | undefined }, res: { setHeader(name: string, value: string): unknown }, next: () => void): void => {
     const context = createRequestContextFromHeaders(
       { get: (name) => req.get(name) },
       options.service,
@@ -80,10 +79,10 @@ export function getPropagationHeaders(): Record<string, string> {
 
 const sensitiveKey = /(authorization|cookie|token|secret|password|api.?key|credential|private.?key|cipher|request.?body|response.?body|set-cookie)/i;
 
-function sanitize(value: unknown, depth = 0): unknown {
+export function sanitizeLogFields(value: unknown, depth = 0): unknown {
   if (depth > 8) return "[TRUNCATED]";
   if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean") return value;
-  if (Array.isArray(value)) return value.slice(0, 50).map((item) => sanitize(item, depth + 1));
+  if (Array.isArray(value)) return value.slice(0, 50).map((item) => sanitizeLogFields(item, depth + 1));
   if (typeof value === "object") {
     const output: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value)) {
@@ -106,7 +105,7 @@ export function configureLogger(level: "trace" | "debug" | "info" | "warn" | "er
 function writeLog(level: LogLevel, message: string, fields: LogFields = {}): void {
   if (levelWeight[level] < levelWeight[configuredLevel]) return;
   const context = getRequestContext();
-  const record = sanitize({
+  const record = sanitizeLogFields({
     timestamp: new Date().toISOString(),
     level,
     message,
