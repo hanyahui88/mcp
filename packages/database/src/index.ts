@@ -15,3 +15,5 @@ export {
   LogicalReferenceNotFoundError
 } from "./integrity.js";
 export type { OrphanReferenceCount } from "./integrity.js";
+
+export { BusinessConnectionRepository, ToolRepository } from "./repositories/index.js";
