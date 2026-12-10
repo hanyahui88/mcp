@@ -7,15 +7,13 @@ on:
     branches: [main]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.head_ref }}
 
       - name: Set up Node.js 24
         uses: actions/setup-node@v5
@@ -27,11 +25,7 @@ jobs:
         with:
           bun-version: 1.4.5
 
-      # 仅本次 Node 24 类型定义升级时重建锁文件；验证后会移除此迁移步骤。
-      - name: Regenerate Bun lockfile (one-time migration)
-        run: bun install
-
-      - name: Verify frozen lockfile install
+      - name: Install dependencies from frozen lockfile
         run: bun install --frozen-lockfile
 
       - name: Audit dependencies
@@ -42,19 +36,3 @@ jobs:
 
       - name: Build Docker image
         run: docker build --pull --tag mcp-inf01-ci:${{ github.sha }} .
-
-      # 仅本次锁文件同步使用；最终 CI 不会自动写入仓库。
-      - name: Commit regenerated Bun lockfile
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          BRANCH_NAME: ${{ github.head_ref }}
-        run: |
-          if git diff --quiet -- bun.lock; then
-            echo "bun.lock is already synchronized."
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add bun.lock
-          git commit -m "chore: regenerate Bun lockfile"
-          git push origin "HEAD:${BRANCH_NAME}"
