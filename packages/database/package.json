@@ -20,7 +20,9 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "migrate": "node --import tsx src/migrate.ts"
+    "migrate": "node --import tsx src/migrate.ts",
+    "test-db:create": "node --import tsx src/test-database.ts create",
+    "test-db:drop": "node --import tsx src/test-database.ts drop"
   },
   "dependencies": {
     "drizzle-orm": "0.45.4",
