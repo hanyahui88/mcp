@@ -68,7 +68,7 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       select count(*)::integer as count
       from pg_class c
       join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname = 'public'
+      where n.nspname = ${schemaName}
         and c.relkind = 'r'
         and c.relname = any(array['users', 'external_identities', 'tenants', 'tenant_members', 'tenant_invitations'])
     `);
@@ -79,7 +79,7 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       select count(*)::integer as count
       from pg_class c
       join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname = 'public'
+      where n.nspname = ${schemaName}
         and c.relkind = 'r'
         and c.relname = any(array['users', 'external_identities', 'tenants', 'tenant_members', 'tenant_invitations'])
         and obj_description(c.oid, 'pg_class') is null
@@ -91,7 +91,7 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       from pg_class c
       join pg_namespace n on n.oid = c.relnamespace
       join pg_attribute a on a.attrelid = c.oid
-      where n.nspname = 'public'
+      where n.nspname = ${schemaName}
         and c.relkind = 'r'
         and c.relname = any(array['users', 'external_identities', 'tenants', 'tenant_members', 'tenant_invitations'])
         and a.attnum > 0
@@ -105,7 +105,7 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       from pg_constraint constraint_row
       join pg_class table_row on table_row.oid = constraint_row.conrelid
       join pg_namespace namespace_row on namespace_row.oid = table_row.relnamespace
-      where namespace_row.nspname = 'public'
+      where namespace_row.nspname = ${schemaName}
         and table_row.relname = any(array['users', 'external_identities', 'tenants', 'tenant_members', 'tenant_invitations'])
         and constraint_row.contype = 'f'
     `);
