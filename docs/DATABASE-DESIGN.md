@@ -646,7 +646,7 @@ DB-03 已实现 `withTenantContext(database, tenantId, callback)`，通过参数
 - 租户表启用并强制 RLS；`tools`、`mcp_clients` 和其版本/发布记录允许租户读取平台公共记录，但平台记录写入必须走受控维护角色。
 - 凭证表只保存 AEAD 密文、Nonce、认证标签、包装 DEK 和 KMS/算法版本元数据；不保存明文密钥。
 - `BusinessConnectionRepository` 与 `ToolRepository` 要求使用 `TenantTransaction`，并在每次查询中显式附加 tenant 条件。
-- 该批次不代表 DB-04 全部完成；任务、文件、幂等、Outbox、审计和用量表及对应 Repository 将继续分批加入，并补齐全量引用巡检。
+- 第一批先交付连接、凭证、Provider、Tool 和 MCP OAuth 基础模型；任务、文件、幂等、Outbox、审计、用量和配额模型在第二批迁移 `0004_operations.sql` 中补齐。
 
 
 ## DB-04 实施记录（第二批：任务与运营数据）
