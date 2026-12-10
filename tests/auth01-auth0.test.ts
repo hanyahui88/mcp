@@ -5,7 +5,7 @@ import {
   createAuth0TokenVerifier,
   createProtectedResourceMetadata
 } from "../apps/mcp-server/src/auth/auth0.js";
-import { requiredScopeForMcpMethod } from "../apps/mcp-server/src/auth/middleware.js";
+import { requiredScopesForMcpBody } from "../apps/mcp-server/src/auth/middleware.js";
 
 const issuer = "https://example-test.us.auth0.com/";
 const resource = "http://127.0.0.1:8081/mcp";
@@ -94,7 +94,11 @@ test("publishes RFC 9728 metadata for the configured MCP resource", () => {
 });
 
 test("maps MCP tool discovery and execution to separate scopes", () => {
-  assert.equal(requiredScopeForMcpMethod({ method: "tools/list" }), "tools:read");
-  assert.equal(requiredScopeForMcpMethod({ method: "tools/call" }), "tools:call");
-  assert.equal(requiredScopeForMcpMethod({ method: "initialize" }), undefined);
+  assert.deepEqual(requiredScopesForMcpBody({ method: "tools/list" }), ["tools:read"]);
+  assert.deepEqual(requiredScopesForMcpBody({ method: "tools/call" }), ["tools:call"]);
+  assert.deepEqual(requiredScopesForMcpBody({ method: "initialize" }), []);
+  assert.deepEqual(requiredScopesForMcpBody([
+    { method: "tools/list" },
+    { method: "tools/call" }
+  ]), ["tools:read", "tools:call"]);
 });
