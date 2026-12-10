@@ -5,7 +5,7 @@
 - 数据库：PostgreSQL
 - ORM/迁移：Drizzle ORM（DB-01 连接层、DB-02 身份租户 Schema、DB-03 RLS 与事务上下文已实现）
 - 对象存储：ObjectStorage Provider 抽象；支持阿里云 OSS、AWS S3、Cloudflare R2（部署配置选择）
-- 状态：DB-02 身份租户表、DB-03 RLS 已落地；DB-04 第一批连接、凭证、Provider、Tool、MCP OAuth Schema 与 Repository 正在实现，其余任务/文件/审计/用量表分批交付
+- 状态：DB-02 身份租户表、DB-03 RLS 已落地；DB-04 两批 SaaS 核心 Schema、迁移、RLS 和 Repository 已实现，等待完整 CI 验收
 
 ## 1. 设计原则
 
@@ -647,3 +647,21 @@ DB-03 已实现 `withTenantContext(database, tenantId, callback)`，通过参数
 - 凭证表只保存 AEAD 密文、Nonce、认证标签、包装 DEK 和 KMS/算法版本元数据；不保存明文密钥。
 - `BusinessConnectionRepository` 与 `ToolRepository` 要求使用 `TenantTransaction`，并在每次查询中显式附加 tenant 条件。
 - 该批次不代表 DB-04 全部完成；任务、文件、幂等、Outbox、审计和用量表及对应 Repository 将继续分批加入，并补齐全量引用巡检。
+
+
+## DB-04 实施记录（第二批：任务与运营数据）
+
+迁移 `0004_operations.sql` 新增八张租户业务表：
+
+- `tasks`、`task_attempts`：异步任务与不可覆盖的执行尝试历史。
+- `stored_files`：对象存储元数据；仅保存 Provider、Bucket、Object Key、大小和 SHA-256，不保存文件二进制或公开 URL。
+- `idempotency_records`：按 tenant + scope + key 唯一，记录请求哈希、状态和脱敏响应。
+- `outbox_events`：业务事务 Outbox；Worker 至少一次投递，消费者必须幂等。
+- `audit_logs`：不可变审计记录；RLS 只授予 SELECT/INSERT，不授予普通应用角色 UPDATE/DELETE。
+- `usage_records`、`quota_policies`：用量事实流水和租户配额策略。
+
+第二批同样遵循无物理外键原则；所有表和字段均有中文 COMMENT；所有新增租户表均启用并 FORCE RLS。所有时间字段使用带时区时间戳，业务时间统一 UTC。文件只存对象元数据，真实文件读写由 OSS/S3/R2 Storage Adapter 负责。
+
+新增 Repository：`TaskRepository`、`FileRepository`、`IdempotencyRepository`、`OutboxRepository`、`AuditLogRepository`、`UsageRepository`、`QuotaRepository`。所有 Repository 必须由 `withTenantContext` 创建的事务句柄构造；租户 ID 由可信上下文提供，不接受调用方覆盖。
+
+注意：Outbox Repository 的 claim/markPublished/markFailed 是状态持久化原语，不替代 Worker 的并发领取、租约恢复、退避策略和消费者幂等实现；Quota Repository 只维护策略，不负责原子化额度预占/扣减。后续业务服务需要在同一事务内实现这些并发语义。
