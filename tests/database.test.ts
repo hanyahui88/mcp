@@ -37,6 +37,7 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
     DB_CONNECT_TIMEOUT_SECONDS: "5",
     DB_MAX_LIFETIME_SECONDS: "60"
   });
+  const schemaName = `db02_test_${process.pid}`;
   const failureSchemaName = `db02_failure_${process.pid}`;
 
   try {
@@ -55,7 +56,14 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
     );
     assert.equal(rollbackProbe[0]?.relation, null);
 
-    // CI/本地测试前由 db:migrate 执行正式迁移；这里验证迁移结果，避免在已迁移数据库重复建表。
+    // 在独立 Schema 中执行完整迁移，既验证升级路径，也避免污染共享测试库。
+    await connection.client.unsafe(`create schema "${schemaName}"`);
+    await connection.client.unsafe(`set search_path to "${schemaName}"`);
+    await runMigrations(connection.db, {
+      migrationsFolder: resolve(process.cwd(), "packages/database/migrations"),
+      migrationsSchema: schemaName
+    });
+
     const migratedTables = await connection.db.execute(sql`
       select count(*)::integer as count
       from pg_class c
@@ -166,7 +174,7 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       })
     );
     const failedTable = await connection.db.execute(
-      sql`select to_regclass('public.db01_failed_migration_probe') as relation`
+      sql`select to_regclass(${schemaName + '.db01_failed_migration_probe'}) as relation`
     );
     assert.equal(failedTable[0]?.relation, null);
 
@@ -177,7 +185,7 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
     await connection.client`delete from users where id = ${userId}`;
   } finally {
     await connection.client.unsafe(`drop schema if exists "${failureSchemaName}" cascade`);
-    await connection.client.unsafe("drop table if exists public.db01_failed_migration_probe");
+    await connection.client.unsafe(`drop schema if exists "${schemaName}" cascade`);
     await connection.close();
   }
 });
