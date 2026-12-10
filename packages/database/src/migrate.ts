@@ -1,11 +1,11 @@
 import { resolve } from "node:path";
-import { migrate } from "drizzle-orm/postgres-js/migrator";
 import { createDatabase } from "./client.js";
+import { runMigrations } from "./migrations.js";
 
 async function main(): Promise<void> {
   const connection = createDatabase();
   try {
-    await migrate(connection.db, {
+    await runMigrations(connection.db, {
       migrationsFolder: resolve(process.cwd(), "packages/database/migrations")
     });
     process.stdout.write("PostgreSQL migrations completed successfully.\n");
