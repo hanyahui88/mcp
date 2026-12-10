@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-and-test:
@@ -25,17 +25,9 @@ jobs:
         with:
           bun-version: 1.4.5
 
-      # 迁移期间先用 Bun 按当前 package.json 重建锁文件，并导出产物供提交。
-      - name: Regenerate Bun lockfile (migration bootstrap)
+      # 本次迁移仅此一次：按 package.json 重新生成旧版 bun.lock。
+      - name: Regenerate Bun lockfile (one-time migration)
         run: bun install
-
-      - name: Upload regenerated Bun lockfile
-        uses: actions/upload-artifact@v4
-        with:
-          name: regenerated-bun-lock
-          path: bun.lock
-          if-no-files-found: error
-          retention-days: 1
 
       - name: Verify frozen lockfile install
         run: bun install --frozen-lockfile
@@ -45,3 +37,19 @@ jobs:
 
       - name: Build and test
         run: bun run test
+
+      # 仅在同仓库 PR 中提交自动生成的锁文件；随后会从工作流中移除此迁移步骤。
+      - name: Commit regenerated Bun lockfile
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          BRANCH_NAME: ${{ github.head_ref }}
+        run: |
+          if git diff --quiet -- bun.lock; then
+            echo "bun.lock is already synchronized."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bun.lock
+          git commit -m "chore: regenerate Bun lockfile"
+          git push origin "HEAD:${BRANCH_NAME}"
