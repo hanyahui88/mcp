@@ -95,7 +95,7 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       join pg_attribute a on a.attrelid = c.oid
       where n.nspname = ${schemaName}
         and c.relkind = 'r'
-        and c.relname = any(${identityTables})
+        and c.relname in (${sql.join(identityTables.map((name) => sql`${name}`), sql`, `)})
         and a.attnum > 0
         and not a.attisdropped
         and col_description(c.oid, a.attnum) is null
