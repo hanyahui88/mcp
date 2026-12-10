@@ -2,6 +2,7 @@ import { DomainError } from "./errors.js";
 
 /**
  * 经身份认证、授权和成员关系检查后，由可信服务端边界构造的租户上下文。
+ * expiresAt 使用 Unix 毫秒时间戳，避免在冻结对象中暴露可变 Date。
  *
  * 该类型和工厂只负责领域格式与生命周期校验，不执行 OIDC/OAuth 验签，
  * 也不能把未经认证的请求数据变成可信身份。调用方必须先完成认证与授权。
@@ -9,7 +10,7 @@ import { DomainError } from "./errors.js";
 export interface TenantContext {
   readonly tenantId: string;
   readonly userId: string;
-  /** OIDC Issuer；身份映射的第一部分。 */
+  /** OIDC Issuer；身份映射的第一部分，必须保留原始规范化值。 */
   readonly issuer: string;
   /** OIDC Subject；与 issuer 共同构成外部身份唯一键。 */
   readonly platformSubject: string;
@@ -19,7 +20,8 @@ export interface TenantContext {
   readonly authorizationId?: string;
   readonly scopes: readonly string[];
   readonly requestId: string;
-  readonly expiresAt: Date;
+  /** Unix epoch 毫秒；只读原始数值，不暴露可变 Date。 */
+  readonly expiresAt: number;
 }
 
 export interface TenantContextInput {
@@ -31,7 +33,7 @@ export interface TenantContextInput {
   authorizationId?: string;
   scopes: readonly string[];
   requestId: string;
-  expiresAt: Date;
+  expiresAt: number;
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -64,14 +66,17 @@ export function createTenantContext(input: TenantContextInput): TenantContext {
   if (issuerUrl.protocol !== "https:" && !(issuerUrl.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(issuerUrl.hostname))) {
     throw new DomainError("INVALID_TENANT_CONTEXT", "Tenant context issuer must use HTTPS");
   }
+  if (!issuerUrl.hostname || issuerUrl.username || issuerUrl.password || issuerUrl.hash) {
+    throw new DomainError("INVALID_TENANT_CONTEXT", "Tenant context issuer URL is invalid");
+  }
 
   const platformSubject = requireText(input.platformSubject, "platformSubject", 512);
   const requestId = requireText(input.requestId, "requestId", 128);
   if (!REQUEST_ID_PATTERN.test(requestId)) {
     throw new DomainError("INVALID_TENANT_CONTEXT", "Tenant context requestId is invalid");
   }
-  if (!(input.expiresAt instanceof Date) || !Number.isFinite(input.expiresAt.getTime())) {
-    throw new DomainError("INVALID_TENANT_CONTEXT", "Tenant context expiry must be a valid Date");
+  if (!Number.isSafeInteger(input.expiresAt) || input.expiresAt <= 0) {
+    throw new DomainError("INVALID_TENANT_CONTEXT", "Tenant context expiry must be a positive epoch timestamp");
   }
   if (!Array.isArray(input.scopes) || input.scopes.length > 100) {
     throw new DomainError("INVALID_TENANT_CONTEXT", "Tenant context scopes are invalid");
@@ -90,22 +95,22 @@ export function createTenantContext(input: TenantContextInput): TenantContext {
   return Object.freeze({
     tenantId: input.tenantId.toLowerCase(),
     userId: input.userId.toLowerCase(),
-    issuer: issuerUrl.toString().replace(/\/$/, ""),
+    issuer,
     platformSubject,
     ...(clientId ? { clientId } : {}),
     ...(authorizationId ? { authorizationId } : {}),
     scopes: Object.freeze(scopes),
     requestId,
-    expiresAt: new Date(input.expiresAt.getTime())
+    expiresAt: input.expiresAt
   });
 }
 
 /** 每次应用服务执行前检查上下文生命周期；不能用创建时校验替代实时检查。 */
-export function assertTenantContextActive(context: TenantContext, now: Date = new Date()): void {
-  if (!(now instanceof Date) || !Number.isFinite(now.getTime())) {
-    throw new DomainError("INVALID_TENANT_CONTEXT", "Current time must be a valid Date");
+export function assertTenantContextActive(context: TenantContext, now: number = Date.now()): void {
+  if (!Number.isSafeInteger(now) || now <= 0 || !Number.isSafeInteger(context.expiresAt)) {
+    throw new DomainError("INVALID_TENANT_CONTEXT", "Tenant context timestamps are invalid");
   }
-  if (context.expiresAt.getTime() <= now.getTime()) {
+  if (context.expiresAt <= now) {
     throw new DomainError("TENANT_CONTEXT_EXPIRED", "Tenant context has expired");
   }
 }
