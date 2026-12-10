@@ -86,7 +86,7 @@ export function sanitizeLogFields(value: unknown, depth = 0): unknown {
   if (typeof value === "object") {
     const output: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value)) {
-      output[key] = sensitiveKey.test(key) ? "[REDACTED]" : sanitize(item, depth + 1);
+      output[key] = sensitiveKey.test(key) ? "[REDACTED]" : sanitizeLogFields(item, depth + 1);
     }
     return output;
   }
