@@ -21,7 +21,7 @@ const slugPattern = /^[a-z0-9][a-z0-9-]{1,78}[a-z0-9]$/;
 export class TenantContextFactory {
   constructor(private readonly tenants: TenantRepository) {}
 
-  async create(session: PlatformSession, tenantId: string, requestId: string): Promise<TenantContext> {
+  async resolve(session: PlatformSession, tenantId: string, requestId: string) {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(tenantId)) {
       throw new TenantAccessError("VALIDATION_FAILED", 400);
     }
@@ -30,11 +30,16 @@ export class TenantContextFactory {
     if (membership.tenantStatus !== "active" || membership.membershipStatus !== "active") {
       throw new TenantAccessError("TENANT_ACCESS_SUSPENDED", 403);
     }
-    return createTenantContext({
+    const context = createTenantContext({
       tenantId: membership.tenantId, userId: session.userId,
       issuer: session.issuer, platformSubject: session.subject,
       scopes: [], requestId, expiresAt: session.expiresAt.getTime()
     });
+    return { context, membership };
+  }
+
+  async create(session: PlatformSession, tenantId: string, requestId: string): Promise<TenantContext> {
+    return (await this.resolve(session, tenantId, requestId)).context;
   }
 }
 
@@ -61,10 +66,8 @@ export class TenantService {
   list(userId: string) { return this.tenants.listForUser(userId); }
 
   async authorize(session: PlatformSession, tenantId: string, requestId: string) {
-    const context = await new TenantContextFactory(this.tenants).create(session, tenantId, requestId);
-    const memberships = await this.tenants.resolveMembership(session.userId, tenantId);
-    if (!memberships) throw new TenantAccessError("TENANT_MEMBERSHIP_REQUIRED", 403);
-    return { context, actor: { userId: session.userId, role: memberships.role } satisfies TenantActor };
+    const { context, membership } = await new TenantContextFactory(this.tenants).resolve(session, tenantId, requestId);
+    return { context, actor: { userId: session.userId, role: membership.role } satisfies TenantActor };
   }
 
   async listMembers(session: PlatformSession, tenantId: string, requestId: string) {
