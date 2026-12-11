@@ -531,12 +531,13 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
     const tenantToolId = await withTenantContext(connection.db, tenantA, async (tx) => {
       const repository = new ToolRepository(tx, tenantA);
       const created = await repository.createTenantTool({
+        id: randomUUID(),
         namespace: "tenant-test",
         internalName: "db04_test_tool",
         externalName: "db04_test_tool",
         description: "DB-04 RLS repository test",
-        status: "draft",
         riskLevel: "low",
+        connectionId: null,
         createdBy: userA
       });
       assert.equal(created.length, 1);
@@ -548,11 +549,13 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
     assert.equal(hiddenTool.length, 0);
 
     const tenantToolVersionId = await withTenantContext(connection.db, tenantA, async (tx) => {
-      const version = await new ToolRepository(tx, tenantA).createVersion({
-        toolId: tenantToolId, version: 1, inputSchema: {}, executionConfig: {},
-        confirmationPolicy: {}, idempotencyPolicy: {}, createdBy: userA
-      });
-      return version[0]!.id;
+      const version = await new ToolRepository(tx, tenantA).createVersion(
+        tenantToolId, "tenant", userA, {
+          inputSchema: { type: "object", properties: {}, additionalProperties: false },
+          executionConfig: {}, responseMapping: null, confirmationPolicy: {}, idempotencyPolicy: {}
+        }
+      );
+      return version.id;
     });
 
     // DB-04 第二批：任务、文件、幂等、Outbox、审计、用量和配额 Repository。
