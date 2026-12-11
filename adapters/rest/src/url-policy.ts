@@ -88,7 +88,7 @@ export function buildTargetUrl(
 }
 
 /** 每次请求/重定向均重新解析 DNS，并将实际 socket 固定到已校验 IP。 */
-export async function resolvePinnedAddress(url: URL, resolver: DnsResolver): Promise<PinnedAddress> {
+export async function resolvePinnedAddress(url: URL, resolver: DnsResolver, timeoutMs = 5_000): Promise<PinnedAddress> {
   const hostname = url.hostname.replace(/^\[|\]$/g, "").toLowerCase().replace(/\.$/, "");
   if (!hostname || isLocalHostname(hostname)) {
     throw new ConnectorError("SSRF_BLOCKED", "Connector destination is not publicly routable");
@@ -99,8 +99,20 @@ export async function resolvePinnedAddress(url: URL, resolver: DnsResolver): Pro
     return { address: hostname, family: literalFamily as 4 | 6 };
   }
   let addresses: readonly PinnedAddress[];
-  try { addresses = await resolver(hostname); }
-  catch { throw new ConnectorError("DNS_RESOLUTION_FAILED", "Connector destination DNS resolution failed"); }
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    addresses = await Promise.race([
+      resolver(hostname),
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new ConnectorError("TIMEOUT", "Connector DNS resolution timed out")), timeoutMs);
+      })
+    ]);
+  } catch (error) {
+    if (error instanceof ConnectorError) throw error;
+    throw new ConnectorError("DNS_RESOLUTION_FAILED", "Connector destination DNS resolution failed");
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
   if (addresses.length === 0 || addresses.some((item) =>
     (item.family !== 4 && item.family !== 6) || !isPublicAddress(item.address) ||
     isIP(item.address) !== item.family
