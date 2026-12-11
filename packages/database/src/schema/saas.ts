@@ -178,7 +178,7 @@ export const toolPublications = pgTable("tool_publications", {
   publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
   revokedAt: timestamp("revoked_at", { withTimezone: true })
 }, (t) => [
-  uniqueIndex("tool_publications_tool_version_uidx").on(t.toolId, t.toolVersionId),
+  uniqueIndex("tool_publications_one_active_per_tool_uidx").on(t.toolId).where(sql`${t.revokedAt} is null`),
   index("tool_publications_tool_published_idx").on(t.toolId, t.publishedAt)
 ]);
 
