@@ -68,8 +68,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "OAUTH_PRINCIPAL_INVALID" }, { status: 401, headers: { "cache-control": "no-store" } });
   }
 
-  const resourceAudience = process.env.MCP_AUTH_RESOURCE_URL;
+  const resourceAudienceValue = process.env.MCP_AUTH_RESOURCE_URL;
   const trustedIssuer = process.env.MCP_AUTH_ISSUER_URL;
+  const resourceAudience = resourceAudienceValue ? new URL(resourceAudienceValue).toString() : null;
   if (!resourceAudience || !trustedIssuer || assertion.issuer !== new URL(trustedIssuer).toString() || !assertion.audience.includes(resourceAudience)) {
     return NextResponse.json({ error: "OAUTH_AUDIENCE_INVALID" }, { status: 401, headers: { "cache-control": "no-store" } });
   }
