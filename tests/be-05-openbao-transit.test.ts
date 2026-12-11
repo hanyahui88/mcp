@@ -112,7 +112,7 @@ test("BE-05 rotates the Transit key and rewraps ciphertext server-side", async (
     throw new Error("unexpected endpoint");
   });
   const before = await adapter.getKeyInfo();
-  const after = await adapter.rotateKey();
+  const after = await adapter.rotateKey("operator-token");
   assert.equal(after.latestVersion, before.latestVersion + 1);
   const wrapped = await rewrapCredentialDataKey(
     Buffer.from("vault:v1:YWJj"), before.keyId, "v1", context, adapter, adapter
