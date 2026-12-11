@@ -59,6 +59,24 @@ export class TaskRepository {
     }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "running")))
       .returning();
   }
+  /** 任务入队前校验失败时，将 queued 任务标记为 failed。 */
+  failQueued(id: string, code: string) {
+    const now = new Date();
+    return this.tx.update(tasks).set({
+      status: "failed", completedAt: now, updatedAt: now,
+      errorCode: code.slice(0, 80), errorMessage: "Task validation failed"
+    }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "queued")))
+      .returning();
+  }
+  /** 未开始执行且超过有效期的任务进入 expired 终态。 */
+  expireQueued(id: string) {
+    const now = new Date();
+    return this.tx.update(tasks).set({
+      status: "expired", completedAt: now, updatedAt: now,
+      errorCode: "TASK_EXPIRED", errorMessage: "Task expired before execution"
+    }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "queued")))
+      .returning();
+  }
   /** 用户取消 queued/running 任务；终态不可逆。 */
   cancel(id: string) {
     const now = new Date();
