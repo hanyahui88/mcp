@@ -23,7 +23,7 @@ export function tenantErrorResponse(error: unknown) {
       TENANT_MEMBER_NOT_FOUND: { status: 404, code: "TENANT_MEMBER_NOT_FOUND" },
       TENANT_INVITATION_NOT_FOUND: { status: 404, code: "TENANT_INVITATION_NOT_FOUND" },
       LAST_OWNER_PROTECTED: { status: 409, code: "LAST_OWNER_PROTECTED" },
-      OWNER_TRANSFER_REQUIRED: { status: 409, code: "OWNER_TRANSFER_REQUIRED" },
+      OWNER_TRANSFER_REQUIRED: { status: 409, code: "OWNER_TRANSFER_REQUIRED" },\n      OWNER_REQUIRED: { status: 403, code: "AUTHORIZATION_DENIED" },\n      OWNER_TRANSFER_TARGET_INVALID: { status: 400, code: "OWNER_TRANSFER_TARGET_INVALID" },\n      ALREADY_OWNER: { status: 409, code: "ALREADY_OWNER" },\n      TENANT_SLUG_TAKEN: { status: 409, code: "TENANT_SLUG_TAKEN" },
       TENANT_INVITATION_INVALID: { status: 404, code: "TENANT_INVITATION_INVALID" }
     };
     const mapped = known[error.message];
