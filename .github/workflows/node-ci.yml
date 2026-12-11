@@ -168,7 +168,7 @@ jobs:
         run: bun run --cwd ${{ matrix.workspace }} build
 
   docker-build:
-    name: Build MCP Server Docker image
+    name: Build MCP Server and Worker Docker images
     runs-on: ubuntu-latest
     needs: [quality-gates, dependency-audit, workspace-build]
     steps:
@@ -183,6 +183,16 @@ jobs:
           bun-version: 1.4.5
       - name: Build MCP Server Docker image
         run: docker build --pull --tag mcp-inf04-ci:${{ github.sha }} .
+      - name: Build stale task reclaimer Docker image
+        run: docker build --pull --file Dockerfile.workers --tag mcp-stale-task-reclaimer-ci:${{ github.sha }} .
+      - name: Validate Docker Compose configuration
+        run: |
+          printf '%s\n' \
+            'DATABASE_URL=postgres://app:placeholder@postgres:5432/mcp' \
+            'TENANT_SCHEDULER_DATABASE_URL=postgres://scheduler:placeholder@postgres:5432/mcp' \
+            > .env.be07
+          docker compose --file compose.be07.yml config --quiet
+          rm -f .env.be07
 
   required-ci:
     name: Required CI Gate
