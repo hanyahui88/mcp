@@ -82,6 +82,18 @@ test("DNS answers are all checked and mixed public/private answers are rejected"
   await assert.rejects(connector.request(context, request()), expectConnectorError("SSRF_BLOCKED"));
 });
 
+test("DNS resolution is bounded by the request deadline", async () => {
+  const connector = new SecureHttpConnector({
+    timeoutMs: 250,
+    resolver: async () => new Promise(() => {}),
+    transport: async () => ok()
+  });
+  await assert.rejects(
+    connector.request(context, request()),
+    expectConnectorError("TIMEOUT")
+  );
+});
+
 test("local hostnames and IP-literal private destinations are rejected before transport", async () => {
   let calls = 0;
   const connector = new SecureHttpConnector({
