@@ -12,6 +12,8 @@ export interface McpTenantContext {
   scopes: string[];
   requestId: string;
   expiresAt: number;
+  authorizationId: string;
+  clientId: string;
 }
 
 /** 只发送已验证 JWT 的最小声明；绝不把原始 OAuth Bearer Token 转发给 Web。 */
