@@ -2,6 +2,14 @@ import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import type { Database } from "../client.js";
 import { tenantInvitations, tenantMembers, tenants, users } from "../schema/identity.js";
 import { withTenantContext, withUserContext } from "../tenant-context.js";
+import type { TenantTransaction } from "../tenant-context.js";
+
+/** 在租户写操作的同一事务中读取操作者角色，避免服务层检查后的 TOCTOU 越权。 */
+async function actorRole(tx: TenantTransaction, tenantId: string, userId: string) {
+  const [actor] = await tx.select({ role: tenantMembers.role }).from(tenantMembers)
+    .where(and(eq(tenantMembers.tenantId, tenantId), eq(tenantMembers.userId, userId), eq(tenantMembers.status, "active"))).limit(1);
+  return actor?.role ?? null;
+}
 
 /** 已验证用户在一个租户内的当前成员快照。 */
 export interface TenantMembership {
@@ -64,19 +72,23 @@ export class TenantRepository {
     });
   }
 
-  async listMembers(tenantId: string) {
-    return withTenantContext(this.db, tenantId, async (tx) => tx.select({
+  async listMembers(tenantId: string, actorUserId: string) {
+    return withTenantContext(this.db, tenantId, async (tx) => {
+      if (!await actorRole(tx, tenantId, actorUserId)) throw new Error("TENANT_MEMBERSHIP_REQUIRED");
+      return tx.select({
       memberId: tenantMembers.id, userId: tenantMembers.userId, displayName: users.displayName,
       role: tenantMembers.role, status: tenantMembers.status, joinedAt: tenantMembers.joinedAt,
       createdAt: tenantMembers.createdAt
     }).from(tenantMembers).innerJoin(users, eq(users.id, tenantMembers.userId))
-      .where(and(eq(tenantMembers.tenantId, tenantId), eq(tenantMembers.status, "active"))));
+      .where(and(eq(tenantMembers.tenantId, tenantId), eq(tenantMembers.status, "active")));
+    });
   }
 
   /** Tenant 行锁串行化 Owner 变更，防止并发请求移除最后一位 Owner。 */
-  async updateMemberRole(tenantId: string, memberId: string, role: "admin" | "member") {
+  async updateMemberRole(tenantId: string, memberId: string, role: "admin" | "member", actorUserId: string) {
     return withTenantContext(this.db, tenantId, async (tx) => {
       await tx.execute(sql`select id from tenants where id = ${tenantId} for update`);
+      if (await actorRole(tx, tenantId, actorUserId) !== "owner") throw new Error("AUTHORIZATION_DENIED");
       const [target] = await tx.select({ id: tenantMembers.id, role: tenantMembers.role })
         .from(tenantMembers).where(and(eq(tenantMembers.id, memberId), eq(tenantMembers.tenantId, tenantId),
           eq(tenantMembers.status, "active"))).limit(1);
@@ -113,10 +125,13 @@ export class TenantRepository {
   async removeMember(tenantId: string, memberId: string, actorUserId: string) {
     return withTenantContext(this.db, tenantId, async (tx) => {
       await tx.execute(sql`select id from tenants where id = ${tenantId} for update`);
+      const role = await actorRole(tx, tenantId, actorUserId);
+      if (role !== "owner" && role !== "admin") throw new Error("AUTHORIZATION_DENIED");
       const [target] = await tx.select({ id: tenantMembers.id, userId: tenantMembers.userId, role: tenantMembers.role })
         .from(tenantMembers).where(and(eq(tenantMembers.id, memberId), eq(tenantMembers.tenantId, tenantId),
           eq(tenantMembers.status, "active"))).limit(1);
       if (!target) throw new Error("TENANT_MEMBER_NOT_FOUND");
+      if (role === "admin" && (target.role !== "member" || target.userId === actorUserId)) throw new Error("AUTHORIZATION_DENIED");
       if (target.role === "owner") {
         const [count] = await tx.select({ count: sql<number>`count(*)::int` }).from(tenantMembers)
           .where(and(eq(tenantMembers.tenantId, tenantId), eq(tenantMembers.role, "owner"), eq(tenantMembers.status, "active")));
@@ -131,6 +146,8 @@ export class TenantRepository {
 
   async createInvitation(input: { tenantId: string; email: string; role: "admin" | "member"; tokenHash: Buffer; invitedBy: string; expiresAt: Date }) {
     return withTenantContext(this.db, input.tenantId, async (tx) => {
+      const role = await actorRole(tx, input.tenantId, input.invitedBy);
+      if (role !== "owner" && !(role === "admin" && input.role === "member")) throw new Error("AUTHORIZATION_DENIED");
       const [row] = await tx.insert(tenantInvitations).values({
         tenantId: input.tenantId, emailNormalized: input.email, role: input.role,
         tokenHash: input.tokenHash, invitedBy: input.invitedBy, expiresAt: input.expiresAt
@@ -140,8 +157,10 @@ export class TenantRepository {
     });
   }
 
-  async revokeInvitation(tenantId: string, invitationId: string) {
+  async revokeInvitation(tenantId: string, invitationId: string, actorUserId: string) {
     return withTenantContext(this.db, tenantId, async (tx) => {
+      const role = await actorRole(tx, tenantId, actorUserId);
+      if (role !== "owner" && role !== "admin") throw new Error("AUTHORIZATION_DENIED");
       const [row] = await tx.update(tenantInvitations).set({ revokedAt: new Date() })
         .where(and(eq(tenantInvitations.id, invitationId), eq(tenantInvitations.tenantId, tenantId),
           isNull(tenantInvitations.acceptedAt), isNull(tenantInvitations.revokedAt)))
