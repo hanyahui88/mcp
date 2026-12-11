@@ -3,7 +3,7 @@
 - 评估日期：2026-12-10
 - 基线：`docs/SPEC.md` V2.7、`docs/TECHNICAL-DESIGN.md` V2.7
 - MCP 协议参考：2026-07-28 Authorization / Client Registration
-- 状态：Auth0 测试租户与 MCP API 基础配置已由用户确认完成；资源服务器验证基础已实现并通过 PR #23 Required CI Gate；真实 Auth0 Token 联调和真实客户端联调尚未执行
+- 状态：Auth0 测试租户与 MCP API 基础配置已由用户确认；资源服务器验证基础已通过 PR #23 CI；标准 MCP SDK Client 正向真实 OAuth 联调已通过；其他客户端兼容性与负向安全测试仍待执行
 - 结论边界：本文件是供应商能力初筛，不代表任何供应商已通过本项目真实联调。
 
 ## 1. 重要协议更新
@@ -172,3 +172,19 @@ MCP Server 自身需要发布 Protected Resource Metadata（RFC 9728）；Author
 - JWT Access Token 的即时撤销状态尚未接入在线复核；自包含 JWT 在过期前的撤销传播必须单独验证，不能宣称已支持即时撤销。
 - CIMD 是否被 Auth0 AS Metadata 实际声明，以及 Claude Code、Claude Desktop、ChatGPT、标准 MCP SDK Client 的真实注册/授权/Tool 调用均待逐客户端测试。
 - 本阶段不把 Auth0 Management API Audience 当作 MCP Resource，也不启用开放 DCR。
+
+
+## 7. 标准 MCP SDK Client 真实联调进展（2026-12-11）
+
+用户在独立 Auth0 测试租户中完成标准 MCP SDK Client 正向联调，结果如下：
+
+- OAuth Authorization：passed
+- Resource Audience：accepted by MCP Resource Server
+- `tools/list`：passed
+- 只读 `ping` Tool Call：passed
+- 发现工具：`ping`、`import_trademark_excel`
+- 注册路径：管理员手工导入 CIMD；客户端基于 `@modelcontextprotocol/client@2.4.0`，使用 Streamable HTTP。
+- 浏览器成功回调本机 `localhost:8090/callback`；回调监听支持 IPv4/IPv6 loopback。
+- PoC 脚本确认 Access Token 仅驻留进程内存，不输出、不写盘。
+
+本结果证明标准 SDK 的正向 OAuth 授权与 MCP 资源访问链路已真实跑通，不证明负向 Audience/Issuer/Scope/过期/撤销测试已通过，也不代表 Claude Code、Claude Desktop、ChatGPT 已完成兼容性验证。AUTH-01 继续保持进行中，不能标记为整体完成或生产就绪。

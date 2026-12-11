@@ -1,6 +1,6 @@
 # AUTH-01：Auth0 MCP 客户端兼容性 PoC 方案
 
-- 状态：资源服务器自动化验收通过；Auth0 OIDC Discovery 和 Protected Resource Metadata 已由用户本机验证；标准 SDK Client 真实 OAuth 联调待执行
+- 状态：标准 MCP SDK Client 正向真实 OAuth 联调已通过；AUTH-01 整体仍进行中，其他客户端兼容性与负向安全测试待执行
 - 身份平台候选：Auth0（托管 SaaS）
 - MCP 协议基线：2026-07-28 Authorization / Client Registration
 - 标准 SDK 基线：`@modelcontextprotocol/client@2.4.0`
@@ -19,7 +19,7 @@
 | Claude Code | OAuth 发现、授权码 + PKCE、MCP Tool List/Call、Audience 错误拒绝 | 优先 CIMD；不支持时记录预注册回退 | 待实测 |
 | Claude Desktop | OAuth 发现、授权码 + PKCE、MCP Tool List/Call、重新授权/撤销 | 优先 CIMD；不支持时记录预注册回退 | 待实测 |
 | ChatGPT | MCP Connector 授权、资源元数据发现、Audience 绑定、Tool 调用 | 按客户端实际支持路径验证 CIMD / 预注册 | 待实测 |
-| 标准 MCP SDK Client | 协议基准：Protected Resource Metadata、AS Metadata、PKCE、resource 参数、Scope、错误响应 | 优先 CIMD；仅在单独批准后使用预注册回退 | 待实测 |
+| 标准 MCP SDK Client | 协议基准：Protected Resource Metadata、AS Metadata、PKCE、resource 参数、Scope、错误响应 | CIMD | 正向流程通过；负向测试待执行 |
 
 客户端的 CIMD 能力不能预设。每次执行需记录客户端名称、准确版本/构建号、操作系统、MCP 传输方式、Auth0 租户区域、测试日期和注册路径。若客户端不支持 CIMD，必须记录是客户端未发送、AS 未声明、还是 Auth0 未开放该能力，不得归因为泛化的 OAuth 不兼容。
 
@@ -169,3 +169,23 @@ bun run auth01:sdk-client
 - `tools/list` 成功，且只读 `ping` Tool Call 成功。
 
 脚本成功只代表标准 SDK Client 的正向 OAuth 基准通过；错误 Audience、Scope 不足、过期/撤销 Token 等负向测试，以及 Claude Code、Claude Desktop、ChatGPT 的兼容性仍需单独执行。
+
+
+## 11. 标准 MCP SDK Client 正向联调结果
+
+- 测试日期：2026-12-11
+- 客户端：仓库 PoC 脚本，使用 `@modelcontextprotocol/client@2.4.0`
+- 操作系统：macOS（具体版本未记录）
+- MCP 传输：Streamable HTTP
+- Auth0 区域：US（由测试租户域名标识）
+- 注册方式：管理员手工导入 CIMD
+- OAuth 授权：通过
+- Resource Audience：资源服务器接受
+- `tools/list`：通过
+- 只读 `ping` Tool Call：通过
+- 发现工具：`ping`、`import_trademark_excel`
+- 回调：浏览器成功返回 `http://localhost:8090/callback`；本地监听支持 IPv4/IPv6 loopback。
+- Token 处理：脚本报告 Access Token 仅保存在当前进程内存，不输出、不写盘。
+- 证据来源：用户本机运行 `bun run auth01:sdk-client` 的成功结果；未收集或保存 Token、授权码或完整回调 URL。
+
+**结论边界：** 标准 SDK Client 正向授权、Audience 接受、工具发现和只读调用已通过真实 Auth0 测试租户联调。该结果不代表负向 Audience/Issuer/Scope/过期/撤销测试已通过，也不代表 Claude Code、Claude Desktop 或 ChatGPT 兼容性已验证；AUTH-01 整体不得标记为完成或生产就绪。
