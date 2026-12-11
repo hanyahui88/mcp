@@ -82,7 +82,7 @@ IPv4 拦截未指定、私有、共享地址、环回、链路本地、文档、
 
 tests/sec-01-connector.test.ts 覆盖公网/私网 IP 分类、IPv4/IPv6 特殊网段、Base URL 与 Path 校验、DNS 混合结果、localhost/元数据 IP、Header 覆盖和 CRLF 注入、跨 Origin 凭证剥离、重定向 DNS rebinding、写请求重定向拒绝、请求/响应大小、租户限流和并发队列。
 
-当前测试使用注入的 DNS Resolver 与 Transport，不访问真实外网。Node HTTPS 传输实现另由 CI 类型检查和构建验证；上线前还应补充受控测试证书的真实 TLS/超时/中断集成测试。
+当前测试使用注入的 DNS Resolver 与 Transport，不访问真实外网。Required CI Gate Run #381 已通过，83 项回归测试全部通过；Node HTTPS 传输实现由 CI 类型检查和构建验证。上线前还应补充受控测试证书的真实 TLS/超时/中断集成测试。
 
 ## 9. 未完成的集成验收
 
