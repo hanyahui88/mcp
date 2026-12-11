@@ -187,7 +187,7 @@ export class CredentialService {
       }
       const [shared] = await credentials.findActiveShared(connectionId);
       try {
-        return { connection, credential: chooseCredential(personal ?? null, shared ?? null, connection.fallbackPolicy) };
+        return { connection, credential: chooseCredential(personal ?? null, shared ?? null, connection.fallbackPolicy as "user_only" | "user_then_tenant_shared") };
       } catch (error) {
         if (error && typeof error === "object" && "code" in error && typeof error.code === "string") {
           fail(error.code, 409);
