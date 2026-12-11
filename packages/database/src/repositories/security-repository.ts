@@ -97,6 +97,16 @@ export class ConnectionCredentialRepository {
     return created;
   }
 
+  updateKeyEnvelope(id: string, input: { encryptedDek: Buffer; kmsKeyId: string; keyVersion: string }) {
+    return this.tx.update(connectionCredentials).set({
+      encryptedDek: input.encryptedDek, kmsKeyId: input.kmsKeyId,
+      keyVersion: input.keyVersion, updatedAt: new Date()
+    }).where(and(
+      eq(connectionCredentials.id, id), eq(connectionCredentials.tenantId, this.tenantId),
+      eq(connectionCredentials.status, "active")
+    )).returning();
+  }
+
   async revokeCredential(id: string) {
     const [credential] = await this.tx.select().from(connectionCredentials).where(and(
       eq(connectionCredentials.id, id), eq(connectionCredentials.tenantId, this.tenantId)
@@ -195,6 +205,15 @@ export class ModelProviderRepository {
       ...input, tenantId: this.tenantId, status: "active", lastValidatedAt: new Date()
     }).returning();
     return created;
+  }
+  updateProviderKeyEnvelope(id: string, input: { encryptedDek: Buffer; kmsKeyId: string; keyVersion: string }) {
+    return this.tx.update(modelProviderCredentials).set({
+      encryptedDek: input.encryptedDek, kmsKeyId: input.kmsKeyId,
+      keyVersion: input.keyVersion, updatedAt: new Date()
+    }).where(and(
+      eq(modelProviderCredentials.id, id), eq(modelProviderCredentials.tenantId, this.tenantId),
+      eq(modelProviderCredentials.status, "active")
+    )).returning();
   }
   async revokeProviderCredential(id: string) {
     const [credential] = await this.tx.select().from(modelProviderCredentials).where(and(
