@@ -9,7 +9,9 @@
       "@/*": [
         "apps/web/src/*"
       ]
-    }
+    },
+    "module": "ESNext",
+    "moduleResolution": "Bundler"
   },
   "include": [
     "src/**/*.ts"
