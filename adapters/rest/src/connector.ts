@@ -208,7 +208,7 @@ export class SecureHttpConnector implements Connector {
         }
         if (!REDIRECT_STATUSES.has(response.status)) {
           return Object.freeze({
-            url: currentUrl.toString(),
+            url: currentUrl.origin + currentUrl.pathname,
             status: response.status,
             statusText: response.statusText,
             headers: Object.freeze(publicResponseHeaders(response.headers)),
