@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
 import {
-  PlatformAdminRepository,
   ToolRepository,
   withPlatformAdminContext,
   withTenantContext
 } from "@mcp/database";
-import type { Database, TenantRepository } from "@mcp/database";
+import type { Database, PlatformAdminRepository, TenantRepository } from "@mcp/database";
 import type { PlatformSession } from "../../identity/identity-service.js";
 import { TenantAccessError, TenantService } from "../../tenant/tenant-service.js";
 import { PlatformAdminAuthorizer, requireTenantToolManager } from "./tool-registry-authorizer.js";
