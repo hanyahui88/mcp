@@ -32,6 +32,8 @@ function makeToken(
   const claims = Buffer.from(JSON.stringify({
     iss: issuer,
     sub: "test-user",
+    jti: "test-jwt-id",
+    azp: "test-oauth-client",
     aud: [resource],
     iat: Math.floor(Date.now() / 1000),
     exp: Math.floor(Date.now() / 1000) + 300,
@@ -125,7 +127,9 @@ test("parses complete Auth0 resource configuration", () => {
   const config = parseMcpServerConfig({
     NODE_ENV: "production",
     MCP_AUTH_ISSUER_URL: issuer,
-    MCP_AUTH_RESOURCE_URL: resource
+    MCP_AUTH_RESOURCE_URL: resource,
+    MCP_INTERNAL_WEB_API_URL: "https://web.example.test",
+    MCP_INTERNAL_API_HMAC_SECRET: "test-only-hmac-secret-at-least-32-chars"
   });
   assert.equal(config.mcpOAuth?.issuerUrl, issuer);
   assert.equal(config.mcpOAuth?.resourceUrl, resource);
