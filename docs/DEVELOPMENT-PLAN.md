@@ -267,7 +267,7 @@
 - **验收标准：** 一个工具可按已发布定义执行；MCP 与 Runtime 复用同一应用服务；工具执行不绕过平台授权、租户隔离和业务系统最终授权。
 - **测试要求：** 正常/非法参数/越权/凭证缺失/失效/上游错误/超时/限流/幂等/敏感字段不回显。
 - **前置依赖任务：** BE-05、BE-06、SEC-01。
-- **当前状态：** [进行中] 已实现 ToolExecutionService、当前发布版本读取、租户成员二次授权、JSON Schema 参数校验、可信连接/凭证解析、REST Connector 执行、结果脱敏、审计、幂等记录和 Web Session API。高风险确认已补齐待确认挑战、明确批准后签发短时不透明 Token、tenant/user/tool/version/argumentsHash 绑定、数据库仅存 Token 摘要、RLS 和事务行锁一次性消费；重复消费及绑定不匹配 fail-closed。BE-05 OpenBao Transit Adapter、配置校验、健康/Key 策略检查、版本管理及服务端 Rewrap 已同步至本分支，并通过 `createConfiguredKeyEncryption()` 注入 Web ToolExecutionService；配置/服务不可用时装配失败，不回退本地密钥。Worker 侧已新增共享 ToolExecutionService + OpenBao 的进程组合入口，但尚未接入 BullMQ 任务处理器和实际任务上下文恢复；仍待 MCP Server OAuth principal 到 TenantContext 的可信内部网关、Runtime 生产组合、业务 Adapter handler 注册、PostgreSQL 并发/RLS/执行集成测试及真实上游验证；OpenBao 生产部署、ACL 和备份恢复演练仍属部署验收。
+- **当前状态：** [进行中] 已实现 ToolExecutionService、当前发布版本读取、租户成员二次授权、JSON Schema 参数校验、可信连接/凭证解析、REST Connector 执行、结果脱敏、审计、幂等记录和 Web Session API。高风险确认已补齐待确认挑战、明确批准后签发短时不透明 Token、tenant/user/tool/version/argumentsHash 绑定、数据库仅存 Token 摘要、RLS 和事务行锁一次性消费；重复消费及绑定不匹配 fail-closed。BE-05 OpenBao Transit Adapter、配置校验、健康/Key 策略检查、版本管理及服务端 Rewrap 已同步至本分支，并通过 `createConfiguredKeyEncryption()` 注入 Web ToolExecutionService；配置/服务不可用时装配失败，不回退本地密钥。Worker 侧已新增共享 ToolExecutionService + OpenBao 的进程组合入口，但尚未接入 BullMQ 任务处理器和实际任务上下文恢复；MCP OAuth Gateway 已实现 HMAC 内部请求、JWT jti/client 绑定、已有 OIDC 用户映射、OAuth 授权与 Scope 复核、当前成员/租户状态复核、PostgreSQL Nonce 一次性消费/RLS 和 MCP 请求级 TenantContext；仍待 SaaS MCP Tool Handler 注册并调用共享 ToolExecutionService、Worker BullMQ 消费/上下文恢复、业务 Adapter handler 注册、PostgreSQL 并发/RLS/执行集成测试及真实上游验证；OpenBao 生产部署、ACL 和备份恢复演练仍属部署验收。
 
 #### BE-08：模型 Provider 与 BYOK Runtime 适配
 
