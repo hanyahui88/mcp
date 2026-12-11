@@ -128,6 +128,28 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
       await new ToolRepository(tx, "").publish(platformToolId, platformVersion.id, "platform", userA);
     });
 
+    // 发布新版本后回滚旧版本：通过新增发布记录实现，不覆盖历史快照。
+    const platformVersion2 = await withPlatformAdminContext(connection.db, userA, async (tx) => {
+      const repository = new ToolRepository(tx, "");
+      await repository.revokePublication(platformToolId, "platform");
+      return repository.createVersion(platformToolId, "platform", userA, {
+        inputSchema: { type: "object", properties: { verbose: { type: "boolean" } }, additionalProperties: false },
+        executionConfig: {}, responseMapping: null, confirmationPolicy: {}, idempotencyPolicy: {}
+      });
+    });
+    assert.equal(platformVersion2.version, 2);
+    await withPlatformAdminContext(connection.db, userA, async (tx) => {
+      const repository = new ToolRepository(tx, "");
+      await repository.publish(platformToolId, platformVersion2.id, "platform", userA);
+      await repository.publish(platformToolId, platformVersion.id, "platform", userA);
+    });
+    const publicationHistory = await withPlatformAdminContext(connection.db, userA, async (tx) =>
+      tx.execute(sql`select tool_version_id, revoked_at from tool_publications where tool_id = ${platformToolId}`)
+    );
+    assert.equal(publicationHistory.length, 3);
+    assert.equal(publicationHistory.filter((item) => item.revoked_at === null).length, 1);
+    assert.equal(String(publicationHistory.find((item) => item.revoked_at === null)?.tool_version_id), platformVersion.id);
+
     // 已发布版本快照和发布历史不可被覆盖或删除。
     await assert.rejects(
       withPlatformAdminContext(connection.db, userA, async (tx) =>
