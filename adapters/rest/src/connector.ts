@@ -161,7 +161,7 @@ export class SecureHttpConnector implements Connector {
       ? undefined
       : typeof request.body === "string" ? Buffer.from(request.body) : Buffer.from(request.body);
     if (body && body.byteLength > this.maxRequestBytes) {
-      throw new ConnectorError("RESPONSE_TOO_LARGE", "Connector request exceeded the configured limit");
+      throw new ConnectorError("REQUEST_TOO_LARGE", "Connector request exceeded the configured limit");
     }
 
     this.rateLimiter.consume(context.tenantId);
