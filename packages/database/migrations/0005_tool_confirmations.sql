@@ -14,8 +14,8 @@ CREATE TABLE tool_confirmation_challenges (
   consumed_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT tool_confirmation_challenges_hash_check CHECK (arguments_hash ~ '^[0-9a-f]{64}$' AND (token_hash IS NULL OR token_hash ~ '^[0-9a-f]{64}$')),
-  CONSTRAINT tool_confirmation_challenges_status_check CHECK (status IN ('pending','issued','consumed','expired')),
-  CONSTRAINT tool_confirmation_challenges_approval_check CHECK ((status='pending' AND approved_at IS NULL AND token_hash IS NULL) OR (status IN ('issued','consumed','expired') AND approved_at IS NOT NULL)),
+  CONSTRAINT tool_confirmation_challenges_status_check CHECK (status IN ('pending','issued','consumed')),
+  CONSTRAINT tool_confirmation_challenges_approval_check CHECK ((status='pending' AND approved_at IS NULL AND token_hash IS NULL) OR (status IN ('issued','consumed') AND approved_at IS NOT NULL)),
   CONSTRAINT tool_confirmation_challenges_consumed_check CHECK (status <> 'consumed' OR consumed_at IS NOT NULL)
 );
 --> statement-breakpoint
@@ -50,6 +50,8 @@ COMMENT ON COLUMN tool_confirmation_challenges.created_at IS '挑战创建时间
 CREATE INDEX tool_confirmation_challenges_tenant_user_status_idx ON tool_confirmation_challenges(tenant_id,user_id,status);
 --> statement-breakpoint
 CREATE INDEX tool_confirmation_challenges_expiry_idx ON tool_confirmation_challenges(expires_at);
+--> statement-breakpoint
+CREATE UNIQUE INDEX tool_confirmation_challenges_token_hash_uidx ON tool_confirmation_challenges(token_hash) WHERE token_hash IS NOT NULL;
 --> statement-breakpoint
 ALTER TABLE tool_confirmation_challenges ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
