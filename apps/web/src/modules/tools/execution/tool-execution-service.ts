@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
-  Connector, TenantContext, ToolExecutionCommand, ToolExecutionResult,
+  Connector, ConnectorAuthContext, TenantContext, ToolExecutionCommand, ToolExecutionResult,
   ToolExecutionService as ToolExecutionServicePort, ToolExecutionConfirmationPort
 } from "@mcp/core";
 import { ToolExecutionCommandSchema } from "@mcp/contracts";
@@ -188,7 +188,7 @@ export class ToolExecutionService implements ToolExecutionServicePort {
             arguments: argumentsValue, connectionTimeoutMs: connection.timeoutMs
           })
         : await this.credentials.withResolvedCredentialForContext(context, connectionId, async (secret) => {
-            let auth;
+            let auth: ConnectorAuthContext;
             try { auth = buildCredentialAuthContext(connection.authType, secret); }
             catch { fail("CREDENTIAL_AUTH_INVALID", 409); }
             return this.rest.execute({
