@@ -101,6 +101,7 @@
         "@mcp/database": "workspace:*",
         "@mcp/observability": "workspace:*",
         "bullmq": "^5.58.5",
+        "drizzle-orm": "0.45.4",
       },
     },
   },
