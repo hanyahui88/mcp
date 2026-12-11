@@ -15,6 +15,10 @@ export function getRequestId(request: NextRequest): string {
 }
 
 export function tenantErrorResponse(error: unknown) {
+  if (error instanceof SyntaxError) return NextResponse.json({ error: "VALIDATION_FAILED" }, { status: 400 });
+  if (error instanceof Error && "code" in error && (error as Error & { code?: string }).code === "23505") {
+    return NextResponse.json({ error: "RESOURCE_CONFLICT" }, { status: 409, headers: { "cache-control": "no-store" } });
+  }
   if (error instanceof TenantAccessError) {
     return NextResponse.json({ error: error.code }, { status: error.status, headers: { "cache-control": "no-store" } });
   }
@@ -23,7 +27,11 @@ export function tenantErrorResponse(error: unknown) {
       TENANT_MEMBER_NOT_FOUND: { status: 404, code: "TENANT_MEMBER_NOT_FOUND" },
       TENANT_INVITATION_NOT_FOUND: { status: 404, code: "TENANT_INVITATION_NOT_FOUND" },
       LAST_OWNER_PROTECTED: { status: 409, code: "LAST_OWNER_PROTECTED" },
-      OWNER_TRANSFER_REQUIRED: { status: 409, code: "OWNER_TRANSFER_REQUIRED" },\n      OWNER_REQUIRED: { status: 403, code: "AUTHORIZATION_DENIED" },\n      OWNER_TRANSFER_TARGET_INVALID: { status: 400, code: "OWNER_TRANSFER_TARGET_INVALID" },\n      ALREADY_OWNER: { status: 409, code: "ALREADY_OWNER" },\n      TENANT_SLUG_TAKEN: { status: 409, code: "TENANT_SLUG_TAKEN" },
+      OWNER_TRANSFER_REQUIRED: { status: 409, code: "OWNER_TRANSFER_REQUIRED" },
+      OWNER_REQUIRED: { status: 403, code: "AUTHORIZATION_DENIED" },
+      OWNER_TRANSFER_TARGET_INVALID: { status: 400, code: "OWNER_TRANSFER_TARGET_INVALID" },
+      ALREADY_OWNER: { status: 409, code: "ALREADY_OWNER" },
+      TENANT_SLUG_TAKEN: { status: 409, code: "TENANT_SLUG_TAKEN" },
       TENANT_INVITATION_INVALID: { status: 404, code: "TENANT_INVITATION_INVALID" }
     };
     const mapped = known[error.message];
