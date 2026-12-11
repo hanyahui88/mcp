@@ -1,6 +1,6 @@
 # AUTH-01：Auth0 MCP 客户端兼容性 PoC 方案
 
-- 状态：标准 MCP SDK Client 正向真实 OAuth 联调已通过；AUTH-01 整体仍进行中，其他客户端兼容性与负向安全测试待执行
+- 状态：标准 MCP SDK Client 正向真实 OAuth 联调已通过；资源服务器负向自动化测试已合并；真实客户端负向测试、撤销语义和其他客户端兼容性仍待验证
 - 身份平台候选：Auth0（托管 SaaS）
 - MCP 协议基线：2026-07-28 Authorization / Client Registration
 - 标准 SDK 基线：`@modelcontextprotocol/client@2.4.0`
@@ -149,7 +149,7 @@ bun run auth01:sdk-client
 ```
 
 脚本流程：
-1. 启动只监听 `127.0.0.1:8090` 的一次性 OAuth 回调服务。
+1. 启动仅绑定本机回环接口的 IPv4 `127.0.0.1:8090` 与 IPv6 `[::1]:8090` 一次性 OAuth 回调监听；浏览器使用 `http://localhost:8090/callback`。
 2. 先独立预检 Auth0 OIDC Discovery 和公开 CIMD 文档，要求 Issuer 精确匹配、`client_id_metadata_document_supported=true`、`client_id` 与文档 URL 一致、HTTP 200、正确 JSON Content-Type 且无重定向；不满足时在 SDK 启动前终止。
 3. 使用 SDK 发现 MCP Resource Metadata 和 Auth0 AS Metadata；只有确认 CIMD 能力后才继续，以公开 CIMD URL 作为 client_id。Auth0 端必须先完成手工 CIMD 导入，不触发 DCR。
 4. 使用授权码 + PKCE 发起授权，浏览器中由测试人员登录虚构测试用户。
@@ -189,3 +189,23 @@ bun run auth01:sdk-client
 - 证据来源：用户本机运行 `bun run auth01:sdk-client` 的成功结果；未收集或保存 Token、授权码或完整回调 URL。
 
 **结论边界：** 标准 SDK Client 正向授权、Audience 接受、工具发现和只读调用已通过真实 Auth0 测试租户联调。该结果不代表负向 Audience/Issuer/Scope/过期/撤销测试已通过，也不代表 Claude Code、Claude Desktop 或 ChatGPT 兼容性已验证；AUTH-01 整体不得标记为完成或生产就绪。
+
+
+## 12. 资源服务器负向自动化测试结果（PR #29）
+
+- 合并 PR：[#29](https://github.com/hanyahui88/mcp/pull/29)，Required CI Gate Run #316 全部通过。
+- 测试类型：本地自动化测试；使用本地生成 RSA 密钥和虚构 JWT，不访问 Auth0 网络，不使用真实用户、凭证或生产数据。
+- Token 验证拒绝用例：错误 Resource Audience、错误 Issuer、过期 Token、未来生效的 `nbf`、错误签名、非 RS256 算法、格式错误 Token、OIDC Discovery 返回的 Issuer 与配置不完全一致。
+- MCP Middleware 拒绝用例：缺少 Bearer Token（401）、无效 Token（401）、缺少 `tools:read`（403）、缺少 `tools:call`（403）。
+- 响应断言：错误响应不回显 Token、Token 验证异常内部细节或敏感测试值；Scope Challenge 返回对应缺失 Scope。
+- CI：Lint、全 Workspace 类型检查、PostgreSQL migration、完整回归测试、依赖安全审计、Web/MCP Server/Worker 构建、Docker 镜像构建和 Required CI Gate 全部通过。
+
+### 12.1 尚未完成的撤销测试与设计限制
+
+当前资源服务器只对自包含 JWT 执行本地签名、Issuer、Audience、时间和 Scope 校验，未接入 Auth0 在线 Introspection，也没有本地 JWT denylist / session revocation store。因此，不能声称 Auth0 撤销用户授权后，已经签发且尚未过期的 Access Token 会立即失效；当前实现下它可能持续有效到 Token 过期。PR #29 未测试、也未实现即时撤销。
+
+要满足“撤销授权后再次调用必须被拒绝”的验收项，后续必须单独设计并实现可验证的撤销机制（例如受控的在线状态复核或平台侧授权版本/撤销记录），明确缓存窗口、不可用时的 fail-closed 行为、延迟与可用性成本，并用独立 Auth0 测试租户做真实撤销 E2E。不得将本地 Mock 测试冒充真实撤销验证。
+
+### 12.2 AUTH-01 当前结论
+
+资源服务器本地负向验证逻辑已通过自动化回归；但撤销语义尚未实现/验证，Claude Code、Claude Desktop、ChatGPT 尚未逐个完成真实客户端联调，Auth0 CIMD 当前 Early Access / GA 状态仍需重新核验。因此 AUTH-01 保持进行中，不是整体完成，也不具备生产就绪结论。
