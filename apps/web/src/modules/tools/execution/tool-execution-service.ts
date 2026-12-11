@@ -49,16 +49,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function sanitize(value: unknown, depth = 0): unknown {
+export function redactToolOutput(value: unknown, depth = 0): unknown {
   if (depth > 12) return "[TRUNCATED]";
-  if (Array.isArray(value)) return value.slice(0, 500).map((item) => sanitize(item, depth + 1));
+  if (Array.isArray(value)) return value.slice(0, 500).map((item) => redactToolOutput(item, depth + 1));
   if (isRecord(value)) {
     const result: Record<string, unknown> = {};
     for (const [key, child] of Object.entries(value).slice(0, 500)) {
       if (/(authorization|cookie|token|secret|password|api.?key|credential)/i.test(key)) {
         result[key] = "[REDACTED]";
       } else {
-        result[key] = sanitize(child, depth + 1);
+        result[key] = redactToolOutput(child, depth + 1);
       }
     }
     return result;
@@ -72,8 +72,8 @@ function sanitize(value: unknown, depth = 0): unknown {
 function parseResponse(body: Uint8Array): unknown {
   if (body.byteLength === 0) return null;
   const text = new TextDecoder("utf-8", { fatal: false }).decode(body);
-  try { return sanitize(JSON.parse(text)); }
-  catch { return sanitize(text); }
+  try { return redactToolOutput(JSON.parse(text)); }
+  catch { return redactToolOutput(text); }
 }
 
 function connectorFailure(error: unknown): ToolExecutionServiceError {
