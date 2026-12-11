@@ -103,6 +103,14 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
     assert.equal(createdOwner?.role, "owner");
     assert.equal((await tenantRepository.listForUser(userC)).length, 1);
 
+    // 已是 active Owner 的用户不能通过旧邀请把自己降级为 Member。
+    await assert.rejects(
+      tenantRepository.acceptInvitation({
+        userId: userA, email: "a@example.test", tokenHash: Buffer.from("0102", "hex")
+      }),
+      /ALREADY_TENANT_MEMBER/
+    );
+
     // 邀请 Token 只能由指定邮箱的已认证用户接受，且消费与成员创建原子提交。
     await assert.rejects(
       tenantRepository.acceptInvitation({
