@@ -1,5 +1,5 @@
 import type { ConnectorAuthContext, ConnectorResponse, TenantContext } from "@mcp/core";
-import type { RestToolExecutionConfig } from "../../../../../adapters/rest/src/rest-tool-adapter.js";
+import type { RestToolExecutionConfig } from "../../../../../../adapters/rest/src/rest-tool-adapter.js";
 
 /** Adapter 输入只含平台解析后的执行配置与已校验业务参数，不接受调用方提供的 URL/凭证。 */
 export interface ToolAdapterInput {
