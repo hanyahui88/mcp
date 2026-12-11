@@ -5,13 +5,15 @@
   "type": "module",
   "description": "后台 Worker 进程边界",
   "scripts": {
-    "build": "tsc -p tsconfig.json"
+    "build": "tsc -p tsconfig.json",
+    "start:tool-execution": "tsx src/tool-execution-worker.ts"
   },
   "dependencies": {
     "@mcp/config": "workspace:*",
     "@mcp/observability": "workspace:*",
     "@mcp/database": "workspace:*",
     "@mcp/core": "workspace:*",
-    "@mcp/contracts": "workspace:*"
+    "@mcp/contracts": "workspace:*",
+    "bullmq": "^5.58.5"
   }
 }
