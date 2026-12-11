@@ -657,3 +657,22 @@ HTTP 422：
 **POST /api/v1/tenants/{tenantId}/invitations/{invitationId}/revoke**：Owner/Admin 可撤销未接受邀请；成功 200。**POST /api/v1/invitations/accept**：当前登录用户必须具有 OIDC 已验证邮箱快照，Body 严格为 `{ "token": "..." }`；服务端按 Token 哈希精确定位邀请，校验邮箱、有效期、未撤销/未接受状态，再在租户事务内原子消费邀请并创建/恢复成员关系。Token 不得写日志。
 
 错误状态：401 `AUTHENTICATION_REQUIRED`；403 `TENANT_MEMBERSHIP_REQUIRED` / `AUTHORIZATION_DENIED` / `VERIFIED_EMAIL_REQUIRED`；404 `TENANT_MEMBER_NOT_FOUND` / `TENANT_INVITATION_INVALID`；409 `TENANT_SLUG_TAKEN` / `TENANT_INVITATION_PENDING` / `ALREADY_TENANT_MEMBER` / `LAST_OWNER_PROTECTED` / `OWNER_TRANSFER_REQUIRED` / `ALREADY_OWNER`。不得把数据库错误、SQL 或 Token 写入响应。
+
+## BE-07 工具执行 API
+
+**POST /api/v1/tools/execute**：当前租户成员通过 HttpOnly Session Cookie 调用。租户从 `mcp_tenant_id` 选择 Cookie 读取，但必须由服务端重新校验成员关系；不接受 Body 中的 tenantId/userId/role。Body 与 `ToolExecutionCommandSchema` 严格一致：
+
+~~~json
+{
+  "toolName": "crm.lookup_customer",
+  "arguments": { "customerId": "C-10001" },
+  "idempotencyKey": "optional-client-generated-key",
+  "confirmationToken": "optional-one-time-server-issued-token"
+}
+~~~
+
+工具名必须为 `namespace.externalName`。参数按当前 active publication 对应的不可变 JSON Schema 校验。连接、Base URL、HTTP Method、Path、认证 Header、超时和响应限制均由已发布版本及当前租户连接配置确定，模型不得覆盖。
+
+成功 200 返回 `{ "output": ... }`；上游错误返回 `{ "output": { "code": "...", "status": 401 }, "isError": true }`。服务错误返回 `{ "error": "STABLE_ERROR_CODE", "requestId": "..." }`。主要错误：`TOOL_NOT_FOUND_OR_NOT_PUBLISHED`、`TOOL_ARGUMENTS_INVALID`、`CONNECTION_DISABLED_OR_NOT_FOUND`、`CREDENTIAL_NOT_CONFIGURED`、`TOOL_CONFIRMATION_REQUIRED`、`IDEMPOTENCY_IN_PROGRESS`、`CONNECTOR_SECURITY_BLOCKED`、`UPSTREAM_TIMEOUT`。所有响应 `Cache-Control: no-store`；不得返回凭证、认证 Header 或原始上游错误正文。
+
+当前端点为 Web Session 入口。MCP Server OAuth Token 到 TenantContext 的服务端映射及内部网关转发尚未完成，不能将此端点描述为已开放给 MCP Server 的 bearer-token API。
