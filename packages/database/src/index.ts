@@ -21,3 +21,5 @@ export type { VerifiedOidcIdentity, ResolvedPlatformUser } from "./repositories/
 export type { TenantMembership } from "./repositories/tenant-repository.js";
 
 export { tasks, taskAttempts, idempotencyRecords, outboxEvents } from "./schema/operations.js";
+
+export { tenants } from "./schema/identity.js";
