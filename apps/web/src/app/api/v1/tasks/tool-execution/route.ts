@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { ToolExecutionCommandSchema } from "@mcp/contracts";
 import { TenantService } from "@/modules/tenant/tenant-service";
 import { ToolExecutionTaskError, ToolExecutionTaskService } from "@/modules/tools/execution/tool-execution-task-service";
-import { withToolExecutionRuntime } from "@/server/identity";
+import { withTenantRuntime } from "@/server/identity";
 import { getRequestId, requirePlatformSession, tenantErrorResponse } from "@/server/tenant-http";
 
 export const runtime = "nodejs";
@@ -15,7 +15,7 @@ export async function POST(request: NextRequest) {
     if (!tenantId) return NextResponse.json({ error: "TENANT_NOT_SELECTED", requestId }, { status: 404 });
     const command = ToolExecutionCommandSchema.parse(await request.json());
 
-    return await withToolExecutionRuntime(async ({ identity, tenants, database }) => {
+    return await withTenantRuntime(async ({ identity, tenants, database }) => {
       const session = await requirePlatformSession(request, identity);
       if (!session) return NextResponse.json({ error: "AUTHENTICATION_REQUIRED" }, { status: 401 });
       const { context } = await new TenantService(tenants).authorize(session, tenantId, requestId);
