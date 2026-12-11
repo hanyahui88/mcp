@@ -1,4 +1,4 @@
-import { check, index, pgTable, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
+import { check, index, pgTable, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 /** 高风险工具用户确认挑战；仅保存一次性 Token 的 SHA-256 摘要，不保存 Token 明文。 */
@@ -19,8 +19,9 @@ export const toolConfirmationChallenges = pgTable("tool_confirmation_challenges"
 }, (t) => [
   index("tool_confirmation_challenges_tenant_user_status_idx").on(t.tenantId, t.userId, t.status),
   index("tool_confirmation_challenges_expiry_idx").on(t.expiresAt),
+  uniqueIndex("tool_confirmation_challenges_token_hash_uidx").on(t.tokenHash).where(sql`${t.tokenHash} is not null`),
   check("tool_confirmation_challenges_hash_check", sql`${t.argumentsHash} ~ '^[0-9a-f]{64}$' and (${t.tokenHash} is null or ${t.tokenHash} ~ '^[0-9a-f]{64}$')`),
-  check("tool_confirmation_challenges_status_check", sql`${t.status} in ('pending','issued','consumed','expired')`),
-  check("tool_confirmation_challenges_approval_check", sql`(${t.status} = 'pending' and ${t.approvedAt} is null and ${t.tokenHash} is null) or (${t.status} in ('issued','consumed','expired') and ${t.approvedAt} is not null)`),
+  check("tool_confirmation_challenges_status_check", sql`${t.status} in ('pending','issued','consumed')`),
+  check("tool_confirmation_challenges_approval_check", sql`(${t.status} = 'pending' and ${t.approvedAt} is null and ${t.tokenHash} is null) or (${t.status} in ('issued','consumed') and ${t.approvedAt} is not null)`),
   check("tool_confirmation_challenges_consumed_check", sql`${t.status} <> 'consumed' or ${t.consumedAt} is not null`)
 ]);
