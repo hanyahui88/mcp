@@ -6,6 +6,7 @@ import { runMigrations } from "../packages/database/src/migrations.js";
 import { DatabaseConfigurationError, parseDatabaseConfig } from "../packages/database/src/config.js";
 import { createDatabase } from "../packages/database/src/client.js";
 import { withTenantContext } from "../packages/database/src/tenant-context.js";
+import { IdentityRepository, UserSessionRepository } from "../packages/database/src/repositories/identity-repository.js";
 
 test("database config validates PostgreSQL URL and pool bounds without exposing secrets", () => {
   const parsed = parseDatabaseConfig({ DATABASE_URL: "postgres://user:secret@localhost:5432/app" });
@@ -143,6 +144,38 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
       insert into external_identities (user_id, issuer, subject, email_snapshot)
       values (${userId}, 'https://issuer.example.test', 'subject-db02', 'same@example.test')
     `;
+
+    // BE-02：身份映射按 issuer+subject 唯一；相同邮箱不得触发自动合并。
+    const identityRepository = new IdentityRepository(connection.db);
+    const firstIdentity = await identityRepository.resolveVerifiedIdentity({
+      issuer: "https://be02-issuer.example.test/", subject: "be02-subject-1",
+      email: "same@example.test", emailVerified: true, name: "BE-02 User"
+    });
+    const repeatedIdentity = await identityRepository.resolveVerifiedIdentity({
+      issuer: "https://be02-issuer.example.test/", subject: "be02-subject-1",
+      email: "changed@example.test", emailVerified: true, name: "Changed Name"
+    });
+    const separateIdentity = await identityRepository.resolveVerifiedIdentity({
+      issuer: "https://another-be02-issuer.example.test/", subject: "be02-subject-1",
+      email: "same@example.test", emailVerified: true
+    });
+    assert.equal(firstIdentity.userId, repeatedIdentity.userId);
+    assert.equal(firstIdentity.displayName, repeatedIdentity.displayName);
+    assert.notEqual(firstIdentity.userId, separateIdentity.userId);
+
+    const sessionRepository = new UserSessionRepository(connection.db);
+    const rawSessionToken = Buffer.from("a".repeat(32));
+    const sessionTokenHash = (await import("node:crypto")).createHash("sha256").update(rawSessionToken).digest();
+    const sessionExpiry = new Date(Date.now() + 60_000);
+    await sessionRepository.create({
+      userId: firstIdentity.userId, tokenHash: sessionTokenHash,
+      issuer: firstIdentity.issuer, subject: firstIdentity.subject, expiresAt: sessionExpiry
+    });
+    assert.ok(await sessionRepository.findActive(sessionTokenHash));
+    await sessionRepository.revoke(sessionTokenHash);
+    assert.equal(await sessionRepository.findActive(sessionTokenHash), null);
+    await connection.client`delete from external_identities where user_id in (${firstIdentity.userId}, ${separateIdentity.userId})`;
+    await connection.client`delete from users where id in (${firstIdentity.userId}, ${separateIdentity.userId})`;
     await assert.rejects(
       connection.client`
         insert into external_identities (user_id, issuer, subject, email_snapshot)
