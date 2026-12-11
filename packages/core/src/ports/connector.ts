@@ -14,12 +14,18 @@ export interface ConnectorRequest {
   readonly query?: Readonly<Record<string, string | number | boolean | readonly string[]>>;
   /** 非敏感、受白名单约束的业务 Header。禁止 Authorization、Cookie、Host 等字段。 */
   readonly headers?: Readonly<Record<string, string>>;
-  /** 仅由服务端 Credential Resolver 提供；禁止传入模型参数或普通 API DTO。 */
-  readonly trustedHeaders?: Readonly<Record<string, string>>;
   readonly body?: string | Uint8Array;
   readonly timeoutMs?: number;
   readonly maxResponseBytes?: number;
   readonly signal?: AbortSignal;
+}
+
+/**
+ * 仅由服务端 Credential Resolver 在可信执行边界创建。
+ * 不得放入 Tool 参数、模型上下文或普通 API DTO。
+ */
+export interface ConnectorAuthContext {
+  readonly headers: Readonly<Record<string, string>>;
 }
 
 /** Connector 返回原始字节；上层按已发布 Tool 的响应映射进行解析和脱敏。 */
@@ -33,5 +39,9 @@ export interface ConnectorResponse {
 
 /** 所有业务系统外部 HTTP 请求必须经过该 Port。 */
 export interface Connector {
-  request(context: TenantContext, request: ConnectorRequest): Promise<ConnectorResponse>;
+  request(
+    context: TenantContext,
+    request: ConnectorRequest,
+    auth?: ConnectorAuthContext
+  ): Promise<ConnectorResponse>;
 }
