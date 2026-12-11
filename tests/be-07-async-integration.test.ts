@@ -325,3 +325,88 @@ test("BE-07 integration: Outbox Relay recovers expired processing leases after r
     await database.close();
   }
 });
+
+test("BE-07 integration: concurrent Outbox duplicate deliveries create one logical BullMQ execution", {
+  skip: !databaseUrl || !outboxDatabaseUrl || !redisUrl
+}, async () => {
+  const database = createDatabase({ ...process.env, DATABASE_URL: databaseUrl! });
+  const tenantId = randomUUID();
+  const taskId = randomUUID();
+  const eventIds = [randomUUID(), randomUUID()];
+  const connection = redisOptions(redisUrl!);
+  const queue = new Queue(TOOL_EXECUTION_QUEUE, { connection });
+  let executions = 0;
+  const worker = new Worker(TOOL_EXECUTION_QUEUE, async (job) => {
+    if (job.data.taskId === taskId) executions += 1;
+    return { taskId: job.data.taskId, tenantId: job.data.tenantId };
+  }, { connection, concurrency: 4 });
+  let dispatcherA: Awaited<ReturnType<typeof startOutboxDispatcher>> | undefined;
+  let dispatcherB: Awaited<ReturnType<typeof startOutboxDispatcher>> | undefined;
+  try {
+    await worker.waitUntilReady();
+    const completed = new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("Duplicate Outbox delivery timed out")), 15_000);
+      worker.on("completed", (job) => {
+        if (job.data.taskId === taskId) {
+          clearTimeout(timeout);
+          resolve();
+        }
+      });
+      worker.on("failed", (job, error) => {
+        if (job?.data.taskId === taskId) {
+          clearTimeout(timeout);
+          reject(error);
+        }
+      });
+    });
+
+    // 两条 Outbox 事件指向同一 task，模拟事务重试/重复事件及多个 Relay 并发投递。
+    await withTenantContext(database.db, tenantId, async (tx) => {
+      await tx.insert(outboxEvents).values(eventIds.map((id) => ({
+        id, tenantId, aggregateType: "task", aggregateId: taskId,
+        eventType: "tool.execute", payload: { taskId }, status: "pending" as const,
+        attempts: 0, availableAt: new Date()
+      })));
+    });
+    dispatcherA = await startOutboxDispatcher({
+      redisUrl: redisUrl!, outboxDatabaseUrl: outboxDatabaseUrl!, pollIntervalMs: 100
+    });
+    dispatcherB = await startOutboxDispatcher({
+      redisUrl: redisUrl!, outboxDatabaseUrl: outboxDatabaseUrl!, pollIntervalMs: 100
+    });
+
+    await completed;
+    const deadline = Date.now() + 10_000;
+    let publishedCount = 0;
+    while (Date.now() < deadline && publishedCount !== eventIds.length) {
+      const events = await withTenantContext(database.db, tenantId, (tx) =>
+        tx.select().from(outboxEvents).where(and(
+          eq(outboxEvents.tenantId, tenantId),
+          eq(outboxEvents.aggregateId, taskId)
+        )));
+      publishedCount = events.filter((event) => event.status === "published").length;
+      if (publishedCount !== eventIds.length) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.equal(publishedCount, eventIds.length, "both duplicate Outbox events should be acknowledged");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(executions, 1, "stable task jobId must prevent a second logical execution");
+    const job = await queue.getJob(`task-${taskId}`);
+    assert.ok(job);
+    assert.equal(job?.data.taskId, taskId);
+    assert.equal(job?.data.tenantId, tenantId);
+    const counts = await queue.getJobCounts("waiting", "active", "completed", "failed");
+    assert.equal(counts.completed, 1);
+  } finally {
+    await dispatcherA?.close();
+    await dispatcherB?.close();
+    await worker.close();
+    await queue.obliterate({ force: true }).catch(() => undefined);
+    await queue.close();
+    await withTenantContext(database.db, tenantId, async (tx) => {
+      await tx.delete(outboxEvents).where(and(
+        eq(outboxEvents.tenantId, tenantId), eq(outboxEvents.aggregateId, taskId)
+      ));
+    });
+    await database.close();
+  }
+});
