@@ -9,6 +9,7 @@ Outbox Relay 需要跨租户扫描 `outbox_events`，但不应使用 Web/Worker 
 ```sql
 CREATE ROLE mcp_outbox_dispatcher
   LOGIN
+  BYPASSRLS
   NOSUPERUSER
   NOCREATEDB
   NOCREATEROLE
