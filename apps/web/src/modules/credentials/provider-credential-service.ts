@@ -54,8 +54,9 @@ export class ProviderCredentialService {
     session: PlatformSession, tenantId: string, providerConfigId: string,
     input: { scope: CredentialScope; secret: string; expiresAt?: string }, requestId: string
   ) {
+    if (!input || !["personal", "tenant_shared"].includes(input.scope)) throw new CredentialServiceError("VALIDATION_FAILED", 400);
     const actor = await this.authorize(session, tenantId, requestId, input.scope === "tenant_shared");
-    if (!/^[0-9a-f-]{36}$/i.test(providerConfigId) || !["personal", "tenant_shared"].includes(input.scope) ||
+    if (!/^[0-9a-f-]{36}$/i.test(providerConfigId) ||
         typeof input.secret !== "string" || !input.secret.length || Buffer.byteLength(input.secret) > 65536) {
       throw new CredentialServiceError("VALIDATION_FAILED", 400);
     }
