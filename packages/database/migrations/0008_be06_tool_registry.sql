@@ -1,0 +1,154 @@
+-- BE-06：平台管理员授权、工具发布单活跃版本和不可变快照保护。
+CREATE TABLE platform_admins (
+  user_id uuid PRIMARY KEY,
+  granted_by uuid,
+  status varchar(24) NOT NULL DEFAULT 'active',
+  granted_at timestamptz NOT NULL DEFAULT now(),
+  revoked_at timestamptz,
+  CONSTRAINT platform_admins_status_check CHECK (status IN ('active','revoked')),
+  CONSTRAINT platform_admins_revocation_check CHECK (
+    (status='active' AND revoked_at IS NULL) OR (status='revoked' AND revoked_at IS NOT NULL)
+  )
+);
+--> statement-breakpoint
+COMMENT ON TABLE platform_admins IS '平台管理员授权清单；只允许受控运维角色授予或撤销，应用角色只能读取本人记录。';
+--> statement-breakpoint
+ALTER TABLE platform_admins ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE platform_admins FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE POLICY platform_admins_self_read ON platform_admins FOR SELECT
+  USING (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid);
+--> statement-breakpoint
+COMMENT ON POLICY platform_admins_self_read ON platform_admins IS '应用层仅能在可信用户事务上下文中读取自己的平台管理员授权状态。';
+--> statement-breakpoint
+-- 平台工具写入需要当前事务用户同时存在 active 平台管理员授权记录。
+CREATE POLICY tools_platform_admin_write ON tools FOR ALL
+  USING (
+    owner_scope='platform'
+    AND EXISTS (
+      SELECT 1 FROM platform_admins pa
+      WHERE pa.user_id = NULLIF(current_setting('app.current_platform_admin_id', true), '')::uuid
+        AND pa.status='active'
+    )
+  )
+  WITH CHECK (
+    owner_scope='platform'
+    AND EXISTS (
+      SELECT 1 FROM platform_admins pa
+      WHERE pa.user_id = NULLIF(current_setting('app.current_platform_admin_id', true), '')::uuid
+        AND pa.status='active'
+    )
+  );
+--> statement-breakpoint
+CREATE POLICY tool_versions_platform_admin_write ON tool_versions FOR ALL
+  USING (
+    EXISTS (
+      SELECT 1 FROM tools t
+      WHERE t.id=tool_versions.tool_id AND t.owner_scope='platform'
+    )
+    AND EXISTS (
+      SELECT 1 FROM platform_admins pa
+      WHERE pa.user_id = NULLIF(current_setting('app.current_platform_admin_id', true), '')::uuid
+        AND pa.status='active'
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM tools t
+      WHERE t.id=tool_versions.tool_id AND t.owner_scope='platform'
+    )
+    AND EXISTS (
+      SELECT 1 FROM platform_admins pa
+      WHERE pa.user_id = NULLIF(current_setting('app.current_platform_admin_id', true), '')::uuid
+        AND pa.status='active'
+    )
+  );
+--> statement-breakpoint
+CREATE POLICY tool_publications_platform_admin_write ON tool_publications FOR ALL
+  USING (
+    EXISTS (
+      SELECT 1 FROM tools t
+      WHERE t.id=tool_publications.tool_id AND t.owner_scope='platform'
+    )
+    AND EXISTS (
+      SELECT 1 FROM platform_admins pa
+      WHERE pa.user_id = NULLIF(current_setting('app.current_platform_admin_id', true), '')::uuid
+        AND pa.status='active'
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM tools t
+      WHERE t.id=tool_publications.tool_id AND t.owner_scope='platform'
+    )
+    AND EXISTS (
+      SELECT 1 FROM platform_admins pa
+      WHERE pa.user_id = NULLIF(current_setting('app.current_platform_admin_id', true), '')::uuid
+        AND pa.status='active'
+    )
+  );
+--> statement-breakpoint
+-- 同一工具仅允许一个未撤销发布；历史发布可再次发布为新的记录。
+DROP INDEX tool_publications_tool_version_uidx;
+--> statement-breakpoint
+CREATE UNIQUE INDEX tool_publications_one_active_per_tool_uidx
+  ON tool_publications(tool_id) WHERE revoked_at IS NULL;
+--> statement-breakpoint
+-- 平台 namespace 在全平台保留；租户不能占用，平台也不能覆盖已有租户 namespace。
+CREATE FUNCTION enforce_tool_namespace_scope() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended(NEW.namespace, 0));
+  IF NEW.owner_scope='tenant' AND EXISTS (
+    SELECT 1 FROM tools t
+    WHERE t.owner_scope='platform' AND t.namespace=NEW.namespace AND t.id IS DISTINCT FROM NEW.id
+  ) THEN
+    RAISE EXCEPTION 'Tool namespace is reserved by platform' USING ERRCODE='23505', CONSTRAINT='tools_namespace_scope_uidx';
+  END IF;
+  IF NEW.owner_scope='platform' AND EXISTS (
+    SELECT 1 FROM tools t
+    WHERE t.owner_scope='tenant' AND t.namespace=NEW.namespace AND t.id IS DISTINCT FROM NEW.id
+  ) THEN
+    RAISE EXCEPTION 'Tool namespace is already used by a tenant' USING ERRCODE='23505', CONSTRAINT='tools_namespace_scope_uidx';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+--> statement-breakpoint
+CREATE TRIGGER tools_namespace_scope_guard
+  BEFORE INSERT OR UPDATE OF owner_scope, namespace ON tools
+  FOR EACH ROW EXECUTE FUNCTION enforce_tool_namespace_scope();
+--> statement-breakpoint
+-- Tool Version 是不可变快照；修订必须追加新版本，不允许 UPDATE/DELETE。
+CREATE FUNCTION reject_tool_version_mutation() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'Tool versions are immutable; create a new version instead'
+    USING ERRCODE='55000';
+END;
+$$;
+--> statement-breakpoint
+CREATE TRIGGER tool_versions_immutable_guard
+  BEFORE UPDATE OR DELETE ON tool_versions
+  FOR EACH ROW EXECUTE FUNCTION reject_tool_version_mutation();
+--> statement-breakpoint
+-- 发布历史只允许填入 revoked_at；其余字段永久不可变，发布记录不可删除。
+CREATE FUNCTION protect_tool_publication_history() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP='DELETE' THEN
+    RAISE EXCEPTION 'Tool publication history cannot be deleted' USING ERRCODE='55000';
+  END IF;
+  IF ROW(NEW.id, NEW.tool_id, NEW.tool_version_id, NEW.published_by, NEW.published_at)
+     IS DISTINCT FROM
+     ROW(OLD.id, OLD.tool_id, OLD.tool_version_id, OLD.published_by, OLD.published_at) THEN
+    RAISE EXCEPTION 'Tool publication history is immutable' USING ERRCODE='55000';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+--> statement-breakpoint
+CREATE TRIGGER tool_publications_history_guard
+  BEFORE UPDATE OR DELETE ON tool_publications
+  FOR EACH ROW EXECUTE FUNCTION protect_tool_publication_history();
