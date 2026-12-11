@@ -18,6 +18,7 @@ import { createAuth0TokenVerifier, createProtectedResourceMetadata } from "./aut
 import { createMcpOAuthMiddleware } from "./auth/middleware.js";
 import { createInternalTenantContextResolver, type McpTenantContext } from "./auth/internal-gateway.js";
 import { runWithMcpTenantContext } from "./auth/tenant-context.js";
+import { createInternalToolActionClient } from "./auth/internal-tool-gateway.js";
 
 configureLogger(config.logLevel);
 startTelemetry(config.serviceName, config.environment);
@@ -150,7 +151,15 @@ app.post("/api/files", upload.single("file"), async (req, res, next) => {
 
 const skillsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../skills");
 const skills = await loadSkills(skillsDirectory);
-const mcpHandler = createMcpHandler(() => createMcpServer(skills));
+const saasToolAction = config.internalGateway
+  ? createInternalToolActionClient({
+    webApiUrl: config.internalGateway.webApiUrl,
+    hmacSecret: config.internalGateway.hmacSecret
+  })
+  : undefined;
+const mcpHandler = createMcpHandler(() => createMcpServer(skills, {
+  ...(saasToolAction ? { saasToolAction } : {})
+}));
 const nodeMcpHandler = toNodeHandler(mcpHandler);
 const mcpOAuthMiddleware: express.RequestHandler = config.mcpOAuth
   ? createMcpOAuthMiddleware({
