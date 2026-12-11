@@ -6,7 +6,7 @@ import {
 import type { PlatformSession } from "../identity/identity-service.js";
 import { TenantAccessError, TenantService } from "../tenant/tenant-service.js";
 import {
-  decryptCredential, encryptCredential, type CredentialKeyContext, type KeyEncryptionPort
+  decryptCredential, encryptCredential, rewrapCredentialDataKey, type CredentialKeyContext, type KeyEncryptionPort
 } from "./credential-crypto.js";
 import { CredentialServiceError, type CredentialScope } from "./credential-service.js";
 import { chooseCredential } from "./credential-resolver.js";
@@ -129,6 +129,37 @@ export class ProviderCredentialService {
     });
     if (!result) throw new CredentialServiceError("CREDENTIAL_NOT_FOUND", 404);
     return { credentialId, status: "revoked" as const };
+  }
+
+  /** 仅重新包装 Provider DEK；不解密/重写 BYOK Key 密文正文。 */
+  async rotateCredentialKey(
+    session: PlatformSession, tenantId: string, providerConfigId: string, credentialId: string,
+    nextKeyEncryption: KeyEncryptionPort, requestId: string
+  ) {
+    const actor = await this.authorize(session, tenantId, requestId, true);
+    const target = await this.repository(tenantId, async (providers) =>
+      (await providers.listCredentials(providerConfigId)).find((item) => item.id === credentialId && item.status === "active"));
+    if (!target) throw new CredentialServiceError("CREDENTIAL_NOT_FOUND", 404);
+    const context: CredentialKeyContext = {
+      tenantId, connectionId: providerConfigId, credentialId,
+      credentialScope: target.credentialScope as CredentialScope, ownerUserId: target.ownerUserId
+    };
+    const wrapped = await rewrapCredentialDataKey(
+      target.encryptedDek, target.kmsKeyId, target.keyVersion, context,
+      this.keyEncryption, nextKeyEncryption
+    );
+    const updated = await this.repository(tenantId, async (providers, audit) => {
+      const [record] = await providers.updateProviderKeyEnvelope(credentialId, wrapped);
+      if (record) await audit.append({
+        actorType: "user", actorUserId: actor.userId, action: "provider_credential.key_rotated",
+        resourceType: "model_provider_credential", resourceId: credentialId,
+        outcome: "success", requestId,
+        metadata: { providerConfigId, oldKeyVersion: target.keyVersion, newKeyVersion: wrapped.keyVersion }
+      });
+      return record;
+    });
+    if (!updated) throw new CredentialServiceError("CREDENTIAL_ROTATION_CONFLICT", 409);
+    return { credentialId, keyVersion: updated.keyVersion, status: "active" as const };
   }
 
   async withResolvedCredential<T>(
