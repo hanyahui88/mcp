@@ -1,4 +1,4 @@
-import { createDatabase, TenantRepository } from "@mcp/database";
+import { createDatabase, McpPrincipalRepository, TenantRepository } from "@mcp/database";
 import { SecureHttpConnector } from "../../adapters/rest/dist/index.js";
 import { CredentialService } from "../../apps/web/src/modules/credentials/credential-service.js";
 import { ConnectorCredentialValidator } from "../../apps/web/src/modules/credentials/connector-credential-validator.js";
@@ -32,5 +32,6 @@ export async function createWorkerToolExecutionRuntime() {
     confirmations
   );
 
-  return Object.freeze({ database, tenants, connector, keyEncryption, confirmations, credentials, toolExecution });
+  const mcpPrincipals = new McpPrincipalRepository(database.db);
+  return Object.freeze({ database, tenants, mcpPrincipals, connector, keyEncryption, confirmations, credentials, toolExecution });
 }
