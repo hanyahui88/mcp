@@ -159,3 +159,19 @@ DB-04 现已覆盖任务、任务尝试、文件元数据、幂等记录、事�
 ## BE-02 Web OIDC 身份接入
 
 Web 登录入口位于 `/api/auth/login`，回调为 `/api/auth/callback`，会话查询为 `/api/auth/session`，登出为 `POST /api/auth/logout`。OIDC 使用 Authorization Code + PKCE S256；ID Token 必须验证 Discovery issuer、RS256 JWKS 签名、Audience、azp、Nonce 和有效期。平台身份只使用 `issuer + subject` 映射；Email 不参与账户关联。Session 使用随机不透明 Cookie，数据库只保存 SHA-256 哈希并支持即时撤销。Provider 环境变量与本地配置见 `apps/web/README.md`。当前通用 Adapter 和 Mock 测试不代表任何生产 Provider 已获批准或完成真实联调。
+
+
+## 业务凭证安全（BE-05）
+
+业务连接凭证由 `apps/web/src/modules/credentials` 管理，数据库仅保存 AES-256-GCM 密文、Nonce、Tag、加密 DEK、KMS Key ID、Key Version 和算法版本。
+
+- 每条凭证使用独立随机 DEK；DEK 通过 `KeyEncryptionPort` 包装，生产环境必须注入独立于 PostgreSQL 的 KMS/Secret Manager 实现。
+- AES-GCM AAD 绑定 tenantId、connectionId、credentialId、凭证范围和 ownerUserId。跨租户、跨连接、跨用户替换密文或篡改密文都会导致解密失败。
+- `LocalDevelopmentKeyEncryption` 仅供 development/test 使用，构造时拒绝 `NODE_ENV=production`。它不是生产 KMS，也没有生产环境变量回退路径。
+- `CredentialService.setCredential` 在新凭证验证成功后才原子替换旧凭证；个人凭证和租户共享凭证分别维护，个人凭证切换与 `user_credential_bindings` 在同一租户事务中完成。
+- 个人凭证优先。只有个人凭证记录完全不存在且连接策略为 `user_then_tenant_shared` 时才允许使用租户共享凭证。个人凭证为 invalid / expired / revoked / pending、绑定缺失、解密失败或 KMS 不可用时均拒绝执行，不回退共享凭证。
+- `withResolvedCredential` 只向受信任服务端回调提供短时 Buffer，并在回调结束后清零；普通 API 不应序列化 Repository 密文字段，也不得返回明文。
+- 凭证创建/替换、撤销和验证失败写入租户审计日志；审计 metadata 只包含连接 ID、范围、上游状态码和密钥版本，不包含 Token、API Key、密文或请求正文。
+- `CredentialValidationPort` 是认证验证边界，生产装配必须使用 SEC-01 Connector 实现无副作用探测；不得直接使用 fetch/axios 绕过 Connector。
+
+自动化覆盖：`tests/be-05-credentials.test.ts` 验证加解密、AAD 绑定、篡改检测、KMS 故障关闭、本地适配器生产禁用，以及个人/共享凭证回退矩阵。
