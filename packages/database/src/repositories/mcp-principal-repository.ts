@@ -1,0 +1,45 @@
+import { and, eq, gt, isNull, or } from "drizzle-orm";
+import type { Database } from "../client.js";
+import { withUserContext } from "../tenant-context.js";
+import { mcpClients, oauthAuthorizations } from "../schema/saas.js";
+
+/** MCP Gateway 的最小授权查询；必须在已映射的 user-context 下读取。 */
+export class McpPrincipalRepository {
+  constructor(private readonly database: Database) {}
+
+  async findActiveAuthorization(input: {
+    userId: string;
+    issuer: string;
+    clientId: string;
+    resourceAudience: string;
+    jtiHash: Buffer;
+    now?: Date;
+  }) {
+    return withUserContext(this.database, input.userId, async (tx) => {
+      const [row] = await tx.select({
+        id: oauthAuthorizations.id,
+        tenantId: oauthAuthorizations.tenantId,
+        userId: oauthAuthorizations.userId,
+        scopes: oauthAuthorizations.scopes,
+        expiresAt: oauthAuthorizations.expiresAt,
+        clientId: mcpClients.externalClientId
+      }).from(oauthAuthorizations)
+        .innerJoin(mcpClients, eq(mcpClients.id, oauthAuthorizations.mcpClientId))
+        .where(and(
+          eq(oauthAuthorizations.userId, input.userId),
+          eq(oauthAuthorizations.authorizationServerIssuer, input.issuer),
+          eq(oauthAuthorizations.resourceAudience, input.resourceAudience),
+          eq(oauthAuthorizations.accessTokenJtiHash, input.jtiHash),
+          eq(mcpClients.externalClientId, input.clientId),
+          eq(mcpClients.status, "active"),
+          or(
+            eq(mcpClients.ownerScope, "platform"),
+            and(eq(mcpClients.ownerScope, "tenant"), eq(mcpClients.tenantId, oauthAuthorizations.tenantId))
+          ),
+          isNull(oauthAuthorizations.revokedAt),
+          gt(oauthAuthorizations.expiresAt, input.now ?? new Date())
+        )).limit(1);
+      return row ?? null;
+    });
+  }
+}
