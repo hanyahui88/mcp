@@ -254,7 +254,7 @@
 - **验收标准：** 工具生命周期状态合法；按授权上下文返回可发现工具；跨租户工具不可见。
 - **测试要求：** 发布状态机、版本不可变、namespace 冲突、平台/租户作用域和授权过滤。
 - **前置依赖任务：** BE-03、DB-04。
-- **当前状态：** [进行中] Tool Registry、平台管理员可信授权、租户 Owner/Admin 管理、版本快照与发布历史、RLS 权限过滤及数据库不可变约束均已实现；PR #36 全部 Required CI Gate、Lint、类型检查、回归测试、迁移、Workspace 构建、依赖审计和 Docker 构建通过，等待合并。
+- **当前状态：** [x] 已完成并通过验收（PR #36 已于 2026-12-11 合并至 `main`；Merge Commit：`ac456fcd7589b791f3bfe9b24fb5ce6d8306d917`；Required CI Gate Run #430 全部通过，包含 Lint、类型检查、回归测试、PostgreSQL 迁移与集成测试、Workspace 构建、依赖安全审计及 MCP Server Docker 构建）。已交付平台/租户 Tool Registry、Draft 与不可变版本快照、发布/撤销/回滚、平台管理员可信授权、租户 Owner/Admin 管理、namespace 保留、RLS 隔离及发现权限过滤。平台管理员授权仍须通过受控数据库运维流程授予/撤销；工具发现不代表执行授权，执行时授权由 BE-07 实现。
 
 #### BE-07：统一 ToolExecutionService 与 REST Tool 执行引擎
 
