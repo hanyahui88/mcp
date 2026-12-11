@@ -12,6 +12,7 @@ COPY packages/core/package.json ./packages/core/package.json
 COPY packages/contracts/package.json ./packages/contracts/package.json
 COPY packages/config/package.json ./packages/config/package.json
 COPY packages/observability/package.json ./packages/observability/package.json
+COPY packages/database/package.json ./packages/database/package.json
 COPY workers/package.json ./workers/package.json
 RUN test "$(cat .bun-version)" = "${BUN_VERSION}" && bun install --frozen-lockfile
 COPY tsconfig.json ./tsconfig.json
