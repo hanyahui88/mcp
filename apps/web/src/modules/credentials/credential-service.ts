@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { TenantContext } from "@mcp/core";
+import { assertTenantContextActive, type TenantContext } from "@mcp/core";
 import {
   AuditLogRepository, BusinessConnectionRepository, ConnectionCredentialRepository,
   type Database, TenantRepository, withTenantContext
@@ -249,6 +249,28 @@ export class CredentialService {
     } finally {
       plaintext.fill(0);
     }
+  }
+
+  /**
+   * 仅供统一 ToolExecutionService 使用：从已认证 TenantContext 重建最小 Session，
+   * 再执行实时成员校验和 user_first 凭证解析。调用方不能传入用户/租户/凭证标识。
+   */
+  async withResolvedCredentialForContext<T>(
+    context: TenantContext,
+    connectionId: string,
+    callback: (secret: Buffer, metadata: { credentialId: string; scope: CredentialScope }) => Promise<T>
+  ): Promise<T> {
+    assertTenantContextActive(context);
+    const session: PlatformSession = {
+      sessionId: context.requestId,
+      userId: context.userId,
+      issuer: context.issuer,
+      subject: context.platformSubject,
+      displayName: "",
+      emailSnapshot: null,
+      expiresAt: new Date(context.expiresAt)
+    };
+    return this.withResolvedCredential(session, context.tenantId, connectionId, callback, context.requestId);
   }
 
   private writeAudit(
