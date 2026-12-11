@@ -193,4 +193,7 @@ Web 登录入口位于 `/api/auth/login`，回调为 `/api/auth/callback`，会�
 - Web composition 已通过 `createConfiguredKeyEncryption()` 接入 BE-05 OpenBao Transit 工厂。生产只接受显式 `CREDENTIAL_ENCRYPTION_PROVIDER=openbao-transit` 配置；工厂执行 OpenBao health 与 Transit Key 策略检查，配置缺失、服务封存、权限不足或不可达时 fail-closed，不回退本地密钥。`CREDENTIAL_MASTER_KEY_BASE64` 的 LocalDevelopmentKeyEncryption 仅允许 development/test。
 - OpenBao 配置仅注入可信 Web/Worker 进程，绝不能注入 MCP Server。当前 Web ToolExecutionService 已使用配置工厂返回的 KeyEncryptionPort；生产 OpenBao 实例、应用 ACL、TLS、HA/备份和恢复演练仍需部署验收。
 - Worker 已新增 `workers/src/tool-execution-runtime.ts`，通过同一 `createConfiguredKeyEncryption()`、`CredentialService`、`ToolExecutionConfirmationService`、`ToolExecutionService` 和 SEC-01 Connector 组合后台执行服务；尚未接入 BullMQ 消费循环、任务上下文恢复与任务取消，因此不能视为 Worker 端到端验收完成。
-- MCP Server OAuth principal 到平台用户/租户上下文的可信网关映射，以及 Web 内独立 Runtime 的生产注入仍待后续验收；当前不能把 Web API 可用等同于 MCP Server 已完成 SaaS Tool 接入。
+- MCP OAuth Gateway 已建立：MCP Server 验证 JWT 的 RS256/Issuer/Audience/exp/nbf/Scope/jti/clientId，再用 HMAC-SHA256 调用 Web 内部 `POST /api/internal/mcp/resolve-context`；原始 Bearer Token 不跨服务传输。
+- Web 仅查找已存在的 issuer+subject 用户映射，并通过 user-context/RLS 复核 OAuth 授权记录的 jti 摘要、Client、Resource、Scope、撤销和过期状态，再实时查询租户成员关系/租户状态生成 TenantContext；tenantId/userId 不由 MCP 客户端提交。
+- 内部 HMAC 请求有 60 秒时钟窗口、PostgreSQL 一次性 Nonce 摘要消费和强制 RLS；生产需设置 `MCP_INTERNAL_WEB_API_URL`、`MCP_INTERNAL_API_HMAC_SECRET`（至少 32 字节）、`MCP_AUTH_ISSUER_URL`、`MCP_AUTH_RESOURCE_URL`，内部 URL 必须 HTTPS。授权服务器必须为 Access Token 提供稳定 `jti` 和 `azp` 或 `client_id`，并在 `oauth_authorizations` 中登记该 jti 的 SHA-256 摘要。
+- 已验证 TenantContext 通过 MCP 请求级 AsyncLocalStorage 暴露给后续 Tool Handler；SaaS `tools/call` 的实际 Tool Handler 注册和共享 ToolExecutionService 调用仍待完成，不能宣称 MCP SaaS 工具执行端到端已验收。
