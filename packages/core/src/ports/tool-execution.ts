@@ -31,5 +31,5 @@ export interface ToolExecutionConfirmationPort {
  * MCP Server、Web Runtime 和 Worker 只能通过可信服务端构造的 TenantContext 调用。
  */
 export interface ToolExecutionService {
-  execute(context: TenantContext, command: ToolExecutionCommand): Promise<ToolExecutionResult>;
+  execute(context: TenantContext, command: ToolExecutionCommand, options?: { signal?: AbortSignal }): Promise<ToolExecutionResult>;
 }
