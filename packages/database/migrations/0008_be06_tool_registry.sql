@@ -41,6 +41,15 @@ CREATE POLICY tools_platform_admin_write ON tools FOR ALL
     )
   );
 --> statement-breakpoint
+-- 普通租户只能读取已发布的平台工具；平台管理员上下文仍可通过管理员写策略读取 Draft。
+DROP POLICY tools_platform_read ON tools;
+--> statement-breakpoint
+CREATE POLICY tools_platform_read ON tools FOR SELECT USING (
+  owner_scope='platform' AND status='published'
+);
+--> statement-breakpoint
+COMMENT ON POLICY tools_platform_read ON tools IS '普通租户仅可读取已发布的平台公共工具；Draft 仅平台管理员可见。';
+--> statement-breakpoint
 CREATE POLICY tool_versions_platform_admin_write ON tool_versions FOR ALL
   USING (
     EXISTS (
