@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { sql } from "../packages/database/src/index.js";
@@ -6,6 +7,7 @@ import { createDatabase } from "../packages/database/src/client.js";
 import { runMigrations } from "../packages/database/src/migrations.js";
 import { assertTenantExists, assertTenantMemberExists, assertUserExists, inspectIdentityTenantIntegrity, inspectSaasIntegrity } from "../packages/database/src/integrity.js";
 import { withTenantContext, withUserContext } from "../packages/database/src/tenant-context.js";
+import { TenantRepository } from "../packages/database/src/repositories/tenant-repository.js";
 import { BusinessConnectionRepository } from "../packages/database/src/repositories/business-connection-repository.js";
 import { ToolRepository } from "../packages/database/src/repositories/tool-repository.js";
 import { TaskRepository, FileRepository, IdempotencyRepository, OutboxRepository, AuditLogRepository, UsageRepository, QuotaRepository } from "../packages/database/src/repositories/operations-repository.js";
@@ -45,6 +47,9 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
     const userB = String((await connection.client.unsafe(
       "insert into users (display_name) values ('DB-03 User B') returning id"
     ))[0]?.id);
+    const userC = String((await connection.client.unsafe(
+      "insert into users (display_name) values ('DB-03 User C') returning id"
+    ))[0]?.id);
     const tenantA = String((await connection.client.unsafe(
       `insert into tenants (name, slug, created_by) values ('Tenant A', 'db03-a-${process.pid}', '${userA}') returning id`
     ))[0]?.id);
@@ -56,7 +61,7 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
       `insert into tenant_members (tenant_id, user_id, role, status) values ('${tenantA}', '${userA}', 'owner', 'active'), ('${tenantB}', '${userB}', 'owner', 'active')`
     );
     await connection.client.unsafe(
-      `insert into tenant_invitations (tenant_id, email_normalized, token_hash, expires_at, invited_by) values ('${tenantA}', 'a@example.test', decode('0102', 'hex'), now() + interval '1 day', '${userA}'), ('${tenantB}', 'b@example.test', decode('0304', 'hex'), now() + interval '1 day', '${userB}')`
+      `insert into tenant_invitations (tenant_id, email_normalized, token_hash, expires_at, invited_by) values ('${tenantA}', 'a@example.test', decode('0102', 'hex'), now() + interval '1 day', '${userA}'), ('${tenantB}', 'b@example.test', decode('0304', 'hex'), now() + interval '1 day', '${userB}'), ('${tenantA}', 'c@example.test', decode('aabbccdd', 'hex'), now() + interval '1 day', '${userA}')`
     );
 
     const healthy = await inspectIdentityTenantIntegrity(connection.db);
@@ -85,6 +90,36 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
     assert.equal(roleFlags[0]?.rolbypassrls, false);
 
     await connection.client.unsafe(`set role "${roleName}"`);
+
+    // BE-03：应用角色可以在用户上下文中创建租户，并在同一事务自动建立首位 Owner。
+    const tenantRepository = new TenantRepository(connection.db);
+    const tenantCId = randomUUID();
+    const createdTenant = await tenantRepository.createTenant({
+      id: tenantCId, userId: userC, name: "Tenant C", slug: `db03-c-${process.pid}`
+    });
+    assert.equal(createdTenant.id, tenantCId);
+    assert.equal(createdTenant.status, "active");
+    const createdOwner = await tenantRepository.resolveMembership(userC, tenantCId);
+    assert.equal(createdOwner?.role, "owner");
+    assert.equal((await tenantRepository.listForUser(userC)).length, 1);
+
+    // 邀请 Token 只能由指定邮箱的已认证用户接受，且消费与成员创建原子提交。
+    await assert.rejects(
+      tenantRepository.acceptInvitation({
+        userId: userC, email: "wrong@example.test", tokenHash: Buffer.from("aabbccdd", "hex")
+      }),
+      /TENANT_INVITATION_INVALID/
+    );
+    const acceptedMember = await tenantRepository.acceptInvitation({
+      userId: userC, email: "c@example.test", tokenHash: Buffer.from("aabbccdd", "hex")
+    });
+    assert.equal(acceptedMember.tenantId, tenantA);
+    assert.equal(acceptedMember.role, "member");
+    assert.deepEqual(
+      (await tenantRepository.listForUser(userC)).map((item) => item.tenantId).sort(),
+      [tenantA, tenantCId].sort()
+    );
+
     const missingContext = await connection.db.execute(
       sql`select count(*)::integer as count from tenants`
     );
@@ -97,7 +132,8 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
       return { members: ownRows.map((row) => ({ tenantId: String(row.tenant_id), userId: String(row.user_id) })), tenants: tenantRows.length };
     });
     assert.deepEqual(ownMemberships.members, [{ tenantId: tenantA, userId: userA }]);
-    assert.equal(ownMemberships.tenants, 0);
+    assert.equal(ownMemberships.tenants, 1);
+    assert.deepEqual(ownMemberships.members.map((item) => item.tenantId), [tenantA]);
     const afterUserContext = await connection.db.execute(sql`select id from tenant_members`);
     assert.equal(afterUserContext.length, 0);
 
