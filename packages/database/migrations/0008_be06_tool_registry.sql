@@ -145,9 +145,9 @@ WHERE publication.id = ranked.id AND ranked.position > 1;
 CREATE UNIQUE INDEX tool_publications_one_active_per_tool_uidx
   ON tool_publications(tool_id) WHERE revoked_at IS NULL;
 --> statement-breakpoint
--- 平台 namespace 在全平台保留；租户不能占用，平台也不能覆盖已有租户 namespace。
+-- 平台 namespace 一经登记即全平台保留；租户不能占用，旧 namespace 不自动释放。
 CREATE FUNCTION enforce_tool_namespace_scope() RETURNS trigger
-LANGUAGE plpgsql AS $
+LANGUAGE plpgsql AS $be06$
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended(NEW.namespace, 0));
   IF NEW.owner_scope='platform' THEN
@@ -161,7 +161,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$be06$;
 --> statement-breakpoint
 CREATE TRIGGER tools_namespace_scope_guard
   BEFORE INSERT OR UPDATE OF owner_scope, namespace ON tools
