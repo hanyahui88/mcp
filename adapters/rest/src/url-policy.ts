@@ -10,6 +10,14 @@ export interface PinnedAddress {
 }
 export type DnsResolver = (hostname: string) => Promise<readonly PinnedAddress[]>;
 
+function hasControlCharacter(value: string, includeSpace = false): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code === 0x7f || code < (includeSpace ? 0x21 : 0x20)) return true;
+  }
+  return false;
+}
+
 export const defaultDnsResolver: DnsResolver = async (hostname) => {
   const addresses = await lookup(hostname, { all: true, verbatim: true });
   return addresses.map((item: LookupAddress) => ({
@@ -31,7 +39,7 @@ export function validateDestinationUrl(url: URL, allowedPorts: readonly number[]
 
 function parseHttpsUrl(value: string, allowedPorts: readonly number[]): URL {
   if (typeof value !== "string" || value.length === 0 || value.length > 4096 ||
-      value.trim() !== value || /[\u0000-\u0020\u007f]/.test(value)) {
+      value.trim() !== value || hasControlCharacter(value, true)) {
     throw new ConnectorError("INVALID_URL", "Connector URL is invalid");
   }
   let url: URL;
@@ -53,7 +61,7 @@ export function buildTargetUrl(
   if (typeof path !== "string" || path.length > 2048 ||
       !path.startsWith("/") || path.startsWith("//") ||
       path.includes("\\") || path.includes("?") || path.includes("#") ||
-      /%(?:2f|5c)/i.test(path)) {
+      hasControlCharacter(path) || /%(?:2f|5c)/i.test(path)) {
     throw new ConnectorError("INVALID_URL", "Connector path is invalid");
   }
   let decodedPath: string;
@@ -64,7 +72,7 @@ export function buildTargetUrl(
     throw new ConnectorError("INVALID_URL", "Connector path traversal is not allowed");
   }
 
-  const basePath = base.pathname.endsWith("/") ? base.pathname : base.pathname + "/";
+  const basePath = base.pathname.endsWith("/") ? base.pathname : `${base.pathname}/`;
   const relativePath = path.replace(/^\//, "");
   const target = new URL(relativePath, base.origin + basePath);
   if (target.origin !== base.origin || !target.pathname.startsWith(basePath)) {
@@ -72,7 +80,7 @@ export function buildTargetUrl(
   }
   if (query) {
     for (const [key, value] of Object.entries(query)) {
-      if (!key || key.length > 256 || /[\u0000-\u001f\u007f]/.test(key)) {
+      if (!key || key.length > 256 || hasControlCharacter(key)) {
         throw new ConnectorError("INVALID_URL", "Connector query parameter is invalid");
       }
       const values = Array.isArray(value) ? value : [value];
@@ -119,5 +127,7 @@ export async function resolvePinnedAddress(url: URL, resolver: DnsResolver, time
   )) {
     throw new ConnectorError("SSRF_BLOCKED", "Connector destination resolved to a non-public address");
   }
-  return addresses[0]!;
+  const first = addresses[0];
+  if (!first) throw new ConnectorError("DNS_RESOLUTION_FAILED", "Connector destination DNS resolution failed");
+  return first;
 }
