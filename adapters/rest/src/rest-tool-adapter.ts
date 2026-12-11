@@ -49,7 +49,8 @@ export class RestToolAdapter {
     const resolvedPath = path.replace(/\{([A-Za-z][A-Za-z0-9_]*)\}/g, (_match, key: string) => {
       if (!Object.hasOwn(input.arguments, key)) throw new RestToolAdapterError("TOOL_PATH_PARAMETER_MISSING");
       const value = input.arguments[key];
-      if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
+      if ((typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") ||
+          String(value) === "." || String(value) === ".." || String(value).includes("\\\\")) {
         throw new RestToolAdapterError("TOOL_PATH_PARAMETER_INVALID");
       }
       consumed.add(key);
@@ -78,7 +79,7 @@ export class RestToolAdapter {
       ...(query && Object.keys(query).length ? { query } : {}),
       headers: {
         accept: "application/json",
-        ...(body !== undefined ? { "content-type": input.config.contentType ?? "application/json" } : {})
+        ...(body !== undefined ? { "content-type": "application/json" } : {})
       },
       ...(body !== undefined ? { body } : {}),
       timeoutMs,
