@@ -119,7 +119,7 @@ GET http://127.0.0.1:8081/.well-known/oauth-protected-resource/mcp
 PoC 默认使用 CIMD。客户端元数据文档位于：
 
 ```text
-https://raw.githubusercontent.com/hanyahui88/mcp/main/docs/auth01/sdk-client-metadata.json
+https://cdn.jsdelivr.net/gh/hanyahui88/mcp@main/docs/auth01/sdk-client-metadata.json
 ```
 
 该文件是公开的测试客户端元数据，不包含任何 Secret。其 `client_id` 必须与文档 URL 完全一致。测试回调固定为：

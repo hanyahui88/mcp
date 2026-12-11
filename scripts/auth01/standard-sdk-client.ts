@@ -15,7 +15,7 @@ import type {
 } from "@modelcontextprotocol/client";
 
 const DEFAULT_CLIENT_METADATA_URL =
-  "https://raw.githubusercontent.com/hanyahui88/mcp/main/docs/auth01/sdk-client-metadata.json";
+  "https://cdn.jsdelivr.net/gh/hanyahui88/mcp@main/docs/auth01/sdk-client-metadata.json";
 const REDIRECT_URL = "http://localhost:8090/callback";
 const CALLBACK_HOST = "127.0.0.1";
 const CALLBACK_PORT = 8090;
@@ -226,12 +226,17 @@ async function verifyCimdPreconditions(issuerUrl: string): Promise<void> {
     throw new Error("Auth0 does not advertise CIMD for this issuer; refusing any DCR fallback.");
   }
 
+  if (DEFAULT_CLIENT_METADATA_URL.length > 120) {
+    throw new Error("CIMD URL exceeds Auth0's 120-byte limit.");
+  }
   const metadataResponse = await fetch(DEFAULT_CLIENT_METADATA_URL, {
     headers: { accept: "application/json" },
+    redirect: "manual",
     signal: AbortSignal.timeout(5000)
   });
-  if (!metadataResponse.ok) {
-    throw new Error("Public CIMD document could not be retrieved.");
+  const contentType = metadataResponse.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+  if (metadataResponse.status !== 200 || contentType !== "application/json") {
+    throw new Error("CIMD document must return HTTP 200 with Content-Type application/json and no redirect.");
   }
   const metadata = await metadataResponse.json() as Record<string, unknown>;
   const redirectUris = metadata.redirect_uris;
