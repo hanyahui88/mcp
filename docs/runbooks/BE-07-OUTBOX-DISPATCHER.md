@@ -9,7 +9,6 @@ Outbox Relay 需要跨租户扫描 `outbox_events`，但不应使用 Web/Worker 
 ```sql
 CREATE ROLE mcp_outbox_dispatcher
   LOGIN
-  BYPASSRLS
   NOSUPERUSER
   NOCREATEDB
   NOCREATEROLE
@@ -93,10 +92,13 @@ CREATE ROLE mcp_tenant_scheduler
 GRANT CONNECT ON DATABASE mcp TO mcp_tenant_scheduler;
 GRANT USAGE ON SCHEMA public TO mcp_tenant_scheduler;
 REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM mcp_tenant_scheduler;
+DROP POLICY IF EXISTS tenants_scheduler_directory_read ON public.tenants;
+CREATE POLICY tenants_scheduler_directory_read ON public.tenants
+  FOR SELECT TO mcp_tenant_scheduler USING (true);
 GRANT SELECT (id, status) ON TABLE public.tenants TO mcp_tenant_scheduler;
 ```
 
-将 `mcp` 替换为实际数据库名。BYPASSRLS 仅用于跨租户发现租户 ID；该角色只有 `tenants.id`、`tenants.status` 两列的 SELECT 权限，不能读取租户名称、成员、任务、连接、凭证、OAuth 授权或 Outbox。不要授予 schema-wide 默认权限；新增表权限时必须重新审计该角色。
+将 `mcp` 替换为实际数据库名。租户表仍保持 FORCE ROW LEVEL SECURITY；专用策略只允许该角色读取租户目录行，列级授权进一步限制为 `tenants.id`、`tenants.status`。该角色不得拥有 BYPASSRLS、SUPERUSER，也不得加入任何高权限角色；不能读取租户名称、成员、任务、连接、凭证、OAuth 授权或 Outbox。不要授予 schema-wide 默认权限；新增表权限时必须重新审计该角色。
 
 上线前用该账号验证：
 
