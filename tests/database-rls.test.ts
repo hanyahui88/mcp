@@ -162,6 +162,14 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
     assert.equal(publicationHistory.length, 3);
     assert.equal(publicationHistory.filter((item) => item.revoked_at === null).length, 1);
     assert.equal(String(publicationHistory.find((item) => item.revoked_at === null)?.tool_version_id), platformVersion.id);
+    const tenantVisiblePlatformHistory = await withTenantContext(connection.db, tenantA, async (tx) => ({
+      versions: await tx.execute(sql`select id, version from tool_versions where tool_id = ${platformToolId}`),
+      publications: await tx.execute(sql`select tool_version_id, revoked_at from tool_publications where tool_id = ${platformToolId}`)
+    }));
+    assert.equal(tenantVisiblePlatformHistory.versions.length, 1);
+    assert.equal(Number(tenantVisiblePlatformHistory.versions[0]?.version), 1);
+    assert.equal(tenantVisiblePlatformHistory.publications.length, 1);
+    assert.equal(tenantVisiblePlatformHistory.publications[0]?.revoked_at, null);
 
     // 已发布版本快照和发布历史不可被覆盖或删除。
     await assert.rejects(
