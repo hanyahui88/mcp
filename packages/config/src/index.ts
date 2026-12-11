@@ -65,7 +65,9 @@ const mcpSchema = baseSchema.extend({
   UPLOAD_FILE_TTL_MS: positiveInteger.default(7200000),
   UPLOAD_CLEANUP_INTERVAL_MS: positiveInteger.default(600000),
   MCP_AUTH_ISSUER_URL: z.string().url().refine((value) => new URL(value).protocol === "https:", "必须使用 HTTPS").optional(),
-  MCP_AUTH_RESOURCE_URL: z.string().url().optional()
+  MCP_AUTH_RESOURCE_URL: z.string().url().optional(),
+  MCP_INTERNAL_WEB_API_URL: z.string().url().optional(),
+  MCP_INTERNAL_API_HMAC_SECRET: z.string().min(32).optional()
 }).superRefine((value, context) => {
   const hasIssuer = Boolean(value.MCP_AUTH_ISSUER_URL);
   const hasResource = Boolean(value.MCP_AUTH_RESOURCE_URL);
@@ -81,6 +83,28 @@ const mcpSchema = baseSchema.extend({
       code: "custom",
       path: ["MCP_AUTH_ISSUER_URL"],
       message: "生产环境必须启用 MCP OAuth Resource Server 认证"
+    });
+  }
+  if (Boolean(value.MCP_INTERNAL_WEB_API_URL) !== Boolean(value.MCP_INTERNAL_API_HMAC_SECRET)) {
+    context.addIssue({
+      code: "custom",
+      path: ["MCP_INTERNAL_API_HMAC_SECRET"],
+      message: "MCP 内部网关 URL 与 HMAC Secret 必须同时配置"
+    });
+  }
+  if (value.NODE_ENV === "production" && (!value.MCP_INTERNAL_WEB_API_URL || !value.MCP_INTERNAL_API_HMAC_SECRET)) {
+    context.addIssue({
+      code: "custom",
+      path: ["MCP_INTERNAL_WEB_API_URL"],
+      message: "生产环境必须配置 MCP → Web 内部授权网关及 HMAC Secret"
+    });
+  }
+  if (value.NODE_ENV === "production" && value.MCP_INTERNAL_WEB_API_URL &&
+      new URL(value.MCP_INTERNAL_WEB_API_URL).protocol !== "https:") {
+    context.addIssue({
+      code: "custom",
+      path: ["MCP_INTERNAL_WEB_API_URL"],
+      message: "生产环境内部网关必须使用 HTTPS"
     });
   }
 });
@@ -118,6 +142,12 @@ export function parseMcpServerConfig(env: NodeJS.ProcessEnv = process.env, cwd =
         issuerUrl: new URL(value.MCP_AUTH_ISSUER_URL).toString(),
         resourceUrl: new URL(value.MCP_AUTH_RESOURCE_URL).toString(),
         requiredScopes: ["tools:read", "tools:call"] as const
+      }
+      : null,
+    internalGateway: value.MCP_INTERNAL_WEB_API_URL && value.MCP_INTERNAL_API_HMAC_SECRET
+      ? {
+        webApiUrl: new URL(value.MCP_INTERNAL_WEB_API_URL).toString().replace(/\/$/, ""),
+        hmacSecret: value.MCP_INTERNAL_API_HMAC_SECRET
       }
       : null,
     upload: {

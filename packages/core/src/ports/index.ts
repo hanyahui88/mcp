@@ -7,6 +7,7 @@ export type {
 } from "./connector.js";
 export type {
   ToolExecutionCommand,
+  ToolExecutionConfirmationPort,
   ToolExecutionResult,
   ToolExecutionService
 } from "./tool-execution.js";

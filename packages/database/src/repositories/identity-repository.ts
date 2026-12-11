@@ -22,6 +22,19 @@ export interface ResolvedPlatformUser {
 export class IdentityRepository {
   constructor(private readonly db: Database) {}
 
+  /** OAuth MCP 只允许绑定已存在的 issuer+subject；不在工具调用时自动创建用户。 */
+  async findActiveUserByExternalIdentity(issuer: string, subject: string) {
+    const [row] = await this.db.select({
+      userId: externalIdentities.userId,
+      displayName: users.displayName,
+      emailSnapshot: externalIdentities.emailSnapshot
+    }).from(externalIdentities)
+      .innerJoin(users, eq(users.id, externalIdentities.userId))
+      .where(and(eq(externalIdentities.issuer, issuer), eq(externalIdentities.subject, subject), eq(users.status, "active")))
+      .limit(1);
+    return row ?? null;
+  }
+
   async resolveVerifiedIdentity(identity: VerifiedOidcIdentity): Promise<ResolvedPlatformUser> {
     const existing = await this.db.select({
       userId: externalIdentities.userId,

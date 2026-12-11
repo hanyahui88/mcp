@@ -28,6 +28,10 @@ export interface VerifiedAccessToken {
   audience: readonly string[];
   scopes: ReadonlySet<string>;
   expiresAt: number;
+  /** JWT ID；仅以 SHA-256 摘要传递给内部授权网关。 */
+  tokenId: string;
+  /** OAuth Client ID；从 azp/client_id 声明读取，不接受客户端请求参数。 */
+  clientId: string;
 }
 
 export class OAuthTokenValidationError extends Error {
@@ -169,7 +173,10 @@ export function createAuth0TokenVerifier(
         claims.exp <= now - CLOCK_SKEW_SECONDS ||
         (claims.nbf !== undefined && (typeof claims.nbf !== "number" || claims.nbf > now + CLOCK_SKEW_SECONDS)) ||
         typeof claims.sub !== "string" ||
-        !claims.sub
+        !claims.sub ||
+        typeof claims.jti !== "string" || !claims.jti || claims.jti.length > 256 ||
+        (typeof claims.azp !== "string" && typeof claims.client_id !== "string") ||
+        (typeof claims.azp === "string" && typeof claims.client_id === "string" && claims.azp !== claims.client_id)
       ) {
         throw new OAuthTokenValidationError();
       }
@@ -179,7 +186,9 @@ export function createAuth0TokenVerifier(
         subject: claims.sub,
         audience: audiences,
         scopes: parseScopes(claims.scope ?? claims.scp ?? claims.permissions),
-        expiresAt: claims.exp
+        expiresAt: claims.exp,
+        tokenId: claims.jti as string,
+        clientId: (claims.azp ?? claims.client_id) as string
       };
     } catch {
       // 统一错误，避免把 Token 片段、Claims 或远端响应内容带入上层日志/响应。

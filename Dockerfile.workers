@@ -1,0 +1,67 @@
+FROM node:24-alpine AS build
+ARG BUN_VERSION=1.4.5
+RUN apk add --no-cache bash curl unzip
+ENV BUN_INSTALL=/root/.bun
+ENV PATH="${BUN_INSTALL}/bin:${PATH}"
+RUN curl -fsSL https://bun.com/install | bash -s "bun-v${BUN_VERSION}" && test "$(bun --version)" = "${BUN_VERSION}"
+WORKDIR /app
+
+COPY package.json bun.lock .bun-version ./
+COPY apps/mcp-server/package.json ./apps/mcp-server/package.json
+COPY apps/web/package.json ./apps/web/package.json
+COPY packages/core/package.json ./packages/core/package.json
+COPY packages/contracts/package.json ./packages/contracts/package.json
+COPY packages/config/package.json ./packages/config/package.json
+COPY packages/observability/package.json ./packages/observability/package.json
+COPY packages/database/package.json ./packages/database/package.json
+COPY workers/package.json ./workers/package.json
+RUN test "$(cat .bun-version)" = "${BUN_VERSION}" && bun install --frozen-lockfile
+
+COPY tsconfig.json ./tsconfig.json
+COPY packages/config/tsconfig.json ./packages/config/tsconfig.json
+COPY packages/config/src ./packages/config/src
+COPY packages/contracts/tsconfig.json ./packages/contracts/tsconfig.json
+COPY packages/contracts/src ./packages/contracts/src
+COPY packages/observability/tsconfig.json ./packages/observability/tsconfig.json
+COPY packages/observability/src ./packages/observability/src
+COPY packages/core/tsconfig.json ./packages/core/tsconfig.json
+COPY packages/core/src ./packages/core/src
+COPY packages/database/tsconfig.json ./packages/database/tsconfig.json
+COPY packages/database/src ./packages/database/src
+COPY adapters/rest ./adapters/rest
+COPY apps/web/src ./apps/web/src
+COPY workers/tsconfig.json ./workers/tsconfig.json
+COPY workers/src ./workers/src
+
+RUN bun run build:shared \
+ && bun run --cwd packages/core build \
+ && bun run build:database \
+ && bun run build:connector \
+ && bun run --cwd workers build
+
+FROM node:24-alpine AS runtime
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=build /root/.bun/bin/bun /usr/local/bin/bun
+COPY package.json bun.lock .bun-version ./
+COPY apps/mcp-server/package.json ./apps/mcp-server/package.json
+COPY apps/web/package.json ./apps/web/package.json
+COPY packages/core/package.json ./packages/core/package.json
+COPY packages/contracts/package.json ./packages/contracts/package.json
+COPY packages/config/package.json ./packages/config/package.json
+COPY packages/observability/package.json ./packages/observability/package.json
+COPY packages/database/package.json ./packages/database/package.json
+COPY workers/package.json ./workers/package.json
+RUN test "$(bun --version)" = "$(cat .bun-version)" \
+ && bun install --production --filter @mcp/workers --frozen-lockfile
+
+COPY --from=build /app/packages/config/dist ./packages/config/dist
+COPY --from=build /app/packages/contracts/dist ./packages/contracts/dist
+COPY --from=build /app/packages/observability/dist ./packages/observability/dist
+COPY --from=build /app/packages/core/dist ./packages/core/dist
+COPY --from=build /app/packages/database/dist ./packages/database/dist
+COPY --from=build /app/adapters/rest/dist ./adapters/rest/dist
+COPY --from=build /app/workers/src ./workers/src
+
+USER node
+CMD ["bun", "workers/src/stale-task-reclaimer-worker.ts"]

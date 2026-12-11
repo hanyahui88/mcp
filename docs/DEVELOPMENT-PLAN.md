@@ -266,7 +266,7 @@
 - **验收标准：** 一个工具可按已发布定义执行；MCP 与 Runtime 复用同一应用服务；工具执行不绕过平台授权、租户隔离和业务系统最终授权。
 - **测试要求：** 正常/非法参数/越权/凭证缺失/失效/上游错误/超时/限流/幂等/敏感字段不回显。
 - **前置依赖任务：** BE-05、BE-06、SEC-01。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [待验证] 已实现 MCP SaaS Tool Handler、HMAC Web Tool Action、OAuth/成员实时复核、高风险 Elicitation 明确批准、ToolExecutionService 一次性确认消费。新增 Web 异步任务 API（POST /api/v1/tasks/tool-execution）、任务查询/取消 API、tasks + idempotency_records + outbox_events 同事务提交；Outbox Relay 使用独立最小权限账号投递 BullMQ，Worker 仅从 Redis 接收 taskId/tenantId，再从租户 RLS 任务行读取上下文与参数。Worker 增加原子任务领取、task_attempt、任务状态回写、取消轮询和 AbortSignal 贯穿 Connector。新增 ToolAdapterRegistry 并注册 rest-http Handler。**尚未验收：** Bun lockfile 仍未由 Bun 生成同步；OUTBOX_DATABASE_URL 专用数据库角色尚需 DBA 创建；PostgreSQL/Redis/真实上游集成测试尚未运行；OpenBao 生产 TLS/ACL/HA/备份恢复演练待完成。代码已提交不代表通过类型检查、集成测试或生产验收。
 
 #### BE-08：模型 Provider 与 BYOK Runtime 适配
 

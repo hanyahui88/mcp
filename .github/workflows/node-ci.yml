@@ -2,7 +2,7 @@ name: MCP Workspace Quality Gates
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/be-07-tool-execution]
   pull_request:
     branches: [main]
 
@@ -22,6 +22,10 @@ jobs:
       DATABASE_URL_TEST: postgres://postgres:postgres@localhost:5432/mcp_test
       DATABASE_ADMIN_URL: postgres://postgres:postgres@localhost:5432/postgres
       DATABASE_NAME_TEST: mcp_test
+      BE07_TEST_DATABASE_URL: postgres://mcp_be07_test:mcp_be07_test@localhost:5432/mcp_test
+      BE07_TEST_REDIS_URL: redis://localhost:6379
+      BE07_TEST_OUTBOX_DATABASE_URL: postgres://mcp_be07_outbox_test:mcp_be07_outbox_test@localhost:5432/mcp_test
+      BE07_TENANT_SCHEDULER_DATABASE_URL: postgres://mcp_be07_tenant_scheduler:mcp_be07_tenant_scheduler@localhost:5432/mcp_test
     services:
       postgres:
         image: postgres:17-alpine
@@ -33,6 +37,15 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd "pg_isready -U postgres -d mcp_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -60,6 +73,17 @@ jobs:
         run: bun run db:test:create
       - name: Apply Drizzle migrations to the empty PostgreSQL test database
         run: bun run db:migrate
+      - name: Create least-privilege PostgreSQL roles for BE-07 integration tests
+        run: |
+          psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mcp_be07_test') THEN EXECUTE 'CREATE ROLE mcp_be07_test LOGIN PASSWORD ''mcp_be07_test'' NOSUPERUSER NOBYPASSRLS'; END IF; END \$\$;"
+          psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE mcp_test TO mcp_be07_test"
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "GRANT USAGE ON SCHEMA public TO mcp_be07_test; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO mcp_be07_test; GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO mcp_be07_test"
+          psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mcp_be07_outbox_test') THEN EXECUTE 'CREATE ROLE mcp_be07_outbox_test LOGIN PASSWORD ''mcp_be07_outbox_test'' BYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE'; END IF; END \$\$;"
+          psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE mcp_test TO mcp_be07_outbox_test"
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "GRANT USAGE ON SCHEMA public TO mcp_be07_outbox_test; GRANT SELECT (id, tenant_id, aggregate_type, aggregate_id, event_type, payload, status, attempts, available_at, published_at, last_error, created_at) ON TABLE public.outbox_events TO mcp_be07_outbox_test; GRANT UPDATE (status, attempts, available_at, published_at, last_error) ON TABLE public.outbox_events TO mcp_be07_outbox_test"
+          psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mcp_be07_tenant_scheduler') THEN EXECUTE 'CREATE ROLE mcp_be07_tenant_scheduler LOGIN PASSWORD ''mcp_be07_tenant_scheduler'' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT'; END IF; END \$\$;"
+          psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE mcp_test TO mcp_be07_tenant_scheduler"
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "GRANT USAGE ON SCHEMA public TO mcp_be07_tenant_scheduler; DROP POLICY IF EXISTS tenants_scheduler_directory_read ON public.tenants; CREATE POLICY tenants_scheduler_directory_read ON public.tenants FOR SELECT TO mcp_be07_tenant_scheduler USING (true); GRANT SELECT (id, status) ON TABLE public.tenants TO mcp_be07_tenant_scheduler"
       - name: Build all Workspaces and run regression tests
         run: bun run test
       - name: Verify lint gate rejects invalid source
@@ -131,20 +155,20 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Build shared packages
         run: bun run build:shared
-      - name: Build core package for Web Workspace
-        if: matrix.workspace == 'apps/web'
+      - name: Build core package for Web and Worker Workspaces
+        if: matrix.workspace == 'apps/web' || matrix.workspace == 'workers' || matrix.workspace == 'workers'
         run: bun run --cwd packages/core build
-      - name: Build database package for Web Workspace
-        if: matrix.workspace == 'apps/web'
+      - name: Build database package for Web and Worker Workspaces
+        if: matrix.workspace == 'apps/web' || matrix.workspace == 'workers'
         run: bun run build:database
-      - name: Build SEC-01 Connector for Web Workspace
-        if: matrix.workspace == 'apps/web'
+      - name: Build SEC-01 Connector for Web and Worker Workspaces
+        if: matrix.workspace == 'apps/web' || matrix.workspace == 'workers'
         run: bun run build:connector
       - name: Build target Workspace
         run: bun run --cwd ${{ matrix.workspace }} build
 
   docker-build:
-    name: Build MCP Server Docker image
+    name: Build MCP Server and Worker Docker images
     runs-on: ubuntu-latest
     needs: [quality-gates, dependency-audit, workspace-build]
     steps:
@@ -159,6 +183,16 @@ jobs:
           bun-version: 1.4.5
       - name: Build MCP Server Docker image
         run: docker build --pull --tag mcp-inf04-ci:${{ github.sha }} .
+      - name: Build stale task reclaimer Docker image
+        run: docker build --pull --file Dockerfile.workers --tag mcp-stale-task-reclaimer-ci:${{ github.sha }} .
+      - name: Validate Docker Compose configuration
+        run: |
+          printf '%s\n' \
+            'DATABASE_URL=postgres://app:placeholder@postgres:5432/mcp' \
+            'TENANT_SCHEDULER_DATABASE_URL=postgres://scheduler:placeholder@postgres:5432/mcp' \
+            > .env.be07
+          docker compose --file compose.be07.yml config --quiet
+          rm -f .env.be07
 
   required-ci:
     name: Required CI Gate

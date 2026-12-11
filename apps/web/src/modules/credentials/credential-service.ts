@@ -1,16 +1,16 @@
 import { randomUUID } from "node:crypto";
-import type { TenantContext } from "@mcp/core";
+import { assertTenantContextActive, type TenantContext } from "@mcp/core";
 import {
   AuditLogRepository, BusinessConnectionRepository, ConnectionCredentialRepository,
   type Database, TenantRepository, withTenantContext
 } from "@mcp/database";
-import type { PlatformSession } from "../identity/identity-service.js";
-import { TenantAccessError, TenantService } from "../tenant/tenant-service.js";
-import { chooseCredential } from "./credential-resolver.js";
+import type { PlatformSession } from "../identity/identity-service";
+import { TenantAccessError, TenantService } from "../tenant/tenant-service";
+import { chooseCredential } from "./credential-resolver";
 import {
   decryptCredential, encryptCredential, rewrapCredentialDataKey, type CredentialKeyContext,
   type KeyEncryptionPort
-} from "./credential-crypto.js";
+} from "./credential-crypto";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_SECRET_BYTES = 64 * 1024;
@@ -251,6 +251,24 @@ export class CredentialService {
     }
   }
 
+
+  async withResolvedCredentialForContext<T>(
+    context: TenantContext,
+    connectionId: string,
+    callback: (secret: Buffer, metadata: { credentialId: string; scope: CredentialScope }) => Promise<T>
+  ): Promise<T> {
+    assertTenantContextActive(context);
+    const session: PlatformSession = {
+      sessionId: context.requestId,
+      userId: context.userId,
+      issuer: context.issuer,
+      subject: context.platformSubject,
+      displayName: "",
+      emailSnapshot: null,
+      expiresAt: new Date(context.expiresAt)
+    };
+    return this.withResolvedCredential(session, context.tenantId, connectionId, callback, context.requestId);
+  }
   private writeAudit(
     tenantId: string, userId: string, requestId: string, action: string,
     connectionId: string, outcome: "success" | "denied" | "failure", metadata: Record<string, unknown>

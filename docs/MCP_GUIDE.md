@@ -208,3 +208,41 @@ bao policy write mcp-credentials-operator deploy/openbao/mcp-credentials-operato
 ~~~
 
 Web/Worker 使用应用策略签发的独立 Token；Rotate 权限仅分配给受控运维身份。若 Transit mount 或 key 名称不同，需同步调整 HCL policy 路径和运行时环境变量。生产部署还应配置 OpenBao TLS、HA/存储备份、Seal/Unseal 恢复、Token TTL/续期与告警。
+
+## BE-07 统一工具执行
+
+- 统一执行应用服务位于 `apps/web/src/modules/tools/execution`，实现 Core 的 `ToolExecutionService` Port；Web Runtime/API、MCP Server 或 Worker 只能将可信服务端 `TenantContext` 交给该服务，不能自行读取凭证或直接请求业务系统。
+- 当前 Web 执行入口：`POST /api/v1/tools/execute`。从 HttpOnly `mcp_session` Cookie 获取 Session，从 `mcp_tenant_id` 读取租户选择并实时校验成员关系；请求 Body 严格遵守 `ToolExecutionCommandSchema`。
+- `toolName` 使用 `namespace.externalName`。参数只包含业务字段，按已发布版本 JSON Schema 校验；模型不能提供身份、连接、凭证、Base URL、Method、Path、URL 或受保护 Header。
+- 执行时重新读取当前有效发布版本和连接配置。连接必须属于当前租户且为 active；REST/OpenAPI 请求由 `RestToolAdapter` 构造并调用 SEC-01 Connector。Adapter 类型当前没有注册业务 handler，执行会 fail-closed 返回 `TOOL_ADAPTER_NOT_REGISTERED`。
+- 非 `none` 认证类型通过 `CredentialService.withResolvedCredentialForContext` 解析凭证；只允许短时 Buffer 回调，认证 Header 仅进入 Connector 的可信 auth 参数。个人凭证失效/过期/撤销/绑定缺失或 KMS 解密失败均不回退共享凭证。
+- 高风险工具和显式要求确认的工具必须经过三段式确认：`POST /api/v1/tools/confirmations` 创建待确认挑战；用户查看工具名称和参数后，通过 `POST /api/v1/tools/confirmations/{challengeId}/approve` 明确批准；批准接口才签发短时不透明 Token，随后由 `POST /api/v1/tools/execute` 提交并消费。
+- 挑战绑定 tenantId、userId、toolId、不可变 toolVersionId 和规范化 argumentsHash；批准时重新读取当前 active publication，版本发生变化则拒绝签发。
+- Token 使用 CSPRNG 生成，数据库只保存 SHA-256 摘要；明文仅在批准响应中返回一次，不能写入日志、审计或数据库。有效期五分钟，挑战和 Token 均受强制 RLS 保护。
+- 消费时在单个 PostgreSQL 事务中按 tenant/user/token 摘要锁定记录，逐项核对工具、版本、参数摘要和过期时间，再通过状态条件更新为 consumed；并发重放只有一次能成功。缺少 Token、错误绑定、过期、撤销/版本变化或重复消费均 fail-closed。
+- 确认挑战和批准接口要求已认证 Web Session、当前租户成员关系及同源 Origin；创建挑战不会签发 Token，只有独立批准请求代表明确用户确认。
+- `idempotencyPolicy.enabled=true` 时必须提交幂等键；记录请求摘要、处理状态和完成响应。失败或处理中重复请求拒绝，不自动重试上游写操作。
+- 结果只返回脱敏后的成功正文或稳定上游错误码；审计记录执行人、工具版本、耗时和状态，不记录 Token、Header、请求/响应正文。
+- Web composition 已通过 `createConfiguredKeyEncryption()` 接入 BE-05 OpenBao Transit 工厂。生产只接受显式 `CREDENTIAL_ENCRYPTION_PROVIDER=openbao-transit` 配置；工厂执行 OpenBao health 与 Transit Key 策略检查，配置缺失、服务封存、权限不足或不可达时 fail-closed，不回退本地密钥。`CREDENTIAL_MASTER_KEY_BASE64` 的 LocalDevelopmentKeyEncryption 仅允许 development/test。
+- OpenBao 配置仅注入可信 Web/Worker 进程，绝不能注入 MCP Server。当前 Web ToolExecutionService 已使用配置工厂返回的 KeyEncryptionPort；生产 OpenBao 实例、应用 ACL、TLS、HA/备份和恢复演练仍需部署验收。
+- Worker 已新增 `workers/src/tool-execution-runtime.ts`，并新增 `workers/src/tool-execution-consumer.ts` BullMQ consumer 与 `workers/src/tool-execution-worker.ts` 进程入口。任务只接受包含有效 OAuth authorizationId/clientId 的服务端 TenantContext 快照；Worker 恢复上下文前校验有效期和 `tools:call` scope。高风险 confirmationToken 明确禁止进入 Redis 队列，必须走在线确认与执行链路。当前仍需补齐 BullMQ 锁定版本的 Bun lockfile、任务生产/Outbox 接入、主动取消传播和 PostgreSQL/Redis 集成验证。
+- MCP OAuth Gateway 已建立：MCP Server 验证 JWT 的 RS256/Issuer/Audience/exp/nbf/Scope/jti/clientId，再用 HMAC-SHA256 调用 Web 内部 `POST /api/internal/mcp/resolve-context`；原始 Bearer Token 不跨服务传输。解析结果包含 OAuth authorizationId/clientId，并在后续 Tool Action 内部请求中绑定。
+- Web 仅查找已存在的 issuer+subject 用户映射，并通过 user-context/RLS 复核 OAuth 授权记录的 jti 摘要、Client、Resource、Scope、撤销和过期状态，再实时查询租户成员关系/租户状态生成 TenantContext；tenantId/userId 不由 MCP 客户端提交。
+- 内部 HMAC 请求有 60 秒时钟窗口、PostgreSQL 一次性 Nonce 摘要消费和强制 RLS；生产需设置 `MCP_INTERNAL_WEB_API_URL`、`MCP_INTERNAL_API_HMAC_SECRET`（至少 32 字节）、`MCP_AUTH_ISSUER_URL`、`MCP_AUTH_RESOURCE_URL`，内部 URL 必须 HTTPS。授权服务器必须为 Access Token 提供稳定 `jti` 和 `azp` 或 `client_id`，并在 `oauth_authorizations` 中登记该 jti 的 SHA-256 摘要。
+- 已注册 `saas_tool_execute`、`saas_tool_request_confirmation`、`saas_tool_approve_confirmation` 三个 SaaS MCP Tools。Handler 只从 `getMcpTenantContext()` 读取请求级 AsyncLocalStorage，不接受模型提供 tenantId/userId/connectionId；通过 HMAC 内部客户端调用 Web `POST /api/internal/mcp/tool-action`，不直连数据库或解密凭证。
+- Web Tool Action 每次调用均校验 HMAC、60 秒时间窗口、一次性 PostgreSQL Nonce、OAuth 授权 ID/client 状态/撤销/过期和当前租户成员状态，然后构造新的 TenantContext 并调用共享 `ToolExecutionService` 或 `ToolExecutionConfirmationService`。
+- 高风险 Token 由独立批准工具返回一次，随后通过签名内部请求原样传给 Web 执行服务；Web 执行服务仍按 tenant/user/tool/version/argumentsHash 行锁并一次性消费。MCP 层不自行判断确认有效性。
+- BullMQ consumer 已接入 Worker runtime composition，但 lockfile 同步、任务生产端/Outbox、主动取消信号传播以及真实 Redis/PostgreSQL 并发集成仍未完成；因此本阶段仍为待验证，不得标记 BE-07 验收完成。
+
+### 异步 SaaS 工具执行
+
+- Web Session 可调用 `POST /api/v1/tasks/tool-execution` 创建异步任务，必须提供 idempotencyKey；任务、幂等记录和 Outbox 事件在同一 PostgreSQL 租户事务提交。
+- Outbox Relay 使用独立 `OUTBOX_DATABASE_URL` 账号扫描跨租户 Outbox。该账号只能访问 `outbox_events`，需要 DBA 按最小权限创建；不得复用业务数据库账号。
+- Redis/BullMQ 仅接收 taskId 和 tenantId。Worker 再从 PostgreSQL 的租户 RLS 任务行读取 command/context；凭证、Bearer Token 和确认 Token 不会进入队列。
+- GET `/api/v1/tasks/{taskId}` 查询创建者任务状态；POST `/api/v1/tasks/{taskId}/cancel` 请求取消。Worker 轮询 PostgreSQL 任务状态并把 AbortSignal 贯穿 Connector；取消无法撤销已完成的上游副作用。
+- 异步高风险工具（riskLevel=high 或 confirmationPolicy.required=true）当前 fail-closed，不允许排队；需使用在线 Elicitation/确认 Token 执行。
+- ToolAdapterRegistry 已注册 `rest-http`，Adapter 仍通过 SEC-01 Connector 进行 DNS/SSRF/重定向/超时/响应大小约束；未知 adapterKey 拒绝执行。
+
+
+集成测试环境变量：`BE07_TEST_DATABASE_URL`（已执行 migrations 的隔离 PostgreSQL）、`BE07_TEST_REDIS_URL`（隔离 Redis）、`BE07_UPSTREAM_BASE_URL` 与 `BE07_UPSTREAM_SUCCESS_PATH`；可选配置 `BE07_UPSTREAM_AUTH_FAIL_PATH`、`BE07_UPSTREAM_RATE_LIMIT_PATH`、`BE07_UPSTREAM_TIMEOUT_PATH`、`BE07_UPSTREAM_REDACTION_PATH` 覆盖上游错误与敏感字段脱敏场景。未配置的外部依赖测试会明确 skip，不应将 skip 误报为集成验证通过。
+

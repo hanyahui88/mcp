@@ -614,3 +614,41 @@ Web/Worker 的可信服务端配置使用 CREDENTIAL_ENCRYPTION_PROVIDER=openbao
 ### Provider 可替换性
 
 KeyEncryptionPort 只定义 DEK wrap/unwrap，并可选提供不返回明文的 provider-side rewrap。OpenBao 使用 Transit rewrap；未来 AWS KMS Adapter 可以实现同一 Port，若不支持 provider-side rewrap，则使用受控服务端 unwrap/wrap 兼容路径。数据库只存 provider key ID 和版本，不把 OpenBao 专有类型泄漏到领域层。
+
+## BE-07 ToolExecutionService 与 REST 执行边界
+
+`ToolExecutionService` 是 MCP、Web Runtime、Worker 可复用的统一应用服务 Port。调用方必须提供服务端构造的 `TenantContext`；服务在执行时重新检查 Context 有效期、当前租户状态和成员关系，并从 PostgreSQL 读取工具当前 active publication 对应的不可变版本。工具发现结果不构成执行授权。
+
+工具调用名采用 `namespace.externalName`。模型只提交业务 `arguments`、可选幂等键和由可信确认流程签发的确认 Token。参数必须通过已发布版本的受限 JSON Schema；身份、租户、连接、凭证、URL、HTTP Method、Path、Header 等受保护字段拒绝输入。Base URL、Method、Path、连接 ID、超时和响应上限只能来自当前租户的活动连接及已发布版本快照。
+
+REST/OpenAPI 执行由 `RestToolAdapter` 组装 `ConnectorRequest`，网络 I/O 必须经过 SEC-01 `Connector`。凭证由 `CredentialService` 在服务端解析并通过 `ConnectorAuthContext` 注入；明文 Buffer 只在回调期间存在并在结束后清零。个人凭证失效、过期、撤销、绑定缺失或解密失败时 fail-closed，不回退共享凭证。上游 401/403/429/5xx 映射为稳定错误，不回显上游响应正文；成功响应执行敏感字段脱敏。
+
+高风险工具或 `confirmationPolicy.required=true` 的工具必须提供由可信确认 Port 校验并一次性消费的 Token；当前未注入确认实现时默认拒绝。启用幂等策略的工具必须提交幂等键，记录绑定 tenant + tool + version + 参数摘要，重复处理中请求拒绝、已完成请求返回已存结果。写操作不自动重试。
+
+当前 Web API 入口为 `POST /api/v1/tools/execute`，只从 HttpOnly Session Cookie 和服务端租户选择 Cookie 构造上下文；请求体不接受 tenant/user/connection/credential 等身份字段。MCP OAuth Gateway 已实现独立链路：MCP Server 校验 JWT RS256、Issuer、Resource Audience、exp/nbf、Scope、jti 和 OAuth Client ID；仅把已验证的最小声明通过 HMAC-SHA256 内部请求发送至 `POST /api/internal/mcp/resolve-context`，不转发原始 Bearer Token。Web 仅按已有 issuer+subject 映射查找用户，不自动开户；在 user-context/RLS 下按 user + issuer + client + resource + SHA-256(jti) 查找未撤销且未过期授权，复核授权 Scope、Client 状态，并实时查询租户成员和租户状态后构造短期 TenantContext。内部请求 timestamp 限制 60 秒，Nonce 在 PostgreSQL 唯一摘要表中原子消费，强制 RLS 只允许内部网关事务访问。MCP 请求使用 AsyncLocalStorage 传播上下文。该 Gateway 现已打通身份到上下文的可信边界，但 SaaS `tools/call` 仍需注册实际执行 Tool Handler 并将上下文交给共享 ToolExecutionService；Worker BullMQ、Adapter Registry、PostgreSQL/真实上游集成测试及 OpenBao 生产演练仍待验收。
+
+## 25. BE-07 MCP SaaS Handler 与 Worker 运行时接入
+
+MCP Server 注册三个通用 SaaS Tools：saas_tool_execute、saas_tool_request_confirmation、saas_tool_approve_confirmation。它们不接受租户/用户/连接/凭证标识；Handler 通过 AsyncLocalStorage 的 getMcpTenantContext() 读取 Gateway 在当前 HTTP 请求中建立的不可变上下文。MCP Server 只负责协议输入校验和内部 API 转发，不加载数据库、OpenBao、业务凭证或 Connector。
+
+MCP → Web 的 Tool Action 使用独立 POST /api/internal/mcp/tool-action。请求使用 HMAC-SHA256，签名绑定 timestamp、nonce、固定 method/path 和 raw-body hash；Web 限制 60 秒时钟偏差并原子消费一次性 Nonce。上下文包含 authorizationId/clientId；Web 每次调用在 tenant RLS 下重新校验授权未撤销、未过期、Client active，再通过 TenantService 实时确认租户及成员状态。通过后创建新的 TenantContext，调用现有 ToolExecutionService 或 ToolExecutionConfirmationService。此处不复用浏览器 Session Cookie，也不把 OAuth Bearer Token 传给 Web。
+
+高风险确认 Token 仅由 Web 批准接口签发，MCP 将不透明 Token 经 HMAC 内部 API 原样转发；Web ToolExecutionService 继续校验 tenant/user/tool/version/argumentsHash 并在 PostgreSQL 行锁事务内一次性消费。MCP Handler 不缓存、不持久化、不记录 Token。Worker 队列禁止携带 confirmationToken，避免将短时授权秘密持久化到 Redis；高风险操作必须走在线确认执行路径。
+
+Worker 新增 BullMQ consumer，任务恢复时要求 context 包含 authorizationId/clientId、tools:call scope 和未过期时间，并使用 Core createTenantContext 重新构造不可变上下文；随后调用与 Web 相同的 ToolExecutionService、CredentialService、OpenBao Provider 和 SEC-01 Connector。Worker 支持并发限制和 SIGTERM/SIGINT graceful close。当前 BullMQ 锁文件同步、Outbox/生产端、主动取消信号贯穿 Connector、真实 Redis/PostgreSQL 集成和生产运行演练仍为未完成验收项，不能把 consumer 文件存在视为端到端任务系统完成。
+
+
+安全补充：MCP 的 saas_tool_approve_confirmation Handler 必须使用 MCP Elicitation 获取用户明确的 confirm=true；模型单独调用批准工具不能被视为用户确认。客户端不支持 Elicitation、用户取消或未勾选确认时，Handler 不调用 Web 批准接口。Worker 消费任务前也必须在 tenant RLS 下重新读取 OAuth authorizationId，校验 clientId、Issuer、撤销/过期和 tools:call scope；成员关系由 ToolExecutionService Authorizer 再次校验。
+
+
+## 26. BE-07 异步执行、Outbox、取消与 Adapter Registry
+
+异步工具 API 在同一个 `withTenantContext` PostgreSQL 事务内创建 tasks、idempotency_records 和 outbox_events。PostgreSQL 是任务权威状态，Redis/BullMQ 仅作为可重建的投递与调度层。Outbox Relay 通过 `FOR UPDATE SKIP LOCKED` 领取事件，`available_at` 作为 processing 租约；BullMQ jobId 固定为 taskId，保证重复投递不生成第二个逻辑任务。Outbox Relay 必须使用独立数据库身份：仅授予 outbox_events 的 SELECT/UPDATE 并配置 BYPASSRLS；不授予任何业务表权限。该数据库角色由部署 IaC/DBA 创建，不在应用迁移中自动创建超级权限角色。
+
+Worker job payload 只包含 taskId/tenantId。Worker 在租户 RLS 事务中读取任务行，校验服务端保存的 context/command，重新验证 MCP OAuth 授权（若任务源为 MCP OAuth），原子领取 queued 任务并创建 task_attempt。凭证、业务参数、身份快照不进入 Redis。高风险 confirmationToken 在入队前拒绝。
+
+取消 API 将 tasks 状态切换为 cancelled；Worker 对 running 任务周期性读取 PostgreSQL 状态，检测取消后 AbortController.abort()，并把 signal 贯穿 ToolExecutionService → Adapter → Connector。取消是 best-effort，不能回滚已经提交给上游的副作用。终态任务不可逆。
+
+ToolAdapterRegistry 使用已发布版本的可信 adapterKey 查找 Handler；首个实际 Handler `rest-http` 复用 SEC-01 SecureHttpConnector 和 RestToolAdapter。未知 Adapter Key fail-closed，不能回退到任意 HTTP fetch。未来 Adapter 必须实现统一 ToolAdapterHandler，并通过契约测试后注册。
+
+当前仍需真实 Bun 生成并提交 bun.lock，验证 `bun install --frozen-lockfile`；配置 Outbox 专用数据库账号；执行 PostgreSQL/Redis/真实上游集成测试。上述代码提交不等同于这些验收已通过。

@@ -22,6 +22,9 @@ import { fileStorage } from "./file-storage.js";
 import { warehouseImportClient } from "./warehouse-client.js";
 import { tokenStorage } from "./token-storage.js";
 import { config } from "./config.js";
+import { registerSaasMcpTools } from "./saas-tools.js";
+import type { McpToolAction } from "./auth/internal-tool-gateway.js";
+import type { McpTenantContext } from "./auth/internal-gateway.js";
 
 /**
  * 文件存储接口（依赖抽象）。
@@ -61,6 +64,8 @@ interface McpServerDependencies {
   fileStorage?: FileStoragePort;
   warehouseImportClient?: WarehouseImportPort;
   tokenStorage?: TokenStoragePort;
+  /** SaaS 工具经 HMAC 内部网关调用 Web；MCP 进程不持有数据库或业务凭证。 */
+  saasToolAction?: (context: McpTenantContext, action: McpToolAction) => Promise<unknown>;
 }
 
 /**
@@ -105,6 +110,10 @@ export function createMcpServer(
   // 将 skills 目录加载的技能注册到当前 Server。
   // 这一步不是注册 Tool/Prompt，而是接入 SDK 的 Skills 扩展能力。
   skills.attach(server);
+
+  // SaaS 工具仅在内部 Web 网关已配置时注册；生产配置校验会强制启用该网关。
+  // 每次调用从 AsyncLocalStorage 读取 OAuth middleware 已验证的 TenantContext。
+  if (dependencies.saasToolAction) registerSaasMcpTools(server, dependencies.saasToolAction);
 
   // ---------------------------------------------------------------------------
   // Tool 1：ping

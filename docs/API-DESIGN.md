@@ -657,3 +657,66 @@ HTTP 422：
 **POST /api/v1/tenants/{tenantId}/invitations/{invitationId}/revoke**：Owner/Admin 可撤销未接受邀请；成功 200。**POST /api/v1/invitations/accept**：当前登录用户必须具有 OIDC 已验证邮箱快照，Body 严格为 `{ "token": "..." }`；服务端按 Token 哈希精确定位邀请，校验邮箱、有效期、未撤销/未接受状态，再在租户事务内原子消费邀请并创建/恢复成员关系。Token 不得写日志。
 
 错误状态：401 `AUTHENTICATION_REQUIRED`；403 `TENANT_MEMBERSHIP_REQUIRED` / `AUTHORIZATION_DENIED` / `VERIFIED_EMAIL_REQUIRED`；404 `TENANT_MEMBER_NOT_FOUND` / `TENANT_INVITATION_INVALID`；409 `TENANT_SLUG_TAKEN` / `TENANT_INVITATION_PENDING` / `ALREADY_TENANT_MEMBER` / `LAST_OWNER_PROTECTED` / `OWNER_TRANSFER_REQUIRED` / `ALREADY_OWNER`。不得把数据库错误、SQL 或 Token 写入响应。
+
+## BE-07 工具执行 API
+
+**POST /api/v1/tools/execute**：当前租户成员通过 HttpOnly Session Cookie 调用。租户从 `mcp_tenant_id` 选择 Cookie 读取，但必须由服务端重新校验成员关系；不接受 Body 中的 tenantId/userId/role。Body 与 `ToolExecutionCommandSchema` 严格一致：
+
+~~~json
+{
+  "toolName": "crm.lookup_customer",
+  "arguments": { "customerId": "C-10001" },
+  "idempotencyKey": "optional-client-generated-key",
+  "confirmationToken": "optional-one-time-server-issued-token"
+}
+~~~
+
+工具名必须为 `namespace.externalName`。参数按当前 active publication 对应的不可变 JSON Schema 校验。连接、Base URL、HTTP Method、Path、认证 Header、超时和响应限制均由已发布版本及当前租户连接配置确定，模型不得覆盖。
+
+成功 200 返回 `{ "output": ... }`；上游错误返回 `{ "output": { "code": "...", "status": 401 }, "isError": true }`。服务错误返回 `{ "error": "STABLE_ERROR_CODE", "requestId": "..." }`。主要错误：`TOOL_NOT_FOUND_OR_NOT_PUBLISHED`、`TOOL_ARGUMENTS_INVALID`、`CONNECTION_DISABLED_OR_NOT_FOUND`、`CREDENTIAL_NOT_CONFIGURED`、`TOOL_CONFIRMATION_REQUIRED`、`IDEMPOTENCY_IN_PROGRESS`、`CONNECTOR_SECURITY_BLOCKED`、`UPSTREAM_TIMEOUT`。所有响应 `Cache-Control: no-store`；不得返回凭证、认证 Header 或原始上游错误正文。
+
+
+**POST /api/v1/tools/confirmations**：申请高风险工具确认挑战。请求仅包含 `toolName` 和按当前发布 Schema 校验的 `arguments`，不接受 `confirmed`、Token 或身份字段。响应返回 `challengeId`、待执行工具名、参数展示值和五分钟过期时间；此请求不授权执行，也不签发 Token。
+
+**POST /api/v1/tools/confirmations/{challengeId}/approve**：用户在确认界面核对工具和参数后，通过独立同源 POST 明确批准。服务端重新校验 Session、租户成员、挑战所有者、过期时间及当前 active publication/版本；批准成功才返回一次性 `confirmationToken`。Token 使用随机不透明值，数据库只保存 SHA-256 摘要，并通过部分唯一索引禁止摘要重复；客户端应立即将其用于对应的工具执行请求，不得写入持久化日志。
+
+执行服务消费 Token 时核对 tenant/user/tool/version/argumentsHash，并在 PostgreSQL 行锁事务内原子迁移 `issued → consumed`。重复消费、并发重放、参数或版本变化、跨租户/用户使用及过期均拒绝。挑战表启用并强制 RLS。
+
+当前 `POST /api/v1/tools/execute` 仍为 Web Session 入口。MCP Server 使用独立的 HMAC 内部网关完成 OAuth principal 到 TenantContext 的映射；不得把 OAuth Bearer Token 转发给 Web。
+
+**POST /api/internal/mcp/resolve-context**：仅供 MCP Server 调用的内部身份解析接口，不是公网用户 API。请求必须包含 `x-mcp-internal-timestamp`（Unix 秒）、`x-mcp-internal-nonce`（随机 Base64URL）和 `x-mcp-internal-signature`（HMAC-SHA256 Hex）。签名原文为 `timestamp + "\\n" + nonce + "\\nPOST\\n/api/internal/mcp/resolve-context\\nSHA256(rawBody)`；时间偏差最多 60 秒，Nonce 通过 PostgreSQL 唯一摘要原子消费并启用强制 RLS，重复请求拒绝。
+
+请求 JSON 字段：`issuer`、`subject`、`clientId`、`tokenId`（JWT jti）、`audience[]`、`scopes[]`、`expiresAt`（Unix 秒）、`requiredScopes[]`。不接受 `tenantId` 或 `userId`。Web 重新检查配置的 Issuer/Resource、已有 issuer+subject 用户映射、授权记录中的 jti SHA-256、Client ID、授权撤销/到期、授权 Scope、Client 状态，并重新查询当前租户成员关系和租户状态。租户 ID 只能从有效 OAuth 授权记录读取。
+
+成功响应返回最小化 `context`（tenantId、userId、issuer、platformSubject、scopes、requestId、expiresAt）及成员角色；所有响应 `Cache-Control: no-store`。失败返回稳定错误码，绝不回显 Token、签名或数据库细节。HMAC Secret 必须至少 32 字节；生产内部 URL 必须 HTTPS。
+
+### 4.7 MCP 内部 SaaS Tool Action（私有接口）
+
+POST /api/internal/mcp/tool-action：仅供 MCP Server 调用，不是浏览器或外部 MCP Client API。Header 与 resolve-context 一致：x-mcp-internal-timestamp、x-mcp-internal-nonce、x-mcp-internal-signature。HMAC-SHA256 签名覆盖 timestamp、nonce、HTTP method、固定 Path 和原始 Body SHA-256；时钟窗口 60 秒，Nonce 通过 PostgreSQL 唯一摘要原子消费并强制 RLS。请求不得携带原始 OAuth Bearer Token。
+
+请求公共字段 context：tenantId、userId、issuer、platformSubject、clientId、authorizationId、scopes[]、requestId、expiresAt（Unix 毫秒）。这些字段只能来自 MCP OAuth Gateway 的 Web 响应并由 MCP 内部 HMAC 保护；Web 仍重新验证授权记录和租户成员，不能只信任上下文快照。
+
+Action 请求：
+
+- 执行：{ "context": {...}, "action": "execute", "command": { "toolName": "crm.lookup_customer", "arguments": {}, "idempotencyKey": "optional", "confirmationToken": "optional-one-time-token" } }
+- 申请确认：{ "context": {...}, "action": "request_confirmation", "command": { "toolName": "crm.update_customer", "arguments": {} } }
+- 批准确认：{ "context": {...}, "action": "approve_confirmation", "challengeId": "uuid" }
+
+成功响应分别为统一 ToolExecutionResult、确认挑战（challengeId/toolName/参数/expiry）或一次性 confirmationToken。所有响应 Cache-Control: no-store。错误状态包含 400 参数无效、401 内部签名/Nonce/上下文无效、403 OAuth 授权或成员失效、409/501 执行策略错误、502/503 上游或凭证基础设施失败。错误响应只返回稳定错误码，不返回签名、Token、凭证或上游正文。
+
+MCP Server 注册 saas_tool_execute、saas_tool_request_confirmation、saas_tool_approve_confirmation 三个协议工具。所有 Handler 从请求级 AsyncLocalStorage 读取可信 TenantContext；模型只能提供工具名和业务参数。高风险 Token 通过内部签名请求传输，由 Web ToolExecutionService 原子消费；不能由 MCP 侧自行校验或消费。
+
+
+### 4.8 异步工具任务 API（PostgreSQL Task + Outbox）
+
+**POST /api/v1/tasks/tool-execution**：通过当前 Web Session 和 `mcp_tenant_id` 选择租户。Body 与 `ToolExecutionCommandSchema` 一致，但必须提供 `idempotencyKey`；禁止提供 `confirmationToken`。服务端读取当前有效发布版本并再次校验业务参数。高风险或要求人工确认的工具拒绝进入持久化队列（409 `ASYNC_HIGH_RISK_CONFIRMATION_UNSUPPORTED`），必须使用在线确认执行链路。
+
+服务端在单个 TenantContext PostgreSQL 事务中写入 tasks、idempotency_records 和 outbox_events。任务仅保存已校验参数和最小化服务端身份上下文；不保存 Bearer Token、凭证或一次性确认 Token。相同幂等键和参数重放返回原 taskId，不同参数返回 409 `IDEMPOTENCY_KEY_CONFLICT`。Outbox payload 仅包含 taskId。
+
+新任务返回 202；幂等重放返回 200，并返回当前任务状态。Outbox Relay 使用独立 `OUTBOX_DATABASE_URL` 数据库角色，角色仅授予 `outbox_events` SELECT/UPDATE 并具备跨租户扫描能力；不得复用 Web/Worker 业务数据库账号。Redis 仅承载 taskId/tenantId，不承载业务参数、凭证或 TenantContext。
+
+**GET /api/v1/tasks/{taskId}**：只有当前租户中任务创建者可读取状态、脱敏输出和稳定错误码；不返回内部上下文快照或原始执行输入。
+
+**POST /api/v1/tasks/{taskId}/cancel**：只有任务创建者可取消 queued/running 任务。PostgreSQL `tasks.status` 是权威状态；Worker 通过短间隔轮询发现取消并将 AbortSignal 传给 Connector。取消是 best-effort：上游已经完成的副作用无法撤回。
+
+Worker 消费时先在租户 RLS 事务中将 queued 原子切换为 running 并创建 task_attempt；完成后更新 tasks/task_attempts。重复 Outbox 投递使用稳定 BullMQ jobId，重复 Worker 消费由 PostgreSQL 状态转换拒绝。Outbox processing 事件使用 available_at 租约，崩溃后可重新投递。

@@ -1,5 +1,5 @@
 import type { Connector, ConnectorAuthContext, TenantContext } from "@mcp/core";
-import type { CredentialValidationPort } from "./credential-service.js";
+import type { CredentialValidationPort } from "./credential-service";
 
 /** 将不同认证类型转换为 Connector 的可信认证 Header；不进入普通请求 Header。 */
 export function buildCredentialAuthContext(authType: string, secret: Buffer): ConnectorAuthContext {

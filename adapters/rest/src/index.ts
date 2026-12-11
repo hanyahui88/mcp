@@ -12,3 +12,6 @@ export type { DnsResolver, PinnedAddress } from "./url-policy.js";
 export type { TransportRequest, TransportResponse } from "./http-transport.js";
 
 export { validateConnectorBaseUrl } from "./url-policy.js";
+
+export { RestToolAdapter, RestToolAdapterError } from "./rest-tool-adapter.js";
+export type { RestToolExecutionConfig } from "./rest-tool-adapter.js";

@@ -16,6 +16,9 @@ import { createMcpServer } from "./mcp-server.js";
 import { tokenStorage } from "./token-storage.js";
 import { createAuth0TokenVerifier, createProtectedResourceMetadata } from "./auth/auth0.js";
 import { createMcpOAuthMiddleware } from "./auth/middleware.js";
+import { createInternalTenantContextResolver, type McpTenantContext } from "./auth/internal-gateway.js";
+import { runWithMcpTenantContext } from "./auth/tenant-context.js";
+import { createInternalToolActionClient } from "./auth/internal-tool-gateway.js";
 
 configureLogger(config.logLevel);
 startTelemetry(config.serviceName, config.environment);
@@ -148,11 +151,25 @@ app.post("/api/files", upload.single("file"), async (req, res, next) => {
 
 const skillsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../skills");
 const skills = await loadSkills(skillsDirectory);
-const mcpHandler = createMcpHandler(() => createMcpServer(skills));
+const saasToolAction = config.internalGateway
+  ? createInternalToolActionClient({
+    webApiUrl: config.internalGateway.webApiUrl,
+    hmacSecret: config.internalGateway.hmacSecret
+  })
+  : undefined;
+const mcpHandler = createMcpHandler(() => createMcpServer(skills, {
+  ...(saasToolAction ? { saasToolAction } : {})
+}));
 const nodeMcpHandler = toNodeHandler(mcpHandler);
 const mcpOAuthMiddleware: express.RequestHandler = config.mcpOAuth
   ? createMcpOAuthMiddleware({
     verifyAccessToken: createAuth0TokenVerifier(config.mcpOAuth),
+    resolveTenantContext: config.internalGateway
+      ? createInternalTenantContextResolver({
+        webApiUrl: config.internalGateway.webApiUrl,
+        hmacSecret: config.internalGateway.hmacSecret
+      })
+      : undefined,
     resourceMetadataUrl: new URL(
       "/.well-known/oauth-protected-resource/mcp",
       new URL(config.mcpOAuth.resourceUrl).origin
@@ -169,7 +186,10 @@ if (config.mcpOAuth) {
 }
 
 // createMcpExpressApp already runs express.json(); pass the parsed body because the request stream is consumed.
-app.all("/mcp", mcpOAuthMiddleware, (req, res) => void nodeMcpHandler(req, res, req.body));
+app.all("/mcp", mcpOAuthMiddleware, (req, res) => {
+  const tenantContext = res.locals.mcpTenantContext as McpTenantContext | undefined;
+  void runWithMcpTenantContext(tenantContext, () => nodeMcpHandler(req, res, req.body));
+});
 
 app.use((
   error: unknown,

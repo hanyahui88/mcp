@@ -35,10 +35,75 @@ export class TaskRepository {
     if (!version.length) throw new LogicalReferenceNotFoundError("tasks.tool_version_id");
     return this.tx.insert(tasks).values({ ...input, tenantId: this.tenantId }).returning();
   }
+  /** 原子领取 queued 任务；多个 Worker 竞争时只有一个能成功。 */
+  markRunning(id: string) {
+    const now = new Date();
+    return this.tx.update(tasks).set({ status: "running", startedAt: now, updatedAt: now })
+      .where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "queued")))
+      .returning();
+  }
+  /** Worker 心跳；仅刷新仍处于 running 的任务，避免长耗时上游调用被 stale 回收器误判。 */
+  touchRunning(id: string) {
+    return this.tx.update(tasks).set({ updatedAt: new Date() })
+      .where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "running")))
+      .returning({ id: tasks.id });
+  }
+  /** 完成任务；只允许当前 running 状态转换为终态。 */
+  finish(id: string, result: {
+    status: "succeeded" | "failed" | "cancelled";
+    output?: unknown;
+    error?: { code: string; message: string };
+  }) {
+    const now = new Date();
+    return this.tx.update(tasks).set({
+      status: result.status,
+      output: result.output ?? null,
+      errorCode: result.error?.code ?? null,
+      errorMessage: result.error?.message ?? null,
+      completedAt: now,
+      updatedAt: now
+    }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "running")))
+      .returning();
+  }
+  /** 任务入队前校验失败时，将 queued 任务标记为 failed。 */
+  failQueued(id: string, code: string) {
+    const now = new Date();
+    return this.tx.update(tasks).set({
+      status: "failed", completedAt: now, updatedAt: now,
+      errorCode: code.slice(0, 80), errorMessage: "Task validation failed"
+    }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "queued")))
+      .returning();
+  }
+  /** 未开始执行且超过有效期的任务进入 expired 终态。 */
+  expireQueued(id: string) {
+    const now = new Date();
+    return this.tx.update(tasks).set({
+      status: "expired", completedAt: now, updatedAt: now,
+      errorCode: "TASK_EXPIRED", errorMessage: "Task expired before execution"
+    }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "queued")))
+      .returning();
+  }
+  /** 用户取消 queued/running 任务；终态不可逆。 */
+  cancel(id: string) {
+    const now = new Date();
+    return this.tx.update(tasks).set({
+      status: "cancelled", completedAt: now, updatedAt: now, errorCode: "TASK_CANCELLED"
+    }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId),
+      or(eq(tasks.status, "queued"), eq(tasks.status, "running")))).returning();
+  }
   async createAttempt(input: Omit<typeof taskAttempts.$inferInsert, "tenantId">) {
     const task = await this.getById(input.taskId);
     if (!task.length) throw new LogicalReferenceNotFoundError("task_attempts.task_id");
     return this.tx.insert(taskAttempts).values({ ...input, tenantId: this.tenantId }).returning();
+  }
+  /** 在调用统一工具执行服务前记录副作用边界；写入后崩溃必须按结果不确定处理。 */
+  markAttemptExecutionStarted(id: string) {
+    return this.tx.update(taskAttempts).set({ executionStartedAt: new Date() })
+      .where(and(
+        eq(taskAttempts.id, id),
+        eq(taskAttempts.tenantId, this.tenantId),
+        eq(taskAttempts.status, "running")
+      )).returning();
   }
   async finishAttempt(id: string, status: "succeeded" | "failed" | "cancelled", error?: { code: string; message: string }) {
     return this.tx.update(taskAttempts).set({
@@ -82,8 +147,42 @@ export class IdempotencyRepository {
       eq(idempotencyRecords.idempotencyKey, key), gt(idempotencyRecords.expiresAt, new Date())
     )).limit(1);
   }
+  getAny(scope: string, key: string) {
+    return this.tx.select().from(idempotencyRecords).where(and(
+      eq(idempotencyRecords.tenantId, this.tenantId),
+      eq(idempotencyRecords.scope, scope),
+      eq(idempotencyRecords.idempotencyKey, key)
+    )).limit(1);
+  }
+  resetExpired(scope: string, key: string, input: {
+    requestHash: string; expiresAt: Date;
+  }) {
+    return this.tx.update(idempotencyRecords).set({
+      requestHash: input.requestHash,
+      status: "processing",
+      response: null,
+      resourceType: "tool",
+      resourceId: null,
+      expiresAt: input.expiresAt,
+      updatedAt: new Date()
+    }).where(and(
+      eq(idempotencyRecords.tenantId, this.tenantId),
+      eq(idempotencyRecords.scope, scope),
+      eq(idempotencyRecords.idempotencyKey, key),
+      lte(idempotencyRecords.expiresAt, new Date())
+    )).returning();
+  }
   create(input: Omit<typeof idempotencyRecords.$inferInsert, "tenantId">) {
     return this.tx.insert(idempotencyRecords).values({ ...input, tenantId: this.tenantId }).returning();
+  }
+  markFailed(id: string) {
+    return this.tx.update(idempotencyRecords).set({
+      status: "failed", updatedAt: new Date()
+    }).where(and(
+      eq(idempotencyRecords.id, id),
+      eq(idempotencyRecords.tenantId, this.tenantId),
+      eq(idempotencyRecords.status, "processing")
+    )).returning();
   }
   complete(id: string, response: unknown, resource?: { type: string; id: string }) {
     return this.tx.update(idempotencyRecords).set({

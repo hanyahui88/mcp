@@ -24,9 +24,9 @@ export const tasks = pgTable("tasks", {
 }, (t) => [
   index("tasks_tenant_status_schedule_idx").on(t.tenantId, t.status, t.scheduledAt),
   index("tasks_tenant_created_idx").on(t.tenantId, t.createdAt),
-  check("tasks_status_check", sql`${t.status} in ('queued','running','succeeded','failed','cancelled','expired')`),
+  check("tasks_status_check", sql`${t.status} in ('queued','running','succeeded','failed','cancelled','expired','interrupted')`),
   check("tasks_priority_check", sql`${t.priority} between -100 and 100`),
-  check("tasks_completion_check", sql`${t.status} not in ('succeeded','failed','cancelled','expired') or ${t.completedAt} is not null`)
+  check("tasks_completion_check", sql`${t.status} not in ('succeeded','failed','cancelled','expired','interrupted') or ${t.completedAt} is not null`)
 ]);
 
 /** 任务执行尝试；每次重试创建独立记录，保留执行诊断而不覆盖历史。 */
@@ -38,6 +38,7 @@ export const taskAttempts = pgTable("task_attempts", {
   workerId: varchar("worker_id", { length: 160 }),
   status: varchar("status", { length: 24 }).notNull().default("running"),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  executionStartedAt: timestamp("execution_started_at", { withTimezone: true }),
   finishedAt: timestamp("finished_at", { withTimezone: true }),
   errorCode: varchar("error_code", { length: 80 }),
   errorMessage: text("error_message"),
@@ -46,7 +47,7 @@ export const taskAttempts = pgTable("task_attempts", {
   uniqueIndex("task_attempts_tenant_task_number_uidx").on(t.tenantId, t.taskId, t.attemptNumber),
   index("task_attempts_tenant_task_started_idx").on(t.tenantId, t.taskId, t.startedAt),
   check("task_attempts_number_check", sql`${t.attemptNumber} > 0`),
-  check("task_attempts_status_check", sql`${t.status} in ('running','succeeded','failed','cancelled')`),
+  check("task_attempts_status_check", sql`${t.status} in ('running','succeeded','failed','cancelled','interrupted')`),
   check("task_attempts_finish_check", sql`${t.status} = 'running' or ${t.finishedAt} is not null`)
 ]);
 
