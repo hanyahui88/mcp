@@ -36,6 +36,12 @@ export class ToolRepository {
       .limit(1);
   }
 
+  listPlatformTools() {
+    return this.transaction.select().from(tools)
+      .where(eq(tools.ownerScope, "platform"))
+      .orderBy(tools.createdAt);
+  }
+
   /** MCP tools/list 使用：只返回当前租户及平台范围内有有效发布记录的工具。 */
   listDiscoverable() {
     return this.transaction.select({
@@ -182,7 +188,6 @@ export class ToolRepository {
   }
 
   async listVersions(toolId: string, ownerScope: ToolOwnerScope) {
-    await this.lockTool(toolId, ownerScope);
     const [tool] = ownerScope === "tenant" ? await this.getTenantTool(toolId) : await this.getPlatformTool(toolId);
     if (!tool) throw new LogicalReferenceNotFoundError("tools.id");
     return this.transaction.select().from(toolVersions).where(eq(toolVersions.toolId, toolId))
