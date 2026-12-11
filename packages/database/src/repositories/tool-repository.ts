@@ -165,6 +165,7 @@ export class ToolRepository {
     await this.lockTool(toolId, ownerScope);
     const [tool] = ownerScope === "tenant" ? await this.getTenantTool(toolId) : await this.getPlatformTool(toolId);
     if (!tool) throw new LogicalReferenceNotFoundError("tools.id");
+    if (tool.status === "deprecated") throw new Error("TOOL_DEPRECATED");
     const now = new Date();
     await this.transaction.update(toolPublications).set({ revokedAt: now })
       .where(and(eq(toolPublications.toolId, toolId), isNull(toolPublications.revokedAt)));
