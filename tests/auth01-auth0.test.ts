@@ -23,8 +23,12 @@ const jwks = {
   }]
 };
 
-function makeToken(claimOverrides: Record<string, unknown> = {}, key = privateKey): string {
-  const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT", kid: "test-key" })).toString("base64url");
+function makeToken(
+  claimOverrides: Record<string, unknown> = {},
+  key = privateKey,
+  headerOverrides: Record<string, unknown> = {}
+): string {
+  const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT", kid: "test-key", ...headerOverrides })).toString("base64url");
   const claims = Buffer.from(JSON.stringify({
     iss: issuer,
     sub: "test-user",
