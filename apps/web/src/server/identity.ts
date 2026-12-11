@@ -99,6 +99,7 @@ export async function withToolExecutionRuntime<T>(
     toolExecution: ToolExecutionService;
     confirmations: ToolExecutionConfirmationService;
     mcpPrincipals: McpPrincipalRepository;
+    database: ReturnType<typeof createDatabase>["db"];
   }) => Promise<T>
 ): Promise<T> {
   const { config } = getOidcRuntime();
@@ -124,6 +125,7 @@ export async function withToolExecutionRuntime<T>(
     tenants,
     toolExecution: toolExecutionService,
     confirmations: toolConfirmationService,
-    mcpPrincipals: new McpPrincipalRepository(db)
+    mcpPrincipals: new McpPrincipalRepository(db),
+    database: db
   });
 }
