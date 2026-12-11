@@ -175,3 +175,16 @@ Web 登录入口位于 `/api/auth/login`，回调为 `/api/auth/callback`，会�
 - `ConnectorCredentialValidator` 将 Bearer、API Key、Basic、受限 Custom Header 转换为可信认证上下文，并通过 SEC-01 Connector 发起无副作用 HEAD 探测；不得直接使用 fetch/axios 绕过 Connector。OAuth2 access token 按 Bearer 形式传入。模型 Provider 凭证使用 Provider 专属 `ProviderCredentialValidationPort`，由对应 Provider Adapter 验证。
 
 自动化覆盖：`tests/be-05-credentials.test.ts` 验证加解密、AAD 绑定、篡改检测、KMS 故障关闭、本地适配器生产禁用，以及个人/共享凭证回退矩阵。
+
+## BE-07 统一工具执行
+
+- 统一执行应用服务位于 `apps/web/src/modules/tools/execution`，实现 Core 的 `ToolExecutionService` Port；Web Runtime/API、MCP Server 或 Worker 只能将可信服务端 `TenantContext` 交给该服务，不能自行读取凭证或直接请求业务系统。
+- 当前 Web 执行入口：`POST /api/v1/tools/execute`。从 HttpOnly `mcp_session` Cookie 获取 Session，从 `mcp_tenant_id` 读取租户选择并实时校验成员关系；请求 Body 严格遵守 `ToolExecutionCommandSchema`。
+- `toolName` 使用 `namespace.externalName`。参数只包含业务字段，按已发布版本 JSON Schema 校验；模型不能提供身份、连接、凭证、Base URL、Method、Path、URL 或受保护 Header。
+- 执行时重新读取当前有效发布版本和连接配置。连接必须属于当前租户且为 active；REST/OpenAPI 请求由 `RestToolAdapter` 构造并调用 SEC-01 Connector。Adapter 类型当前没有注册业务 handler，执行会 fail-closed 返回 `TOOL_ADAPTER_NOT_REGISTERED`。
+- 非 `none` 认证类型通过 `CredentialService.withResolvedCredentialForContext` 解析凭证；只允许短时 Buffer 回调，认证 Header 仅进入 Connector 的可信 auth 参数。个人凭证失效/过期/撤销/绑定缺失或 KMS 解密失败均不回退共享凭证。
+- 高风险工具和显式要求确认的工具必须提供可信确认 Token。当前确认验证 Port 已定义，但 Web composition 尚未配置签发/消费实现，因此这类调用默认拒绝。
+- `idempotencyPolicy.enabled=true` 时必须提交幂等键；记录请求摘要、处理状态和完成响应。失败或处理中重复请求拒绝，不自动重试上游写操作。
+- 结果只返回脱敏后的成功正文或稳定上游错误码；审计记录执行人、工具版本、耗时和状态，不记录 Token、Header、请求/响应正文。
+- 生产 KMS 尚未接入；当前 Web composition 只允许 development/test 下显式配置 `CREDENTIAL_MASTER_KEY_BASE64` 使用本地开发适配器，production 没有回退路径，凭证型工具会 fail-closed。
+- MCP Server OAuth principal 到平台用户/租户上下文的可信网关映射，以及 Worker/独立 Runtime 的生产注入仍待后续验收；当前不能把 Web API 可用等同于 MCP Server 已完成 SaaS Tool 接入。
