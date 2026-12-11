@@ -82,8 +82,8 @@ bun run --cwd workers start:stale-task-reclaimer
 ```sql
 CREATE ROLE mcp_tenant_scheduler
   LOGIN
-  BYPASSRLS
   NOSUPERUSER
+  NOBYPASSRLS
   NOCREATEDB
   NOCREATEROLE
   NOINHERIT
@@ -139,3 +139,8 @@ COMMIT;
 - 对 `TOOL_EXECUTION_OUTCOME_UNKNOWN`，先核对上游业务状态与幂等记录；没有完成核对前禁止自动重放。
 - 定期轮换 `TENANT_SCHEDULER_DATABASE_URL` 凭证；轮换后终止旧连接并重新执行第 5 节权限验证。
 - 调度器停止时任务不会丢失；恢复进程后会从头扫描活跃租户。任务状态与 Outbox 事件仍以 PostgreSQL 为准。
+
+
+## 8. Docker Compose 部署
+
+如使用 Docker Compose，按 [BE-07 Docker Compose 部署与运维](./BE-07-DOCKER-COMPOSE.md) 准备独立 Worker 镜像、`.env.be07` 与 `compose.be07.yml`。调度器应作为独立服务运行，不要合并进 Outbox Relay 或工具执行 Worker。
