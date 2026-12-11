@@ -3,7 +3,7 @@ import type { Database } from "../client.js";
 import { withTenantContext } from "../tenant-context.js";
 import { mcpClients, mcpInternalRequestNonces, oauthAuthorizations } from "../schema/saas.js";
 
-/** MCP Gateway 的最小授权查询；必须在已映射的 user-context 下读取。 */
+/** MCP Gateway 的最小授权查询；授权记录必须在对应 tenant-context/RLS 下读取。 */
 export class McpPrincipalRepository {
   constructor(private readonly database: Database) {}
 
