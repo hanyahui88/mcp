@@ -35,6 +35,38 @@ export class TaskRepository {
     if (!version.length) throw new LogicalReferenceNotFoundError("tasks.tool_version_id");
     return this.tx.insert(tasks).values({ ...input, tenantId: this.tenantId }).returning();
   }
+  /** 原子领取 queued 任务；多个 Worker 竞争时只有一个能成功。 */
+  markRunning(id: string) {
+    const now = new Date();
+    return this.tx.update(tasks).set({ status: "running", startedAt: now, updatedAt: now })
+      .where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "queued")))
+      .returning();
+  }
+  /** 完成任务；只允许当前 running 状态转换为终态。 */
+  finish(id: string, result: {
+    status: "succeeded" | "failed" | "cancelled";
+    output?: unknown;
+    error?: { code: string; message: string };
+  }) {
+    const now = new Date();
+    return this.tx.update(tasks).set({
+      status: result.status,
+      output: result.output ?? null,
+      errorCode: result.error?.code ?? null,
+      errorMessage: result.error?.message ?? null,
+      completedAt: now,
+      updatedAt: now
+    }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "running")))
+      .returning();
+  }
+  /** 用户取消 queued/running 任务；终态不可逆。 */
+  cancel(id: string) {
+    const now = new Date();
+    return this.tx.update(tasks).set({
+      status: "cancelled", completedAt: now, updatedAt: now, errorCode: "TASK_CANCELLED"
+    }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId),
+      or(eq(tasks.status, "queued"), eq(tasks.status, "running")))).returning();
+  }
   async createAttempt(input: Omit<typeof taskAttempts.$inferInsert, "tenantId">) {
     const task = await this.getById(input.taskId);
     if (!task.length) throw new LogicalReferenceNotFoundError("task_attempts.task_id");
