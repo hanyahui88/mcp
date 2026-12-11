@@ -56,7 +56,7 @@ export function parseOpenBaoTransitConfig(
   const namespace = env.OPENBAO_NAMESPACE?.trim() || undefined;
   const timeoutMs = env.OPENBAO_TIMEOUT_MS === undefined ? 5000 : Number(env.OPENBAO_TIMEOUT_MS);
 
-  if (!rawAddress || !token || !keyName || /[\r\n]/.test(token) ||
+  if (!rawAddress || !token || !keyName || /\s/.test(token) ||
       !/^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(mountPath) ||
       !/^[A-Za-z0-9_-]+$/.test(keyName) ||
       (namespace !== undefined && /[\r\n]/.test(namespace)) ||
@@ -123,7 +123,8 @@ export class OpenBaoTransitAdapter implements KeyEncryptionPort {
     method: "GET" | "POST",
     body?: Record<string, unknown>,
     acceptedStatuses: number[] = [],
-    requireData = true
+    requireData = true,
+    authToken = this.config.token
   ): Promise<OpenBaoResponse<T>> {
     let response: Response;
     try {
@@ -133,7 +134,7 @@ export class OpenBaoTransitAdapter implements KeyEncryptionPort {
         signal: AbortSignal.timeout(this.config.timeoutMs),
         headers: {
           accept: "application/json",
-          "x-vault-token": this.config.token,
+          "x-vault-token": authToken,
           ...(this.config.namespace ? { "x-vault-namespace": this.config.namespace } : {}),
           ...(body ? { "content-type": "application/json" } : {})
         },
@@ -203,11 +204,14 @@ export class OpenBaoTransitAdapter implements KeyEncryptionPort {
     return this.readKeyInfo();
   }
 
-  async rotateKey(): Promise<OpenBaoTransitKeyInfo> {
+  async rotateKey(operatorToken: string): Promise<OpenBaoTransitKeyInfo> {
+    if (!operatorToken || /\\s/.test(operatorToken)) {
+      throw new CredentialEncryptionError("KEY_UNAVAILABLE");
+    }
     const before = await this.readKeyInfo();
     await this.request(
       `${this.config.mountPath}/keys/${encodeURIComponent(this.config.keyName)}/rotate`,
-      "POST", {}
+      "POST", {}, [], true, operatorToken
     );
     const after = await this.readKeyInfo();
     if (after.latestVersion <= before.latestVersion) {
