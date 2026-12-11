@@ -705,3 +705,18 @@ Action 请求：
 成功响应分别为统一 ToolExecutionResult、确认挑战（challengeId/toolName/参数/expiry）或一次性 confirmationToken。所有响应 Cache-Control: no-store。错误状态包含 400 参数无效、401 内部签名/Nonce/上下文无效、403 OAuth 授权或成员失效、409/501 执行策略错误、502/503 上游或凭证基础设施失败。错误响应只返回稳定错误码，不返回签名、Token、凭证或上游正文。
 
 MCP Server 注册 saas_tool_execute、saas_tool_request_confirmation、saas_tool_approve_confirmation 三个协议工具。所有 Handler 从请求级 AsyncLocalStorage 读取可信 TenantContext；模型只能提供工具名和业务参数。高风险 Token 通过内部签名请求传输，由 Web ToolExecutionService 原子消费；不能由 MCP 侧自行校验或消费。
+
+
+### 4.8 异步工具任务 API（PostgreSQL Task + Outbox）
+
+**POST /api/v1/tasks/tool-execution**：通过当前 Web Session 和 `mcp_tenant_id` 选择租户。Body 与 `ToolExecutionCommandSchema` 一致，但必须提供 `idempotencyKey`；禁止提供 `confirmationToken`。服务端读取当前有效发布版本并再次校验业务参数。高风险或要求人工确认的工具拒绝进入持久化队列（409 `ASYNC_HIGH_RISK_CONFIRMATION_UNSUPPORTED`），必须使用在线确认执行链路。
+
+服务端在单个 TenantContext PostgreSQL 事务中写入 tasks、idempotency_records 和 outbox_events。任务仅保存已校验参数和最小化服务端身份上下文；不保存 Bearer Token、凭证或一次性确认 Token。相同幂等键和参数重放返回原 taskId，不同参数返回 409 `IDEMPOTENCY_KEY_CONFLICT`。Outbox payload 仅包含 taskId。
+
+新任务返回 202；幂等重放返回 200，并返回当前任务状态。Outbox Relay 使用独立 `OUTBOX_DATABASE_URL` 数据库角色，角色仅授予 `outbox_events` SELECT/UPDATE 并具备跨租户扫描能力；不得复用 Web/Worker 业务数据库账号。Redis 仅承载 taskId/tenantId，不承载业务参数、凭证或 TenantContext。
+
+**GET /api/v1/tasks/{taskId}**：只有当前租户中任务创建者可读取状态、脱敏输出和稳定错误码；不返回内部上下文快照或原始执行输入。
+
+**POST /api/v1/tasks/{taskId}/cancel**：只有任务创建者可取消 queued/running 任务。PostgreSQL `tasks.status` 是权威状态；Worker 通过短间隔轮询发现取消并将 AbortSignal 传给 Connector。取消是 best-effort：上游已经完成的副作用无法撤回。
+
+Worker 消费时先在租户 RLS 事务中将 queued 原子切换为 running 并创建 task_attempt；完成后更新 tasks/task_attempts。重复 Outbox 投递使用稳定 BullMQ jobId，重复 Worker 消费由 PostgreSQL 状态转换拒绝。Outbox processing 事件使用 available_at 租约，崩溃后可重新投递。
