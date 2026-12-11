@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, sign } from "node:crypto";
+import { createHash, createHmac, generateKeyPairSync, sign } from "node:crypto";
 import { test } from "node:test";
 import { createAuth0TokenVerifier } from "../apps/mcp-server/src/auth/auth0.js";
 import { createInternalTenantContextResolver } from "../apps/mcp-server/src/auth/internal-gateway.js";
@@ -88,6 +88,12 @@ test("BE-07 internal gateway signs only verified claims and never forwards the b
   assert.equal(headers.has("authorization"), false);
   assert.equal(headers.has("x-mcp-internal-signature"), true);
   const body = String(captured.body);
+  const timestamp = headers.get("x-mcp-internal-timestamp")!;
+  const nonce = headers.get("x-mcp-internal-nonce")!;
+  const bodyHash = createHash("sha256").update(body, "utf8").digest("hex");
+  const canonical = [timestamp, nonce, "POST", "/api/internal/mcp/resolve-context", bodyHash].join("\\n");
+  const expectedSignature = createHmac("sha256", secret).update(canonical, "utf8").digest("hex");
+  assert.equal(headers.get("x-mcp-internal-signature"), expectedSignature);
   assert.equal(body.includes("unique-access-token-id"), true);
   assert.equal(body.includes("Bearer "), false);
   assert.equal(body.includes("accessToken"), false);
