@@ -98,7 +98,10 @@ export async function POST(request: NextRequest) {
         clientId: context.clientId,
         issuer: context.issuer
       });
-      if (!authorization) return errorResponse("MCP_AUTHORIZATION_REVOKED_OR_EXPIRED", 403);
+      if (!authorization || !authorization.scopes.includes("tools:call") ||
+          !context.scopes.every((scope) => authorization.scopes.includes(scope))) {
+        return errorResponse("MCP_AUTHORIZATION_REVOKED_OR_EXPIRED", 403);
+      }
       const expiresAt = new Date(Math.min(context.expiresAt, authorization.expiresAt.getTime()));
       if (expiresAt.getTime() <= Date.now()) return errorResponse("MCP_AUTHORIZATION_EXPIRED", 401);
 
