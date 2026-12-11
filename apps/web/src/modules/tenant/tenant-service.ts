@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createTenantContext, type TenantContext } from "@mcp/core";
-import type { TenantRepository, TenantMembership } from "@mcp/database";
+import type { TenantRepository } from "@mcp/database";
 import type { PlatformSession } from "../identity/identity-service.js";
 
 export class TenantAccessError extends Error {
