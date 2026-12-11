@@ -1,5 +1,5 @@
 export { externalIdentities, platformAdmins, tenantInvitations, tenantMembers, tenants, users, userSessions } from "./identity.js";
-export { businessConnections, connectionCredentials, userCredentialBindings, modelProviderConfigs, modelProviderCredentials, tools, toolVersions, toolPublications, platformToolNamespaces, mcpClients, oauthAuthorizations, mcpInternalRequestNonces, mcpInternalRequestNonces } from "./saas.js";
+export { businessConnections, connectionCredentials, userCredentialBindings, modelProviderConfigs, modelProviderCredentials, tools, toolVersions, toolPublications, platformToolNamespaces, mcpClients, oauthAuthorizations, mcpInternalRequestNonces } from "./saas.js";
 export { toolConfirmationChallenges } from "./tool-confirmations.js";
 
 import { externalIdentities, platformAdmins, tenantInvitations, tenantMembers, tenants, users, userSessions } from "./identity.js";
@@ -13,7 +13,7 @@ export const schema = {
   users, externalIdentities, platformAdmins, tenants, tenantMembers, tenantInvitations, userSessions,
   businessConnections, connectionCredentials, userCredentialBindings,
   modelProviderConfigs, modelProviderCredentials, tools, toolVersions,
-  toolPublications, platformToolNamespaces, mcpClients, oauthAuthorizations,
+  toolPublications, platformToolNamespaces, mcpClients, oauthAuthorizations, mcpInternalRequestNonces,
   tasks, taskAttempts, storedFiles, idempotencyRecords, outboxEvents, auditLogs, usageRecords, quotaPolicies,
   toolConfirmationChallenges
 };
