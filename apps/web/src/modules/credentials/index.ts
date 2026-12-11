@@ -1,0 +1,11 @@
+export {
+  CredentialEncryptionError, LocalDevelopmentKeyEncryption,
+  decryptCredential, encryptCredential, CREDENTIAL_ALGORITHM_VERSION
+} from "./credential-crypto.js";
+export type {
+  CredentialKeyContext, EncryptedCredential, KeyEncryptionPort, WrappedDataKey
+} from "./credential-crypto.js";
+export { CredentialService, CredentialServiceError } from "./credential-service.js";
+export type { CredentialScope, CredentialValidationPort } from "./credential-service.js";
+export { chooseCredential, CredentialResolutionError } from "./credential-resolver.js";
+export type { CredentialCandidate, CredentialFallbackPolicy } from "./credential-resolver.js";
