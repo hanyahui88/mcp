@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, lt, or } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "../client.js";
 import { withUserContext } from "../tenant-context.js";
 import { mcpClients, mcpInternalRequestNonces, oauthAuthorizations } from "../schema/saas.js";
@@ -9,11 +9,14 @@ export class McpPrincipalRepository {
 
   /** 原子消费随机数；唯一主键确保多实例/并发请求不能重放同一签名。 */
   async consumeInternalNonce(nonceHash: Buffer, expiresAt: Date, now = new Date()): Promise<boolean> {
-    await this.database.delete(mcpInternalRequestNonces).where(lt(mcpInternalRequestNonces.expiresAt, now));
-    const [inserted] = await this.database.insert(mcpInternalRequestNonces).values({
-      nonceHash, expiresAt
-    }).onConflictDoNothing().returning({ nonceHash: mcpInternalRequestNonces.nonceHash });
-    return Boolean(inserted);
+    return this.database.transaction(async (tx) => {
+      await tx.execute(sql`select set_config('app.internal_mcp_gateway', 'true', true)`);
+      await tx.delete(mcpInternalRequestNonces).where(lt(mcpInternalRequestNonces.expiresAt, now));
+      const [inserted] = await tx.insert(mcpInternalRequestNonces).values({
+        nonceHash, expiresAt
+      }).onConflictDoNothing().returning({ nonceHash: mcpInternalRequestNonces.nonceHash });
+      return Boolean(inserted);
+    });
   }
 
   async findActiveAuthorization(input: {
