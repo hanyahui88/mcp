@@ -6,7 +6,8 @@
   "description": "后台 Worker 进程边界",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "start:tool-execution": "tsx src/tool-execution-worker.ts"
+    "start:tool-execution": "tsx src/tool-execution-worker.ts",
+    "start": "tsx src/tool-execution-worker.ts"
   },
   "dependencies": {
     "@mcp/config": "workspace:*",
