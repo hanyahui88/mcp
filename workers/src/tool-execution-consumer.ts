@@ -120,7 +120,11 @@ export async function startToolExecutionWorker(options: {
 
   let closing: Promise<void> | undefined;
   const close = () => {
-    closing ??= worker.close();
+    closing ??= (async () => {
+      // 先停止领取新任务并等待 active job 完成，再关闭 PostgreSQL 连接池。
+      await worker.close();
+      await runtime.database.close();
+    })();
     return closing;
   };
   return { worker, close };
