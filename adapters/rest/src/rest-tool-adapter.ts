@@ -36,6 +36,7 @@ export class RestToolAdapter {
     arguments: Readonly<Record<string, unknown>>;
     auth?: ConnectorAuthContext;
     connectionTimeoutMs: number;
+    signal?: AbortSignal;
   }): Promise<ConnectorResponse> {
     const method = input.config.method.toUpperCase();
     const path = input.config.path;
@@ -83,7 +84,8 @@ export class RestToolAdapter {
       },
       ...(body !== undefined ? { body } : {}),
       timeoutMs,
-      maxResponseBytes
+      maxResponseBytes,
+      ...(input.signal ? { signal: input.signal } : {})
     }, input.auth);
   }
 }
