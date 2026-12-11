@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { sql } from "../packages/database/src/index.js";
@@ -165,7 +166,7 @@ test("PostgreSQL connection, transaction rollback and failed migration rollback"
 
     const sessionRepository = new UserSessionRepository(connection.db);
     const rawSessionToken = Buffer.from("a".repeat(32));
-    const sessionTokenHash = (await import("node:crypto")).createHash("sha256").update(rawSessionToken).digest();
+    const sessionTokenHash = createHash("sha256").update(rawSessionToken).digest();
     const sessionExpiry = new Date(Date.now() + 60_000);
     await sessionRepository.create({
       userId: firstIdentity.userId, tokenHash: sessionTokenHash,

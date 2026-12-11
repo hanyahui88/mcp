@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { test } from "node:test";
 import {
-  createOidcTransactionCookie, OidcProtocolError, OidcProviderAdapter,
+  assertOidcStateMatches, createOidcTransactionCookie, OidcProtocolError, OidcProviderAdapter,
   parseOidcConfig, readOidcTransactionCookie
 } from "../apps/web/src/modules/identity/oidc-provider.js";
 
@@ -57,6 +57,8 @@ test("BE-02 signs and validates short-lived OIDC transaction cookie", () => {
     issuedAt: 1_900_000_000_000, returnTo: "/dashboard" };
   const cookie = createOidcTransactionCookie(tx, config.transactionSecret);
   assert.deepEqual(readOidcTransactionCookie(cookie, config.transactionSecret, tx.issuedAt + 1000), tx);
+  assert.doesNotThrow(() => assertOidcStateMatches(tx.state, tx.state));
+  assert.throws(() => assertOidcStateMatches("wrong-state", tx.state), OidcProtocolError);
   assert.throws(() => readOidcTransactionCookie(cookie + "tampered", config.transactionSecret, tx.issuedAt + 1000),
     OidcProtocolError);
   assert.throws(() => readOidcTransactionCookie(cookie, "wrong-secret-with-enough-length", tx.issuedAt + 1000),
