@@ -42,6 +42,12 @@ export class TaskRepository {
       .where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "queued")))
       .returning();
   }
+  /** Worker 心跳；仅刷新仍处于 running 的任务，避免长耗时上游调用被 stale 回收器误判。 */
+  touchRunning(id: string) {
+    return this.tx.update(tasks).set({ updatedAt: new Date() })
+      .where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "running")))
+      .returning({ id: tasks.id });
+  }
   /** 完成任务；只允许当前 running 状态转换为终态。 */
   finish(id: string, result: {
     status: "succeeded" | "failed" | "cancelled";
