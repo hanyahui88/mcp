@@ -96,6 +96,9 @@
       "version": "1.0.0",
       "dependencies": {
         "@mcp/config": "workspace:*",
+        "@mcp/contracts": "workspace:*",
+        "@mcp/core": "workspace:*",
+        "@mcp/database": "workspace:*",
         "@mcp/observability": "workspace:*",
       },
     },
