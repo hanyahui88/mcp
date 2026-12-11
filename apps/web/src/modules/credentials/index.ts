@@ -1,6 +1,6 @@
 export {
   CredentialEncryptionError, LocalDevelopmentKeyEncryption,
-  decryptCredential, encryptCredential, CREDENTIAL_ALGORITHM_VERSION
+  decryptCredential, encryptCredential, rewrapCredentialDataKey, CREDENTIAL_ALGORITHM_VERSION
 } from "./credential-crypto.js";
 export type {
   CredentialKeyContext, EncryptedCredential, KeyEncryptionPort, WrappedDataKey
