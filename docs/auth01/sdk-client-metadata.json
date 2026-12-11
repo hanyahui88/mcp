@@ -1,5 +1,5 @@
 {
-  "client_id": "https://cdn.jsdelivr.net/gh/hanyahui88/mcp@main/docs/auth01/sdk-client-metadata.json",
+  "client_id": "https://YOUR-CONTROLLED-DOMAIN.example.com/oauth/mcp-client-metadata.json",
   "client_name": "MCP AUTH-01 Standard SDK PoC",
   "application_type": "native",
   "redirect_uris": [

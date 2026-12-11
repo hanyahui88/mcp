@@ -116,13 +116,7 @@ GET http://127.0.0.1:8081/.well-known/oauth-protected-resource/mcp
 
 仓库已锁定 `@modelcontextprotocol/client@2.4.0`。第一轮使用 SDK 自带的 `StreamableHTTPClientTransport`、`OAuthClientProvider` 和 `Client`，不使用手工拼接 HTTP 请求来代替 MCP 客户端。
 
-PoC 默认使用 CIMD。客户端元数据文档位于：
-
-```text
-https://cdn.jsdelivr.net/gh/hanyahui88/mcp@main/docs/auth01/sdk-client-metadata.json
-```
-
-该文件是公开的测试客户端元数据，不包含任何 Secret。其 `client_id` 必须与文档 URL 完全一致。测试回调固定为：
+PoC 默认使用 CIMD。仓库提供 `docs/auth01/sdk-client-metadata.json` 作为模板。请把它托管在你自己控制的 HTTPS 域名下，确保直接返回 HTTP 200、`Content-Type: application/json`，且不发生 HTTP 重定向；将模板中的 `client_id` 改为该文件的完整 URL。URL 必须与 `client_id` 完全一致，不能包含查询参数或片段，且长度不超过 120 字节。把最终 URL 写入项目根目录 `.env` 的 `MCP_SDK_CLIENT_METADATA_URL`。该文件是公开客户端元数据，不包含 Secret。测试回调固定为：
 
 ```text
 http://localhost:8090/callback
@@ -136,8 +130,9 @@ http://localhost:8090/callback
 3. CIMD 已启用，Dynamic Client Registration 保持关闭。
 4. API Identifier 为 `http://127.0.0.1:8081/mcp`，并允许 `tools:read`、`tools:call`。
 5. 测试用户有权访问该 API。
-6. 本轮优先走 CIMD：不需要创建或复用 Dashboard 中的常规 Application，也不需要 Client Secret；Auth0 应从公开元数据文档读取客户端注册信息，并按其中的 `redirect_uris` 校验回调地址。
-7. 如果后续需要测试预注册回退，必须另建独立 Native Application，并单独记录回退结果；不得把该结果标记为 CIMD 通过。
+6. 本轮使用 Auth0 的手工 CIMD 注册，不创建传统 Native Application，也不使用 Client Secret。进入 `Applications → Applications → Create Application → Import from URL`，粘贴 `MCP_SDK_CLIENT_METADATA_URL`，预览并创建。
+7. 由于 CIMD 客户端会作为第三方应用处理，进入 `Applications → APIs → MCP Server PoC → Application Access`，为导入的 CIMD 客户端授权 `tools:read` 和 `tools:call`；同时确认用于测试用户登录的 Connection 已提升为 Domain Level。
+8. 不要开启 Dynamic Client Registration，也不需要开启 Dynamic CIMD Registration；本轮使用管理员手工导入 CIMD 的路径。
 
 测试脚本会通过本机浏览器打开 Auth0 授权页。CIMD 元数据文档中的回调地址固定为：
 
@@ -147,7 +142,7 @@ http://localhost:8090/callback
 
 ### 10.3 启动与执行
 
-先确保 MCP Server 已在本机运行，并且项目根目录 `.env` 中的 `MCP_AUTH_ISSUER_URL`、`MCP_AUTH_RESOURCE_URL` 指向上述独立测试租户和 MCP Resource。然后在项目根目录执行：
+先确保 MCP Server 已在本机运行，并且项目根目录 `.env` 中的 `MCP_AUTH_ISSUER_URL`、`MCP_AUTH_RESOURCE_URL` 指向上述独立测试租户和 MCP Resource。并在项目根目录 `.env` 中设置 `MCP_SDK_CLIENT_METADATA_URL` 为你托管的 CIMD 文档完整 URL，然后执行：
 
 ```bash
 bun run auth01:sdk-client
@@ -155,8 +150,8 @@ bun run auth01:sdk-client
 
 脚本流程：
 1. 启动只监听 `127.0.0.1:8090` 的一次性 OAuth 回调服务。
-2. 先独立预检 Auth0 OIDC Discovery 和公开 CIMD 文档，要求 Issuer 精确匹配、`client_id_metadata_document_supported=true`、`client_id` 与文档 URL 一致；不满足时在 SDK 启动前终止。
-3. 使用 SDK 发现 MCP Resource Metadata 和 Auth0 AS Metadata；只有确认 CIMD 能力后才继续，以公开 CIMD URL 作为 client_id，确保不会触发 DCR。
+2. 先独立预检 Auth0 OIDC Discovery 和公开 CIMD 文档，要求 Issuer 精确匹配、`client_id_metadata_document_supported=true`、`client_id` 与文档 URL 一致、HTTP 200、正确 JSON Content-Type 且无重定向；不满足时在 SDK 启动前终止。
+3. 使用 SDK 发现 MCP Resource Metadata 和 Auth0 AS Metadata；只有确认 CIMD 能力后才继续，以公开 CIMD URL 作为 client_id。Auth0 端必须先完成手工 CIMD 导入，不触发 DCR。
 4. 使用授权码 + PKCE 发起授权，浏览器中由测试人员登录虚构测试用户。
 5. 校验回调 state，并由 SDK 的 `finishAuth(URLSearchParams)` 校验授权服务器 `iss`、交换授权码。
 6. 使用新建的 Streamable HTTP transport 重新连接，执行 `tools/list` 和只读 `ping`。

@@ -14,8 +14,6 @@ import type {
   OAuthDiscoveryState
 } from "@modelcontextprotocol/client";
 
-const DEFAULT_CLIENT_METADATA_URL =
-  "https://cdn.jsdelivr.net/gh/hanyahui88/mcp@main/docs/auth01/sdk-client-metadata.json";
 const REDIRECT_URL = "http://localhost:8090/callback";
 const CALLBACK_HOST = "127.0.0.1";
 const CALLBACK_PORT = 8090;
@@ -30,7 +28,7 @@ type StoredTokens = NonNullable<
 >;
 
 class InMemoryOAuthProvider implements OAuthClientProvider {
-  readonly clientMetadataUrl = DEFAULT_CLIENT_METADATA_URL;
+  readonly clientMetadataUrl: string;
   private stateValue?: string;
   private verifier?: string;
   private tokenSet?: StoredTokens;
@@ -39,8 +37,11 @@ class InMemoryOAuthProvider implements OAuthClientProvider {
 
   constructor(
     private readonly issuer: string,
-    private readonly scope: string
-  ) {}
+    private readonly scope: string,
+    clientMetadataUrl: string
+  ) {
+    this.clientMetadataUrl = clientMetadataUrl;
+  }
 
   get redirectUrl(): string {
     return REDIRECT_URL;
@@ -209,7 +210,20 @@ async function startCallbackServer(provider: InMemoryOAuthProvider) {
 }
 
 
-async function verifyCimdPreconditions(issuerUrl: string): Promise<void> {
+async function verifyCimdPreconditions(issuerUrl: string, clientMetadataUrl: string): Promise<void> {
+  const metadataUrl = new URL(clientMetadataUrl);
+  if (
+    metadataUrl.protocol !== "https:" ||
+    metadataUrl.pathname === "/" ||
+    metadataUrl.search ||
+    metadataUrl.hash ||
+    metadataUrl.username ||
+    metadataUrl.password ||
+    Buffer.byteLength(clientMetadataUrl, "utf8") > 120
+  ) {
+    throw new Error("CIMD URL must be an HTTPS URL with a path, no query or fragment, and at most 120 bytes.");
+  }
+
   const discoveryUrl = new URL(".well-known/openid-configuration", issuerUrl);
   const discoveryResponse = await fetch(discoveryUrl, {
     headers: { accept: "application/json" },
@@ -226,10 +240,7 @@ async function verifyCimdPreconditions(issuerUrl: string): Promise<void> {
     throw new Error("Auth0 does not advertise CIMD for this issuer; refusing any DCR fallback.");
   }
 
-  if (DEFAULT_CLIENT_METADATA_URL.length > 120) {
-    throw new Error("CIMD URL exceeds Auth0's 120-byte limit.");
-  }
-  const metadataResponse = await fetch(DEFAULT_CLIENT_METADATA_URL, {
+  const metadataResponse = await fetch(clientMetadataUrl, {
     headers: { accept: "application/json" },
     redirect: "manual",
     signal: AbortSignal.timeout(5000)
@@ -241,29 +252,39 @@ async function verifyCimdPreconditions(issuerUrl: string): Promise<void> {
   const metadata = await metadataResponse.json() as Record<string, unknown>;
   const redirectUris = metadata.redirect_uris;
   if (
-    metadata.client_id !== DEFAULT_CLIENT_METADATA_URL ||
+    metadata.client_id !== clientMetadataUrl ||
     !Array.isArray(redirectUris) ||
     !redirectUris.includes(REDIRECT_URL) ||
-    metadata.token_endpoint_auth_method !== "none"
+    metadata.token_endpoint_auth_method !== "none" ||
+    metadata.application_type !== "native" ||
+    !Array.isArray(metadata.grant_types) ||
+    !metadata.grant_types.includes("authorization_code") ||
+    !Array.isArray(metadata.response_types) ||
+    !metadata.response_types.includes("code") ||
+    Object.hasOwn(metadata, "client_secret")
   ) {
-    throw new Error("Public CIMD document does not match the expected client identifier or callback.");
+    throw new Error("Public CIMD document does not match the expected client identifier, callback, or public-client policy.");
   }
 }
 
 async function main(): Promise<void> {
   const issuer = process.env.MCP_AUTH_ISSUER_URL;
   const resourceUrl = process.env.MCP_AUTH_RESOURCE_URL;
+  const clientMetadataUrl = process.env.MCP_SDK_CLIENT_METADATA_URL;
 
   if (!issuer || !resourceUrl || issuer.includes("YOUR_AUTH0_DOMAIN")) {
     throw new Error("Set MCP_AUTH_ISSUER_URL and MCP_AUTH_RESOURCE_URL in the project root .env first.");
+  }
+  if (!clientMetadataUrl) {
+    throw new Error("Set MCP_SDK_CLIENT_METADATA_URL to a public CIMD URL hosted on a domain you control.");
   }
 
   const issuerUrl = new URL(issuer).toString();
   const serverUrl = new URL(resourceUrl);
   const scope = process.env.MCP_SDK_SCOPE?.trim() || DEFAULT_SCOPE;
-  await verifyCimdPreconditions(issuerUrl);
+  await verifyCimdPreconditions(issuerUrl, clientMetadataUrl);
 
-  const provider = new InMemoryOAuthProvider(issuerUrl, scope);
+  const provider = new InMemoryOAuthProvider(issuerUrl, scope, clientMetadataUrl);
   const callback = await startCallbackServer(provider);
   const client = new Client({
     name: "auth01-standard-sdk-client",
@@ -328,6 +349,6 @@ async function main(): Promise<void> {
 main().catch((error: unknown) => {
   const name = error instanceof Error ? error.name : "UnknownError";
   process.stderr.write("AUTH-01 SDK PoC failed (" + name + ").\n");
-  process.stderr.write("请检查 Auth0 CIMD 元数据、回调地址、API Scope 和 MCP Server 状态；不要粘贴 Token、授权码或 Secret。\n");
+  process.stderr.write("请检查 Auth0 手工 CIMD 注册、API Application Access、测试连接和 MCP Server 状态；不要粘贴 Token、授权码或 Secret。\n");
   process.exitCode = 1;
 });
