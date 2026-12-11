@@ -96,6 +96,51 @@ export class ToolRegistryService {
     } catch (error) { mapRegistryError(error); }
   }
 
+  /** 租户管理视图：租户自有工具含 Draft；公共工具仅返回可发现的已发布版本。 */
+  async listTenantTools(session: PlatformSession, tenantId: string, requestId: string) {
+    try {
+      await this.tenantService.authorize(session, tenantId, requestId);
+      return await this.tenantRepository(tenantId, async (repository) => ({
+        tenantTools: await repository.listTenantTools(),
+        discoverableTools: await repository.listDiscoverable()
+      }));
+    } catch (error) { mapRegistryError(error); }
+  }
+
+  /** 按租户上下文读取工具；平台 Draft 不会通过租户 RLS 暴露。 */
+  async getTool(session: PlatformSession, tenantId: string, toolId: string, requestId: string) {
+    try {
+      await this.tenantService.authorize(session, tenantId, requestId);
+      return await this.tenantRepository(tenantId, async (repository) => {
+        const [tenantTool] = await repository.getTenantTool(toolId);
+        if (tenantTool) {
+          return { tool: tenantTool, versions: await repository.listVersions(toolId, "tenant") };
+        }
+        const [platformTool] = await repository.getPlatformTool(toolId);
+        if (platformTool) {
+          return { tool: platformTool, versions: await repository.listVersions(toolId, "platform") };
+        }
+        throw new ToolRegistryServiceError("TOOL_NOT_FOUND", 404);
+      });
+    } catch (error) { mapRegistryError(error); }
+  }
+
+  async listPlatformTools(session: PlatformSession) {
+    try {
+      return await this.platformRepository(session, (repository) => repository.listPlatformTools());
+    } catch (error) { mapRegistryError(error); }
+  }
+
+  async getPlatformTool(session: PlatformSession, toolId: string) {
+    try {
+      return await this.platformRepository(session, async (repository) => {
+        const [tool] = await repository.getPlatformTool(toolId);
+        if (!tool) throw new ToolRegistryServiceError("TOOL_NOT_FOUND", 404);
+        return { tool, versions: await repository.listVersions(toolId, "platform") };
+      });
+    } catch (error) { mapRegistryError(error); }
+  }
+
   async createTenantDraft(session: PlatformSession, tenantId: string, value: unknown, requestId: string) {
     try {
       await this.authorizeTenantManager(session, tenantId, requestId);
