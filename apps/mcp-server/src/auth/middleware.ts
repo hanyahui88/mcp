@@ -1,5 +1,6 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import type { VerifiedAccessToken } from "./auth0.js";
+import type { McpTenantContext } from "./internal-gateway.js";
 
 type TokenVerifier = (accessToken: string) => Promise<VerifiedAccessToken>;
 
@@ -22,6 +23,7 @@ export function requiredScopesForMcpBody(body: unknown): string[] {
 export function createMcpOAuthMiddleware(options: {
   verifyAccessToken: TokenVerifier;
   resourceMetadataUrl: string;
+  resolveTenantContext?: (principal: VerifiedAccessToken, requiredScopes: readonly string[]) => Promise<McpTenantContext>;
 }): RequestHandler {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const authorization = req.get("authorization") ?? "";
@@ -53,13 +55,27 @@ export function createMcpOAuthMiddleware(options: {
       return;
     }
 
-    for (const requiredScope of requiredScopesForMcpBody(req.body)) {
+    const requiredScopes = requiredScopesForMcpBody(req.body);
+    for (const requiredScope of requiredScopes) {
       if (verified.scopes.has(requiredScope)) continue;
       res.setHeader("WWW-Authenticate", challenge("insufficient_scope", requiredScope));
       res.status(403).json({ error: "insufficient_scope", message: "当前 Access Token 缺少所需权限。" });
       return;
     }
 
+    if (requiredScopes.length > 0) {
+      if (!options.resolveTenantContext) {
+        res.status(503).json({ error: "tenant_context_gateway_unavailable" });
+        return;
+      }
+      try {
+        res.locals.mcpTenantContext = await options.resolveTenantContext(verified, requiredScopes);
+      } catch {
+        // 不向 MCP Client 暴露内部授权查询或数据库细节。
+        res.status(403).json({ error: "tenant_context_denied", message: "当前 OAuth 授权或租户成员关系无效。" });
+        return;
+      }
+    }
     next();
   };
 }
