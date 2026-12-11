@@ -161,7 +161,9 @@ export class OpenBaoTransitAdapter implements KeyEncryptionPort {
 
   private async readKeyInfo(): Promise<OpenBaoTransitKeyInfo> {
     const path = `${this.config.mountPath}/keys/${encodeURIComponent(this.config.keyName)}`;
-    const { data } = await this.request<TransitKeyData>(path, "GET");
+    const response = await this.request<TransitKeyData>(path, "GET");
+    const data = response.data;
+    if (!data) throw new CredentialEncryptionError("KEY_UNAVAILABLE");
     const versions = Object.keys(data.keys ?? {})
       .map(Number)
       .filter((version) => Number.isSafeInteger(version) && version > 0)
@@ -224,12 +226,13 @@ export class OpenBaoTransitAdapter implements KeyEncryptionPort {
     if (!Buffer.isBuffer(dek) || dek.length !== DEK_BYTES) {
       throw new CredentialEncryptionError("INVALID_CIPHERTEXT");
     }
-    const { data } = await this.request<{ ciphertext?: string }>(
+    const response = await this.request<{ ciphertext?: string }>(
       `${this.config.mountPath}/encrypt/${encodeURIComponent(this.config.keyName)}`,
       "POST",
       { plaintext: dek.toString("base64"), associated_data: contextAad(context) }
     );
-    if (typeof data.ciphertext !== "string") {
+    const data = response.data;
+    if (!data || typeof data.ciphertext !== "string") {
       throw new CredentialEncryptionError("KEY_UNAVAILABLE");
     }
     return {
@@ -248,12 +251,13 @@ export class OpenBaoTransitAdapter implements KeyEncryptionPort {
     if (version !== wrapped.keyVersion) {
       throw new CredentialEncryptionError("INVALID_CIPHERTEXT");
     }
-    const { data } = await this.request<{ plaintext?: string }>(
+    const response = await this.request<{ plaintext?: string }>(
       `${this.config.mountPath}/decrypt/${encodeURIComponent(this.config.keyName)}`,
       "POST",
       { ciphertext, associated_data: contextAad(context) }
     );
-    if (typeof data.plaintext !== "string") {
+    const data = response.data;
+    if (!data || typeof data.plaintext !== "string") {
       throw new CredentialEncryptionError("KEY_UNAVAILABLE");
     }
     const dek = Buffer.from(data.plaintext, "base64");
@@ -273,12 +277,13 @@ export class OpenBaoTransitAdapter implements KeyEncryptionPort {
     if (parseCiphertextVersion(ciphertext) !== wrapped.keyVersion) {
       throw new CredentialEncryptionError("INVALID_CIPHERTEXT");
     }
-    const { data } = await this.request<{ ciphertext?: string }>(
+    const response = await this.request<{ ciphertext?: string }>(
       `${this.config.mountPath}/rewrap/${encodeURIComponent(this.config.keyName)}`,
       "POST",
       { ciphertext, associated_data: contextAad(context) }
     );
-    if (typeof data.ciphertext !== "string") {
+    const data = response.data;
+    if (!data || typeof data.ciphertext !== "string") {
       throw new CredentialEncryptionError("KEY_UNAVAILABLE");
     }
     return {
