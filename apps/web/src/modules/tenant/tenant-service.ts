@@ -15,14 +15,14 @@ export interface TenantActor {
   role: "owner" | "admin" | "member";
 }
 
-const slugPattern = /^[a-z0-9](?:[a-z0-9-]{1,78}[a-z0-9])?$/;
+const slugPattern = /^[a-z0-9][a-z0-9-]{1,78}[a-z0-9]$/;
 
 /** 将 OIDC Session 与数据库当前成员关系合并为可信 TenantContext。 */
 export class TenantContextFactory {
   constructor(private readonly tenants: TenantRepository) {}
 
   async create(session: PlatformSession, tenantId: string, requestId: string): Promise<TenantContext> {
-    const membership = await this.tenants.resolveMembership(session.userId, tenantId);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(tenantId)) {\n      throw new TenantAccessError("VALIDATION_FAILED", 400);\n    }\n    const membership = await this.tenants.resolveMembership(session.userId, tenantId);
     if (!membership) throw new TenantAccessError("TENANT_MEMBERSHIP_REQUIRED", 403);
     if (membership.tenantStatus !== "active" || membership.membershipStatus !== "active") {
       throw new TenantAccessError("TENANT_ACCESS_SUSPENDED", 403);
@@ -45,7 +45,7 @@ export class TenantService {
     if (!name || name.length > 160 || !slugPattern.test(slug)) {
       throw new TenantAccessError("VALIDATION_FAILED", 400);
     }
-    return this.tenants.createTenant({ id: randomUUID(), userId: input.userId, name, slug });
+    try {\n      return await this.tenants.createTenant({ id: randomUUID(), userId: input.userId, name, slug });\n    } catch (error) {\n      if (error && typeof error === "object" && "code" in error && error.code === "23505") {\n        throw new TenantAccessError("TENANT_SLUG_TAKEN", 409);\n      }\n      throw error;\n    }
   }
 
   list(userId: string) { return this.tenants.listForUser(userId); }
@@ -66,7 +66,7 @@ export class TenantService {
     const { actor } = await this.authorize(session, tenantId, requestId);
     if (actor.role !== "owner") throw new TenantAccessError("AUTHORIZATION_DENIED", 403);
     if (role === "owner") return this.tenants.transferOwnership(tenantId, memberId, session.userId);
-    return this.tenants.updateMemberRole(tenantId, memberId, role);
+    return this.tenants.updateMemberRole(tenantId, memberId, role, session.userId);
   }
 
   async removeMember(session: PlatformSession, tenantId: string, memberId: string, requestId: string) {
@@ -103,7 +103,7 @@ export class TenantService {
   async revokeInvitation(session: PlatformSession, tenantId: string, invitationId: string, requestId: string) {
     const { actor } = await this.authorize(session, tenantId, requestId);
     if (actor.role !== "owner" && actor.role !== "admin") throw new TenantAccessError("AUTHORIZATION_DENIED", 403);
-    return this.tenants.revokeInvitation(tenantId, invitationId);
+    return this.tenants.revokeInvitation(tenantId, invitationId, session.userId);
   }
 
   async acceptInvitation(session: PlatformSession, token: string) {
