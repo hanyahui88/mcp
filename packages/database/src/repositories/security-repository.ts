@@ -1,4 +1,4 @@
-import { and, eq, or } from "drizzle-orm";
+import { and, desc, eq, or } from "drizzle-orm";
 import type { TenantTransaction } from "../tenant-context.js";
 import { assertTenantExists, assertUserExists, LogicalReferenceNotFoundError } from "../integrity.js";
 import {
@@ -27,6 +27,86 @@ export class ConnectionCredentialRepository {
       status, revokedAt: status === "revoked" ? new Date() : null, lastValidatedAt: status === "active" ? new Date() : undefined, updatedAt: new Date()
     }).where(and(eq(connectionCredentials.id, id), eq(connectionCredentials.tenantId, this.tenantId))).returning();
   }
+  /** 最近一次个人凭证（包含 invalid/expired/revoked），用于阻止不安全的共享凭证回退。 */
+  findLatestPersonal(connectionId: string, userId: string) {
+    return this.tx.select().from(connectionCredentials).where(and(
+      eq(connectionCredentials.tenantId, this.tenantId),
+      eq(connectionCredentials.connectionId, connectionId),
+      eq(connectionCredentials.credentialScope, "personal"),
+      eq(connectionCredentials.ownerUserId, userId)
+    )).orderBy(desc(connectionCredentials.createdAt)).limit(1);
+  }
+
+  findActiveShared(connectionId: string) {
+    return this.tx.select().from(connectionCredentials).where(and(
+      eq(connectionCredentials.tenantId, this.tenantId),
+      eq(connectionCredentials.connectionId, connectionId),
+      eq(connectionCredentials.credentialScope, "tenant_shared"),
+      eq(connectionCredentials.status, "active")
+    )).limit(1);
+  }
+
+  /** 在单一租户事务内撤销旧凭证、切换新凭证及个人绑定；失败时整体回滚。 */
+  async replaceActive(input: Omit<typeof connectionCredentials.$inferInsert, "tenantId" | "status">) {
+    await assertTenantExists(this.tx, this.tenantId);
+    const connection = await this.tx.select({ id: businessConnections.id }).from(businessConnections)
+      .where(and(eq(businessConnections.id, input.connectionId), eq(businessConnections.tenantId, this.tenantId))).limit(1);
+    if (!connection.length) throw new LogicalReferenceNotFoundError("connection_credentials.connection_id");
+    if (input.credentialScope === "personal") {
+      if (!input.ownerUserId) throw new LogicalReferenceNotFoundError("connection_credentials.owner_user_id");
+      await assertUserExists(this.tx, input.ownerUserId);
+    }
+    const ownerCondition = input.credentialScope === "personal"
+      ? eq(connectionCredentials.ownerUserId, input.ownerUserId!)
+      : eq(connectionCredentials.credentialScope, "tenant_shared");
+    await this.tx.update(connectionCredentials).set({
+      status: "revoked", revokedAt: new Date(), updatedAt: new Date()
+    }).where(and(
+      eq(connectionCredentials.tenantId, this.tenantId),
+      eq(connectionCredentials.connectionId, input.connectionId),
+      eq(connectionCredentials.credentialScope, input.credentialScope),
+      ownerCondition,
+      eq(connectionCredentials.status, "active")
+    ));
+    const [created] = await this.tx.insert(connectionCredentials).values({
+      ...input, tenantId: this.tenantId, status: "active", lastValidatedAt: new Date()
+    }).returning();
+    if (input.credentialScope === "personal" && input.ownerUserId && created) {
+      await this.tx.update(userCredentialBindings).set({ status: "revoked", updatedAt: new Date() })
+        .where(and(
+          eq(userCredentialBindings.tenantId, this.tenantId),
+          eq(userCredentialBindings.connectionId, input.connectionId),
+          eq(userCredentialBindings.userId, input.ownerUserId),
+          eq(userCredentialBindings.status, "active")
+        ));
+      await this.tx.insert(userCredentialBindings).values({
+        tenantId: this.tenantId, connectionId: input.connectionId,
+        userId: input.ownerUserId, credentialId: created.id, status: "active"
+      });
+    }
+    return created;
+  }
+
+  async revokeCredential(id: string) {
+    const [credential] = await this.tx.select().from(connectionCredentials).where(and(
+      eq(connectionCredentials.id, id), eq(connectionCredentials.tenantId, this.tenantId)
+    )).limit(1);
+    if (!credential) return null;
+    const [revoked] = await this.tx.update(connectionCredentials).set({
+      status: "revoked", revokedAt: new Date(), updatedAt: new Date()
+    }).where(and(
+      eq(connectionCredentials.id, id), eq(connectionCredentials.tenantId, this.tenantId),
+      eq(connectionCredentials.status, "active")
+    )).returning();
+    await this.tx.update(userCredentialBindings).set({ status: "revoked", updatedAt: new Date() })
+      .where(and(
+        eq(userCredentialBindings.tenantId, this.tenantId),
+        eq(userCredentialBindings.credentialId, id),
+        eq(userCredentialBindings.status, "active")
+      ));
+    return revoked ?? credential;
+  }
+
   async bindPersonalCredential(input: Omit<typeof userCredentialBindings.$inferInsert, "tenantId">) {
     await assertUserExists(this.tx, input.userId);
     const credential = await this.tx.select().from(connectionCredentials).where(and(
