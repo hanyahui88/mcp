@@ -47,6 +47,10 @@ const ALWAYS_BLOCKED_HEADERS = new Set([
   "host", "authorization", "cookie", "proxy-authorization", "content-length",
   "transfer-encoding", "connection", "upgrade", "proxy-connection", "keep-alive", "te", "trailer"
 ]);
+const NEVER_TRUSTED_HEADERS = new Set([
+  "host", "proxy-authorization", "content-length", "transfer-encoding",
+  "connection", "upgrade", "proxy-connection", "keep-alive", "te", "trailer"
+]);
 
 function hasHeaderControlCharacter(value: string): boolean {
   for (let index = 0; index < value.length; index += 1) {
@@ -82,7 +86,7 @@ function buildHeaders(
   }
   for (const [name, value] of Object.entries(trustedHeaders ?? {})) {
     const [normalized, safeValue] = validateHeader(name, value);
-    if (!trustedHeaderNames.has(normalized) || normalized === "host" ||
+    if (!trustedHeaderNames.has(normalized) || NEVER_TRUSTED_HEADERS.has(normalized) ||
         Object.hasOwn(result, normalized)) {
       throw new ConnectorError("HEADER_BLOCKED", "Connector trusted header is not allowed");
     }
