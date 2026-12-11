@@ -1,7 +1,7 @@
 export { externalIdentities, platformAdmins, tenantInvitations, tenantMembers, tenants, users, userSessions } from "./identity.js";
 export { businessConnections, connectionCredentials, userCredentialBindings, modelProviderConfigs, modelProviderCredentials, tools, toolVersions, toolPublications, mcpClients, oauthAuthorizations } from "./saas.js";
 
-import { externalIdentities, tenantInvitations, tenantMembers, tenants, users, userSessions } from "./identity.js";
+import { externalIdentities, platformAdmins, tenantInvitations, tenantMembers, tenants, users, userSessions } from "./identity.js";
 import { businessConnections, connectionCredentials, userCredentialBindings, modelProviderConfigs, modelProviderCredentials, tools, toolVersions, toolPublications, mcpClients, oauthAuthorizations } from "./saas.js";
 export { tasks, taskAttempts, storedFiles, idempotencyRecords, outboxEvents, auditLogs, usageRecords, quotaPolicies } from "./operations.js";
 import { tasks, taskAttempts, storedFiles, idempotencyRecords, outboxEvents, auditLogs, usageRecords, quotaPolicies } from "./operations.js";
