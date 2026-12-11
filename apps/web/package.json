@@ -4,13 +4,18 @@
   "private": true,
   "type": "module",
   "description": "Next.js SaaS 管理端与 API 应用",
-  "scripts": { "dev": "next dev", "build": "next build", "start": "next start" },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
   "dependencies": {
     "@mcp/config": "workspace:*",
     "@mcp/observability": "workspace:*",
     "next": "^16.0.0",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "@mcp/database": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "24.19.4",
