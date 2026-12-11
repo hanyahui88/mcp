@@ -252,3 +252,76 @@ test("BE-07 real upstream integration: SecureHttpConnector reaches configured te
     assert.match(JSON.stringify(redacted), /\[REDACTED\]/);
   }
 });
+
+test("BE-07 integration: Outbox Relay recovers expired processing leases after relay crashes", {
+  skip: !databaseUrl || !outboxDatabaseUrl || !redisUrl
+}, async () => {
+  const database = createDatabase({ ...process.env, DATABASE_URL: databaseUrl! });
+  const tenantId = randomUUID();
+  const taskId = randomUUID();
+  const eventId = randomUUID();
+  const connection = redisOptions(redisUrl!);
+  const queue = new Queue(TOOL_EXECUTION_QUEUE, { connection });
+  const worker = new Worker(TOOL_EXECUTION_QUEUE, async (job) => ({
+    taskId: job.data.taskId,
+    tenantId: job.data.tenantId
+  }), { connection });
+  let dispatcher: Awaited<ReturnType<typeof startOutboxDispatcher>> | undefined;
+  try {
+    await worker.waitUntilReady();
+    const completed = new Promise<{ taskId: string; tenantId: string }>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("Outbox crash-recovery integration timed out")), 15_000);
+      worker.on("completed", (job, result) => {
+        if (job.data.taskId === taskId) {
+          clearTimeout(timeout);
+          resolve(result as { taskId: string; tenantId: string });
+        }
+      });
+      worker.on("failed", (job, error) => {
+        if (job?.data.taskId === taskId) {
+          clearTimeout(timeout);
+          reject(error);
+        }
+      });
+    });
+
+    // 模拟 Relay 在领取事件后崩溃、尚未向 Redis 发布：租约到期后必须重新领取。
+    await withTenantContext(database.db, tenantId, async (tx) => {
+      await tx.insert(outboxEvents).values({
+        id: eventId, tenantId, aggregateType: "task", aggregateId: taskId,
+        eventType: "tool.execute", payload: { taskId }, status: "processing",
+        attempts: 1, availableAt: new Date(Date.now() - 1_000)
+      });
+    });
+
+    dispatcher = await startOutboxDispatcher({
+      redisUrl: redisUrl!,
+      outboxDatabaseUrl: outboxDatabaseUrl!,
+      pollIntervalMs: 100
+    });
+    assert.deepEqual(await completed, { taskId, tenantId });
+
+    const deadline = Date.now() + 5_000;
+    let published = false;
+    while (Date.now() < deadline && !published) {
+      const [event] = await withTenantContext(database.db, tenantId, (tx) =>
+        tx.select().from(outboxEvents).where(eq(outboxEvents.id, eventId)));
+      published = event?.status === "published";
+      if (!published) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.equal(published, true);
+    const job = await queue.getJob(`task-${taskId}`);
+    assert.ok(job, "expired Outbox lease must be republished to BullMQ");
+    assert.equal(job?.data.taskId, taskId);
+    assert.equal(job?.data.tenantId, tenantId);
+  } finally {
+    await dispatcher?.close();
+    await worker.close();
+    await queue.obliterate({ force: true }).catch(() => undefined);
+    await queue.close();
+    await withTenantContext(database.db, tenantId, async (tx) => {
+      await tx.delete(outboxEvents).where(and(eq(outboxEvents.id, eventId), eq(outboxEvents.tenantId, tenantId)));
+    });
+    await database.close();
+  }
+});
