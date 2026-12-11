@@ -184,9 +184,9 @@ export class ToolExecutionService implements ToolExecutionServicePort {
         fail("TOOL_EXECUTION_CONFIG_INVALID", 409);
       }
 
-      const adapterKey = connection.systemType === "adapter" ? config.adapterKey : undefined;
+      const adapterKey = typeof config.adapterKey === "string" ? config.adapterKey : undefined;
       if (connection.systemType === "adapter" &&
-          (typeof adapterKey !== "string" || !this.adapters.has(adapterKey))) {
+          (!adapterKey || !this.adapters.has(adapterKey))) {
         fail("TOOL_ADAPTER_NOT_REGISTERED", 501);
       }
       const executionInput = {
