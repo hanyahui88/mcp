@@ -19,6 +19,44 @@ export class McpPrincipalRepository {
     });
   }
 
+
+  /** 按已签发的授权 ID 实时复核撤销、过期和客户端状态；必须在 tenant RLS 下调用。 */
+  async findActiveAuthorizationById(input: {
+    tenantId: string;
+    userId: string;
+    authorizationId: string;
+    clientId: string;
+    issuer: string;
+    now?: Date;
+  }) {
+    return withTenantContext(this.database, input.tenantId, async (tx) => {
+      const [row] = await tx.select({
+        id: oauthAuthorizations.id,
+        tenantId: oauthAuthorizations.tenantId,
+        userId: oauthAuthorizations.userId,
+        scopes: oauthAuthorizations.scopes,
+        expiresAt: oauthAuthorizations.expiresAt,
+        clientId: mcpClients.externalClientId
+      }).from(oauthAuthorizations)
+        .innerJoin(mcpClients, eq(mcpClients.id, oauthAuthorizations.mcpClientId))
+        .where(and(
+          eq(oauthAuthorizations.id, input.authorizationId),
+          eq(oauthAuthorizations.tenantId, input.tenantId),
+          eq(oauthAuthorizations.userId, input.userId),
+          eq(oauthAuthorizations.authorizationServerIssuer, input.issuer),
+          eq(mcpClients.externalClientId, input.clientId),
+          eq(mcpClients.status, "active"),
+          or(
+            eq(mcpClients.ownerScope, "platform"),
+            and(eq(mcpClients.ownerScope, "tenant"), eq(mcpClients.tenantId, oauthAuthorizations.tenantId))
+          ),
+          isNull(oauthAuthorizations.revokedAt),
+          gt(oauthAuthorizations.expiresAt, input.now ?? new Date())
+        )).limit(1);
+      return row ?? null;
+    });
+  }
+
   async findActiveAuthorization(input: {
     tenantId: string;
     userId: string;
