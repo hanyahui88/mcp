@@ -7,8 +7,9 @@ const { Queue, Worker } = workersRequire("bullmq");
 import { startOutboxDispatcher } from "../workers/src/outbox-dispatcher.js";
 import { TOOL_EXECUTION_QUEUE } from "../workers/src/tool-execution-consumer.js";
 import { reclaimStaleToolExecutionTasks } from "../workers/src/stale-task-reclaimer.js";
+import { runStaleTaskReclaimerSweep } from "../workers/src/stale-task-reclaimer-scheduler.js";
 const { and, eq } = workersRequire("drizzle-orm");
-import { createDatabase, idempotencyRecords, outboxEvents, tasks, taskAttempts, TaskRepository, withTenantContext } from "../packages/database/src/index.js";
+import { createDatabase, idempotencyRecords, outboxEvents, tasks, taskAttempts, tenants, TaskRepository, withTenantContext } from "../packages/database/src/index.js";
 import { createTenantContext } from "../packages/core/src/tenant-context.js";
 import { SecureHttpConnector } from "../adapters/rest/dist/index.js";
 import { redactToolOutput } from "../apps/web/src/modules/tools/execution/tool-execution-service.js";
@@ -28,6 +29,7 @@ function redisOptions(value: string) {
 }
 
 const databaseUrl = process.env.BE07_TEST_DATABASE_URL;
+const tenantSchedulerDatabaseUrl = process.env.BE07_TENANT_SCHEDULER_DATABASE_URL;
 test("BE-07 PostgreSQL integration: Outbox rows obey tenant RLS", { skip: !databaseUrl }, async () => {
   const database = createDatabase({ ...process.env, DATABASE_URL: databaseUrl! });
   const tenantA = randomUUID();
@@ -331,6 +333,87 @@ test("BE-07 integration: stale task after execution boundary is interrupted with
       await tx.delete(tasks).where(and(eq(tasks.id, taskId), eq(tasks.tenantId, tenantId)));
     });
     await database.close();
+  }
+});
+
+test("BE-07 integration: tenant scheduler discovers active tenants and reclaims through tenant RLS", {
+  skip: !databaseUrl || !tenantSchedulerDatabaseUrl
+}, async () => {
+  const businessDatabase = createDatabase({ ...process.env, DATABASE_URL: databaseUrl! });
+  const tenantDirectoryDatabase = createDatabase({
+    ...process.env, DATABASE_URL: tenantSchedulerDatabaseUrl!, DB_POOL_MAX: "2"
+  });
+  const activeTenantId = randomUUID();
+  const suspendedTenantId = randomUUID();
+  const activeTaskId = randomUUID();
+  const suspendedTaskId = randomUUID();
+  const activeAttemptId = randomUUID();
+  const suspendedAttemptId = randomUUID();
+  const staleAt = new Date(Date.now() - 10 * 60_000);
+  try {
+    await withTenantContext(businessDatabase.db, activeTenantId, async (tx) => {
+      await tx.insert(tenants).values({
+        id: activeTenantId, name: "BE-07 scheduler active fixture",
+        slug: `be07-scheduler-active-${activeTenantId.slice(0, 8)}`,
+        createdBy: randomUUID(), status: "active"
+      });
+      await tx.insert(tasks).values({
+        id: activeTaskId, tenantId: activeTenantId, createdBy: randomUUID(),
+        toolId: randomUUID(), toolVersionId: randomUUID(), status: "running",
+        input: { fixture: true }, startedAt: staleAt, updatedAt: staleAt
+      });
+      await tx.insert(taskAttempts).values({
+        id: activeAttemptId, tenantId: activeTenantId, taskId: activeTaskId,
+        attemptNumber: 1, workerId: "be07-scheduler-fixture",
+        status: "running", startedAt: staleAt, executionStartedAt: null
+      });
+    });
+    await withTenantContext(businessDatabase.db, suspendedTenantId, async (tx) => {
+      await tx.insert(tenants).values({
+        id: suspendedTenantId, name: "BE-07 scheduler suspended fixture",
+        slug: `be07-scheduler-suspended-${suspendedTenantId.slice(0, 8)}`,
+        createdBy: randomUUID(), status: "suspended"
+      });
+      await tx.insert(tasks).values({
+        id: suspendedTaskId, tenantId: suspendedTenantId, createdBy: randomUUID(),
+        toolId: randomUUID(), toolVersionId: randomUUID(), status: "running",
+        input: { fixture: true }, startedAt: staleAt, updatedAt: staleAt
+      });
+      await tx.insert(taskAttempts).values({
+        id: suspendedAttemptId, tenantId: suspendedTenantId, taskId: suspendedTaskId,
+        attemptNumber: 1, workerId: "be07-scheduler-fixture",
+        status: "running", startedAt: staleAt, executionStartedAt: null
+      });
+    });
+
+    const result = await runStaleTaskReclaimerSweep({
+      tenantDirectoryDatabase,
+      businessDatabase,
+      staleBefore: new Date(),
+      tenantPageSize: 1,
+      tenantConcurrency: 2,
+      taskLimitPerTenant: 10
+    });
+    assert.equal(result.failedTenants, 0);
+    assert.equal(result.tasksScanned, 1);
+    assert.equal(result.requeued, 1);
+    const [activeTask] = await withTenantContext(businessDatabase.db, activeTenantId, (tx) =>
+      tx.select().from(tasks).where(eq(tasks.id, activeTaskId)));
+    const [suspendedTask] = await withTenantContext(businessDatabase.db, suspendedTenantId, (tx) =>
+      tx.select().from(tasks).where(eq(tasks.id, suspendedTaskId)));
+    assert.equal(activeTask?.status, "queued");
+    assert.equal(suspendedTask?.status, "running", "suspended tenants must not be reclaimed");
+  } finally {
+    for (const tenantId of [activeTenantId, suspendedTenantId]) {
+      await withTenantContext(businessDatabase.db, tenantId, async (tx) => {
+        await tx.delete(outboxEvents).where(and(eq(outboxEvents.tenantId, tenantId)));
+        await tx.delete(taskAttempts).where(eq(taskAttempts.tenantId, tenantId));
+        await tx.delete(tasks).where(eq(tasks.tenantId, tenantId));
+        await tx.delete(tenants).where(eq(tenants.id, tenantId));
+      });
+    }
+    await tenantDirectoryDatabase.close();
+    await businessDatabase.close();
   }
 });
 
