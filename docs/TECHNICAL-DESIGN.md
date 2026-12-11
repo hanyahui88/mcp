@@ -357,6 +357,23 @@ Next.js 路由：`GET /api/auth/login`、`GET /api/auth/callback`、`GET /api/au
 - 超时、取消、网络失败和结果未知必须区分。
 - 高风险工具缺少明确用户确认时默认拒绝；无确认交互能力的入口不得自动批准。
 
+## 10.1 SEC-01 Connector 网络安全边界
+
+所有业务系统 REST、OpenAPI 和 Adapter 出站请求必须经 Connector Port；Domain Core 只定义请求/响应契约，网络实现位于 adapters/rest，不得在 Tool/Runtime/Worker 中直接调用 fetch、http.request 或第三方 HTTP SDK 访问业务 Base URL。
+
+当前安全出口实现约束：
+
+- 只允许 HTTPS；默认仅 443 端口，其他端口必须由部署配置显式允许。
+- Base URL 和 Path 来自服务端 Connection/Tool 配置；Path 必须保持在 Base URL 路径前缀下，拒绝绝对 URL、路径穿越、编码斜杠/反斜杠。
+- DNS 查询所有 A/AAAA 结果；任意结果为私网/保留地址即拒绝；连接时通过自定义 lookup 固定到已校验 IP，避免解析与连接之间 DNS rebinding。
+- 拒绝 IPv4 私网、环回、链路本地、共享地址、文档、基准测试、多播/保留地址；IPv6 仅允许全球单播范围并排除特殊用途/转换地址。
+- 每次重定向都重新校验协议、端口、DNS 和 IP；默认最多 3 次；只允许 GET/HEAD 自动跟随；跨 Origin 时移除 Authorization、Cookie、X-API-Key 等可信凭证 Header。
+- 模型/普通请求 Header 与服务端 Credential Resolver 的 trustedHeaders 分开；Host、Authorization、Cookie、Proxy-Authorization、Content-Length、Transfer-Encoding 等不得由普通 Header 提交，Host 始终由 HTTP 栈生成。
+- 每请求超时默认 10 秒；请求体/响应体默认各 1 MiB、最大配置 10 MiB；全局并发默认 20、等待队列默认 100；租户默认 120 次/分钟。
+- 不读取代理环境变量、不自动代理、不自动重试；写请求遇到重定向直接拒绝。响应 Header 仅返回白名单字段，Cookie 等敏感响应头不回传。
+
+限流和并发当前是单进程保护；多实例全局限流必须在 Redis Adapter 接入后才能验收。Connector Port 与实现已建立，但业务请求是否全部经过该 Port，须在 BE-04/BE-07 接入时继续验证；未完成接入前不得宣称全链路 SSRF 防护已经完成。
+
 ## 11. 日志与可观测性
 
 结构化日志至少包含 timestamp、level、service、environment、requestId、traceId、tenantId、userId、clientId、connectionId、toolId、toolVersion、durationMs、status、errorCode。
