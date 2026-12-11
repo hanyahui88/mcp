@@ -1,11 +1,20 @@
-import { and, eq, gt, isNull, or } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, or } from "drizzle-orm";
 import type { Database } from "../client.js";
 import { withUserContext } from "../tenant-context.js";
-import { mcpClients, oauthAuthorizations } from "../schema/saas.js";
+import { mcpClients, mcpInternalRequestNonces, oauthAuthorizations } from "../schema/saas.js";
 
 /** MCP Gateway 的最小授权查询；必须在已映射的 user-context 下读取。 */
 export class McpPrincipalRepository {
   constructor(private readonly database: Database) {}
+
+  /** 原子消费随机数；唯一主键确保多实例/并发请求不能重放同一签名。 */
+  async consumeInternalNonce(nonceHash: Buffer, expiresAt: Date, now = new Date()): Promise<boolean> {
+    await this.database.delete(mcpInternalRequestNonces).where(lt(mcpInternalRequestNonces.expiresAt, now));
+    const [inserted] = await this.database.insert(mcpInternalRequestNonces).values({
+      nonceHash, expiresAt
+    }).onConflictDoNothing().returning({ nonceHash: mcpInternalRequestNonces.nonceHash });
+    return Boolean(inserted);
+  }
 
   async findActiveAuthorization(input: {
     userId: string;
