@@ -13,7 +13,6 @@ import type {
 } from "@modelcontextprotocol/client";
 
 const REDIRECT_URL = "http://localhost:8090/callback";
-const CALLBACK_HOST = "127.0.0.1";
 const CALLBACK_PORT = 8090;
 const CALLBACK_PATH = "/callback";
 const DEFAULT_SCOPE = "tools:read tools:call";
