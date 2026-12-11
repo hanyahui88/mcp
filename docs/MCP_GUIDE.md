@@ -190,5 +190,6 @@ Web 登录入口位于 `/api/auth/login`，回调为 `/api/auth/callback`，会�
 - 确认挑战和批准接口要求已认证 Web Session、当前租户成员关系及同源 Origin；创建挑战不会签发 Token，只有独立批准请求代表明确用户确认。
 - `idempotencyPolicy.enabled=true` 时必须提交幂等键；记录请求摘要、处理状态和完成响应。失败或处理中重复请求拒绝，不自动重试上游写操作。
 - 结果只返回脱敏后的成功正文或稳定上游错误码；审计记录执行人、工具版本、耗时和状态，不记录 Token、Header、请求/响应正文。
-- 生产 KMS 尚未接入；当前 Web composition 只允许 development/test 下显式配置 `CREDENTIAL_MASTER_KEY_BASE64` 使用本地开发适配器，production 没有回退路径，凭证型工具会 fail-closed。
+- Web composition 已通过 `createConfiguredKeyEncryption()` 接入 BE-05 OpenBao Transit 工厂。生产只接受显式 `CREDENTIAL_ENCRYPTION_PROVIDER=openbao-transit` 配置；工厂执行 OpenBao health 与 Transit Key 策略检查，配置缺失、服务封存、权限不足或不可达时 fail-closed，不回退本地密钥。`CREDENTIAL_MASTER_KEY_BASE64` 的 LocalDevelopmentKeyEncryption 仅允许 development/test。
+- OpenBao 配置仅注入可信 Web/Worker 进程，绝不能注入 MCP Server。当前 Web ToolExecutionService 已使用配置工厂返回的 KeyEncryptionPort；生产 OpenBao 实例、应用 ACL、TLS、HA/备份和恢复演练仍需部署验收。
 - MCP Server OAuth principal 到平台用户/租户上下文的可信网关映射，以及 Worker/独立 Runtime 的生产注入仍待后续验收；当前不能把 Web API 可用等同于 MCP Server 已完成 SaaS Tool 接入。
