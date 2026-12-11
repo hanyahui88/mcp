@@ -40,7 +40,7 @@ export class RestToolAdapter {
     const method = input.config.method.toUpperCase();
     const path = input.config.path;
     if (!METHODS.has(method) || !path.startsWith("/") || path.startsWith("//") ||
-        path.includes("://") || path.includes("?") || path.includes("#") || path.includes("\\") ||
+        path.includes("://") || path.includes("?") || path.includes("#") || /%(?:2e|2f|5c)/i.test(path) || path.includes("\\") ||
         path.split("/").some((segment) => segment === "." || segment === "..")) {
       throw new RestToolAdapterError("TOOL_EXECUTION_CONFIG_INVALID");
     }
@@ -50,7 +50,7 @@ export class RestToolAdapter {
       if (!Object.hasOwn(input.arguments, key)) throw new RestToolAdapterError("TOOL_PATH_PARAMETER_MISSING");
       const value = input.arguments[key];
       if ((typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") ||
-          String(value) === "." || String(value) === ".." || String(value).includes("\\\\")) {
+          String(value) === "." || String(value) === ".." || String(value).includes("\\")) {
         throw new RestToolAdapterError("TOOL_PATH_PARAMETER_INVALID");
       }
       consumed.add(key);
