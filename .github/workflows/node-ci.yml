@@ -72,9 +72,7 @@ jobs:
         run: bun run db:test:create
       - name: Apply Drizzle migrations to the empty PostgreSQL test database
         run: bun run db:migrate
-      - name: Create least-privilege PostgreSQL role for BE-07 RLS integration tests
-        env:
-          DATABASE_ADMIN_URL: ${{ env.DATABASE_ADMIN_URL }}
+      - name: Create least-privilege PostgreSQL roles for BE-07 integration tests
         run: |
           psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mcp_be07_test') THEN EXECUTE 'CREATE ROLE mcp_be07_test LOGIN PASSWORD ''mcp_be07_test'' NOSUPERUSER NOBYPASSRLS'; END IF; END \$\$;"
           psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE mcp_test TO mcp_be07_test"
