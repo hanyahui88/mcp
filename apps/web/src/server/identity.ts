@@ -1,4 +1,4 @@
-import { createDatabase, IdentityRepository, UserSessionRepository } from "@mcp/database";
+import { createDatabase, IdentityRepository, TenantRepository, UserSessionRepository } from "@mcp/database";
 import { IdentityService } from "@/modules/identity/identity-service";
 import { OidcProviderAdapter, parseOidcConfig } from "@/modules/identity/oidc-provider";
 
@@ -19,6 +19,12 @@ function getOidcRuntime(): OidcRuntime {
   return oidcRuntime;
 }
 
+function getDatabase() {
+  // Web 进程复用数据库连接池；租户模块与身份模块共享同一连接生命周期。
+  databaseConnection ??= createDatabase();
+  return databaseConnection.db;
+}
+
 export async function withOidcProvider<T>(fn: (runtime: OidcRuntime) => Promise<T>): Promise<T> {
   return fn(getOidcRuntime());
 }
@@ -27,15 +33,24 @@ export async function withIdentityRuntime<T>(
   fn: (runtime: OidcRuntime & { identity: IdentityService }) => Promise<T>
 ): Promise<T> {
   const { oidc, config } = getOidcRuntime();
-  // 数据库连接池按 Web 进程惰性复用，避免每个 HTTP 请求反复创建/销毁连接池。
-  databaseConnection ??= createDatabase();
+  const db = getDatabase();
   return fn({
     oidc,
     config,
-    identity: new IdentityService(
-      new IdentityRepository(databaseConnection.db),
-      new UserSessionRepository(databaseConnection.db),
-      config
-    )
+    identity: new IdentityService(new IdentityRepository(db), new UserSessionRepository(db), config)
+  });
+}
+
+/** 身份与租户应用服务共享已初始化的数据库，不向 Route Handler 暴露裸数据库连接。 */
+export async function withTenantRuntime<T>(
+  fn: (runtime: OidcRuntime & { identity: IdentityService; tenants: TenantRepository }) => Promise<T>
+): Promise<T> {
+  const { oidc, config } = getOidcRuntime();
+  const db = getDatabase();
+  return fn({
+    oidc,
+    config,
+    identity: new IdentityService(new IdentityRepository(db), new UserSessionRepository(db), config),
+    tenants: new TenantRepository(db)
   });
 }
