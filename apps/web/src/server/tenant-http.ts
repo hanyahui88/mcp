@@ -35,7 +35,8 @@ export function tenantErrorResponse(error: unknown) {
       TENANT_INVITATION_INVALID: { status: 404, code: "TENANT_INVITATION_INVALID" },
       TENANT_MEMBERSHIP_REQUIRED: { status: 403, code: "TENANT_MEMBERSHIP_REQUIRED" },
       AUTHORIZATION_DENIED: { status: 403, code: "AUTHORIZATION_DENIED" },
-      TENANT_INVITATION_PENDING: { status: 409, code: "TENANT_INVITATION_PENDING" }
+      TENANT_INVITATION_PENDING: { status: 409, code: "TENANT_INVITATION_PENDING" },
+      ALREADY_TENANT_MEMBER: { status: 409, code: "ALREADY_TENANT_MEMBER" }
     };
     const mapped = known[error.message];
     if (mapped) return NextResponse.json({ error: mapped.code }, { status: mapped.status, headers: { "cache-control": "no-store" } });
