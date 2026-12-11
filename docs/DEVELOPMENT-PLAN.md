@@ -240,7 +240,10 @@
 - **验收标准：** 所有 REST/OpenAPI/Adapter 外部请求都走 Connector；安全校验失败时请求不出网。
 - **测试要求：** 私网/元数据/DNS rebinding/重定向/IPv6/编码歧义/大响应/超时/并发和 Header 注入测试。
 - **前置依赖任务：** BE-01。
-- **当前状态：** [进行中] 已新增 Connector Port 与 HTTPS 安全出口基础：公网 IP/DNS 校验、DNS pinning、IPv4/IPv6 私网/保留地址拦截、重定向复检、Header 分层白名单、请求/响应大小限制、超时、租户进程内限流和并发队列限制；单元测试及 CI 验收待完成。实际业务请求接入与跨实例共享限流将在 BE-04/BE-07、TASK-02 阶段验证。
+- **当前状态：** [进行中] 已新增 Connector Port 与 HTTPS 安全出口基础：公网 IP/DNS 校验、DNS pinning、IPv4/IPv6 私网/保留地址拦截、重定向复检、Header 分层白名单、请求/响应大小限制、超时、租户进程内限流和并发队列限制；Required CI Gate Run #381 全部通过（83 项回归测试通过，Lint、全 Workspace 类型检查、迁移、Web/MCP Server/Worker 构建、依赖审计和 Docker 构建均通过）。实际业务请求接入与跨实例共享限流将在 BE-04/BE-07、TASK-02 阶段验证。
+
+- **当前交付：** Connector Port、独立可信凭证 Header 上下文、SecureHttpConnector、HTTPS 传输、IPv4/IPv6 地址策略、DNS 全量校验与 socket pinning、重定向二次校验、Header 白名单、请求/响应大小和超时限制、租户 Token Bucket、并发 Semaphore、SEC-01 威胁模型文档及自动化测试。
+- **当前边界：** 限流/并发为进程内保护；多实例共享限流待 TASK-02/Redis。BE-04 连接测试和 BE-07 REST/OpenAPI/Adapter 执行仍须统一调用 Connector，未完成接入前不宣称全链路防护完成。
 
 #### BE-06：Tool Registry、版本、发布与权限过滤
 
