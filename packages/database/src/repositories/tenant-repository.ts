@@ -194,13 +194,21 @@ export class TenantRepository {
           isNull(tenantInvitations.revokedAt), gt(tenantInvitations.expiresAt, new Date())))
         .returning({ tenantId: tenantInvitations.tenantId, role: tenantInvitations.role });
       if (!consumed) throw new Error("TENANT_INVITATION_INVALID");
-      const [member] = await tx.insert(tenantMembers).values({
-        tenantId: invitation.tenantId, userId: input.userId, role: invitation.role,
-        status: "active", joinedAt: new Date()
-      }).onConflictDoUpdate({
-        target: [tenantMembers.tenantId, tenantMembers.userId],
-        set: { role: invitation.role, status: "active", joinedAt: new Date(), updatedAt: new Date() }
-      }).returning({ id: tenantMembers.id, tenantId: tenantMembers.tenantId, role: tenantMembers.role });
+      const [existingMember] = await tx.select({ id: tenantMembers.id, status: tenantMembers.status })
+        .from(tenantMembers).where(and(eq(tenantMembers.tenantId, invitation.tenantId),
+          eq(tenantMembers.userId, input.userId))).limit(1);
+      if (existingMember && existingMember.status !== "removed") {
+        throw new Error("ALREADY_TENANT_MEMBER");
+      }
+      const [member] = existingMember
+        ? await tx.update(tenantMembers).set({
+            role: invitation.role, status: "active", joinedAt: new Date(), updatedAt: new Date()
+          }).where(eq(tenantMembers.id, existingMember.id))
+          .returning({ id: tenantMembers.id, tenantId: tenantMembers.tenantId, role: tenantMembers.role })
+        : await tx.insert(tenantMembers).values({
+            tenantId: invitation.tenantId, userId: input.userId, role: invitation.role,
+            status: "active", joinedAt: new Date()
+          }).returning({ id: tenantMembers.id, tenantId: tenantMembers.tenantId, role: tenantMembers.role });
       if (!member) throw new Error("TENANT_MEMBERSHIP_CREATE_FAILED");
       return member;
     });
