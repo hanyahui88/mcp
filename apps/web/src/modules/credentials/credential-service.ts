@@ -1,0 +1,263 @@
+import { randomUUID } from "node:crypto";
+import type { TenantContext } from "@mcp/core";
+import {
+  AuditLogRepository, BusinessConnectionRepository, ConnectionCredentialRepository,
+  type Database, TenantRepository, withTenantContext
+} from "@mcp/database";
+import type { PlatformSession } from "../identity/identity-service.js";
+import { TenantAccessError, TenantService } from "../tenant/tenant-service.js";
+import { chooseCredential } from "./credential-resolver.js";
+import {
+  decryptCredential, encryptCredential, rewrapCredentialDataKey, type CredentialKeyContext,
+  type KeyEncryptionPort
+} from "./credential-crypto.js";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MAX_SECRET_BYTES = 64 * 1024;
+
+export type CredentialScope = "personal" | "tenant_shared";
+
+export interface CredentialValidationPort {
+  /** 必须通过 SEC-01 Connector 执行无副作用认证探测；不得记录或回显 secret。 */
+  validate(input: {
+    context: TenantContext;
+    baseUrl: string;
+    authType: string;
+    timeoutMs: number;
+    secret: Buffer;
+  }): Promise<{ valid: boolean; statusCode?: number }>;
+}
+
+export class CredentialServiceError extends TenantAccessError {
+  constructor(code: string, status: number) {
+    super(code, status);
+    this.name = "CredentialServiceError";
+  }
+}
+
+function fail(code: string, status: number): never {
+  throw new CredentialServiceError(code, status);
+}
+
+function keyContext(input: {
+  tenantId: string; connectionId: string; credentialId: string;
+  credentialScope: CredentialScope; ownerUserId: string | null;
+}): CredentialKeyContext {
+  return input;
+}
+
+/** 凭证应用服务；密文只在受信任服务端 Repository/Resolver 内部流转。 */
+export class CredentialService {
+  private readonly tenantService: TenantService;
+
+  constructor(
+    private readonly database: Database,
+    tenants: TenantRepository,
+    private readonly keyEncryption: KeyEncryptionPort,
+    private readonly validator: CredentialValidationPort
+  ) {
+    this.tenantService = new TenantService(tenants);
+  }
+
+  private async authorize(session: PlatformSession, tenantId: string, requestId: string, manageShared = false) {
+    const result = await this.tenantService.authorize(session, tenantId, requestId);
+    if (manageShared && result.actor.role !== "owner" && result.actor.role !== "admin") {
+      fail("AUTHORIZATION_DENIED", 403);
+    }
+    return result;
+  }
+
+  private repository<T>(tenantId: string, callback: (
+    credentials: ConnectionCredentialRepository,
+    connections: BusinessConnectionRepository,
+    audit: AuditLogRepository
+  ) => Promise<T>): Promise<T> {
+    return withTenantContext(this.database, tenantId, (tx) => callback(
+      new ConnectionCredentialRepository(tx, tenantId),
+      new BusinessConnectionRepository(tx, tenantId),
+      new AuditLogRepository(tx, tenantId)
+    ));
+  }
+
+  /**
+   * 先验证新凭证，再在一个 PostgreSQL 事务中原子切换当前凭证与个人绑定。
+   * 验证失败不会触碰旧凭证；明文只短暂存在于 Buffer 并在 finally 中清零。
+   */
+  async setCredential(
+    session: PlatformSession,
+    tenantId: string,
+    connectionId: string,
+    input: { scope: CredentialScope; secret: string; expiresAt?: string },
+    requestId: string
+  ) {
+    if (!UUID.test(connectionId) || !input || !["personal", "tenant_shared"].includes(input.scope) ||
+        typeof input.secret !== "string" || !input.secret.length ||
+        Buffer.byteLength(input.secret, "utf8") > MAX_SECRET_BYTES) fail("VALIDATION_FAILED", 400);
+    const { actor, context } = await this.authorize(session, tenantId, requestId, input.scope === "tenant_shared");
+    const expiresAt = input.expiresAt === undefined ? null : new Date(input.expiresAt);
+    if (expiresAt && (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() <= Date.now())) {
+      fail("VALIDATION_FAILED", 400);
+    }
+    const [connection] = await this.repository(tenantId, async (_credentials, connections) => connections.getById(connectionId));
+    if (!connection) fail("CONNECTION_NOT_FOUND", 404);
+    if (connection.status !== "active") fail("CONNECTION_DISABLED", 409);
+
+    const credentialId = randomUUID();
+    const ownerUserId = input.scope === "personal" ? actor.userId : null;
+    const credentialContext = keyContext({
+      tenantId, connectionId, credentialId, credentialScope: input.scope, ownerUserId
+    });
+    const secret = Buffer.from(input.secret, "utf8");
+    try {
+      const validation = await this.validator.validate({
+        context, baseUrl: connection.baseUrl, authType: connection.authType,
+        timeoutMs: connection.timeoutMs, secret
+      });
+      if (!validation.valid) {
+        await this.writeAudit(tenantId, actor.userId, requestId, "credential.validation_failed", connectionId, "failure",
+          validation.statusCode ? { upstreamStatus: validation.statusCode } : {});
+        fail("CREDENTIAL_VALIDATION_FAILED", 422);
+      }
+      const encrypted = await encryptCredential(secret, credentialContext, this.keyEncryption);
+      const [created] = await this.repository(tenantId, async (credentials, _connections, audit) => {
+        const record = await credentials.replaceActive({
+          id: credentialId, connectionId, ownerUserId, credentialScope: input.scope,
+          secretCiphertext: encrypted.secretCiphertext, secretNonce: encrypted.secretNonce,
+          secretTag: encrypted.secretTag, encryptedDek: encrypted.encryptedDek,
+          kmsKeyId: encrypted.kmsKeyId, keyVersion: encrypted.keyVersion,
+          algorithmVersion: encrypted.algorithmVersion, expiresAt
+        });
+        await audit.append({
+          actorType: "user", actorUserId: actor.userId, action: "credential.replaced",
+          resourceType: "connection_credential", resourceId: record?.id ?? null,
+          outcome: "success", requestId,
+          metadata: { connectionId, scope: input.scope, keyVersion: encrypted.keyVersion }
+        });
+        return [record];
+      });
+      if (!created) fail("CREDENTIAL_SAVE_FAILED", 500);
+      return { credentialId: created.id, scope: input.scope, status: "active" as const, expiresAt };
+    } catch (error) {
+      if (error instanceof CredentialServiceError) throw error;
+      // 不将 KMS/数据库/上游异常内容透传给 API。
+      fail("CREDENTIAL_OPERATION_FAILED", 503);
+    } finally {
+      secret.fill(0);
+    }
+  }
+
+  async revokeCredential(
+    session: PlatformSession, tenantId: string, connectionId: string, credentialId: string, requestId: string
+  ) {
+    if (!UUID.test(connectionId) || !UUID.test(credentialId)) fail("VALIDATION_FAILED", 400);
+    const { actor } = await this.authorize(session, tenantId, requestId);
+    const result = await this.repository(tenantId, async (credentials, _connections, audit) => {
+      const target = (await credentials.listForConnection(connectionId)).find((item) => item.id === credentialId);
+      if (!target) return null;
+      if ((target.credentialScope === "tenant_shared" || target.ownerUserId !== actor.userId) &&
+          actor.role !== "owner" && actor.role !== "admin") fail("AUTHORIZATION_DENIED", 403);
+      const revoked = await credentials.revokeCredential(credentialId);
+      await audit.append({
+        actorType: "user", actorUserId: actor.userId, action: "credential.revoked",
+        resourceType: "connection_credential", resourceId: credentialId,
+        outcome: "success", requestId, metadata: { connectionId, scope: target.credentialScope }
+      });
+      return revoked;
+    });
+    if (!result) fail("CREDENTIAL_NOT_FOUND", 404);
+    return { credentialId, status: "revoked" as const };
+  }
+
+  /** 只轮换 DEK 的 KMS 包装，不重写凭证密文正文；旧密钥仍需在 KMS 中保留到迁移完成。 */
+  async rotateCredentialKey(
+    session: PlatformSession, tenantId: string, connectionId: string, credentialId: string,
+    nextKeyEncryption: KeyEncryptionPort, requestId: string
+  ) {
+    if (!UUID.test(connectionId) || !UUID.test(credentialId)) fail("VALIDATION_FAILED", 400);
+    const { actor } = await this.authorize(session, tenantId, requestId, true);
+    const target = await this.repository(tenantId, async (credentials) =>
+      (await credentials.listForConnection(connectionId)).find((item) => item.id === credentialId && item.status === "active"));
+    if (!target) fail("CREDENTIAL_NOT_FOUND", 404);
+    const context = keyContext({
+      tenantId, connectionId, credentialId, credentialScope: target.credentialScope as CredentialScope,
+      ownerUserId: target.ownerUserId
+    });
+    const wrapped = await rewrapCredentialDataKey(
+      target.encryptedDek, target.kmsKeyId, target.keyVersion, context,
+      this.keyEncryption, nextKeyEncryption
+    );
+    const [updated] = await this.repository(tenantId, async (credentials, _connections, audit) => {
+      const [record] = await credentials.updateKeyEnvelope(credentialId, wrapped);
+      if (record) await audit.append({
+        actorType: "user", actorUserId: actor.userId, action: "credential.key_rotated",
+        resourceType: "connection_credential", resourceId: credentialId,
+        outcome: "success", requestId,
+        metadata: { connectionId, oldKeyVersion: target.keyVersion, newKeyVersion: wrapped.keyVersion }
+      });
+      return [record];
+    });
+    if (!updated) fail("CREDENTIAL_ROTATION_CONFLICT", 409);
+    return { credentialId, keyVersion: updated.keyVersion, status: "active" as const };
+  }
+
+  /**
+   * user_first：只在个人凭证记录完全不存在时才允许共享回退。
+   * invalid/expired/revoked/pending/decryption/KMS 错误均 fail-closed，不回退。
+   * 明文仅通过回调提供，并在回调结束后清零。
+   */
+  async withResolvedCredential<T>(
+    session: PlatformSession, tenantId: string, connectionId: string,
+    callback: (secret: Buffer, metadata: { credentialId: string; scope: CredentialScope }) => Promise<T>,
+    requestId: string
+  ): Promise<T> {
+    const { actor } = await this.authorize(session, tenantId, requestId);
+    const selected = await this.repository(tenantId, async (credentials, connections) => {
+      const [connection] = await connections.getById(connectionId);
+      if (!connection || connection.status !== "active") fail("CONNECTION_NOT_FOUND", 404);
+      const [personal] = await credentials.findLatestPersonal(connectionId, actor.userId);
+      if (personal?.status === "active") {
+        const binding = await credentials.hasActivePersonalBinding(connectionId, actor.userId, personal.id);
+        if (!binding.length) fail("PERSONAL_CREDENTIAL_UNAVAILABLE", 409);
+      }
+      const [shared] = await credentials.findActiveShared(connectionId);
+      try {
+        return { connection, credential: chooseCredential(personal ? { ...personal, credentialScope: personal.credentialScope as CredentialScope } : null, shared ? { ...shared, credentialScope: shared.credentialScope as CredentialScope } : null, connection.fallbackPolicy as "user_only" | "user_then_tenant_shared") };
+      } catch (error) {
+        if (error && typeof error === "object" && "code" in error && typeof error.code === "string") {
+          fail(error.code, 409);
+        }
+        throw error;
+      }
+    });
+    const record = selected.credential;
+    const context = keyContext({
+      tenantId, connectionId, credentialId: record.id,
+      credentialScope: record.credentialScope as CredentialScope,
+      ownerUserId: record.ownerUserId
+    });
+    const encrypted = {
+      secretCiphertext: record.secretCiphertext, secretNonce: record.secretNonce,
+      secretTag: record.secretTag, encryptedDek: record.encryptedDek,
+      kmsKeyId: record.kmsKeyId, keyVersion: record.keyVersion,
+      algorithmVersion: record.algorithmVersion
+    };
+    const plaintext = await decryptCredential(encrypted, context, this.keyEncryption);
+    try {
+      return await callback(plaintext, {
+        credentialId: record.id, scope: record.credentialScope as CredentialScope
+      });
+    } finally {
+      plaintext.fill(0);
+    }
+  }
+
+  private writeAudit(
+    tenantId: string, userId: string, requestId: string, action: string,
+    connectionId: string, outcome: "success" | "denied" | "failure", metadata: Record<string, unknown>
+  ) {
+    return this.repository(tenantId, async (_credentials, _connections, audit) => audit.append({
+      actorType: "user", actorUserId: userId, action, resourceType: "business_connection",
+      resourceId: connectionId, outcome, requestId, metadata
+    })).then(() => undefined);
+  }
+}
