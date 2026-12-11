@@ -107,14 +107,12 @@ async function processToolExecutionJob(
 
   const context = restoreTrustedContext(task.input, tenantId);
   if (context.authorizationId && context.clientId) {
-    const authorization = await withTenantContext(runtime.database.db, tenantId, async (transaction) => {
-      return runtime.mcpPrincipals.findActiveAuthorizationById({
-        tenantId,
-        userId: context.userId,
-        authorizationId: context.authorizationId!,
-        clientId: context.clientId!,
-        issuer: context.issuer
-      });
+    const authorization = await runtime.mcpPrincipals.findActiveAuthorizationById({
+      tenantId,
+      userId: context.userId,
+      authorizationId: context.authorizationId!,
+      clientId: context.clientId!,
+      issuer: context.issuer
     });
     if (!authorization || !authorization.scopes.includes("tools:call") ||
         authorization.expiresAt.getTime() <= Date.now()) {
