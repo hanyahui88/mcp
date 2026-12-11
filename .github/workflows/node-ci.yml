@@ -131,14 +131,14 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Build shared packages
         run: bun run build:shared
-      - name: Build core package for Web Workspace
-        if: matrix.workspace == 'apps/web' || matrix.workspace == 'workers'
+      - name: Build core package for Web and Worker Workspaces
+        if: matrix.workspace == 'apps/web' || matrix.workspace == 'workers' || matrix.workspace == 'workers'
         run: bun run --cwd packages/core build
-      - name: Build database package for Web Workspace
-        if: matrix.workspace == 'apps/web'
+      - name: Build database package for Web and Worker Workspaces
+        if: matrix.workspace == 'apps/web' || matrix.workspace == 'workers'
         run: bun run build:database
-      - name: Build SEC-01 Connector for Web Workspace
-        if: matrix.workspace == 'apps/web'
+      - name: Build SEC-01 Connector for Web and Worker Workspaces
+        if: matrix.workspace == 'apps/web' || matrix.workspace == 'workers'
         run: bun run build:connector
       - name: Build target Workspace
         run: bun run --cwd ${{ matrix.workspace }} build
