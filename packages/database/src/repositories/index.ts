@@ -6,3 +6,5 @@ export { ConnectionCredentialRepository, ModelProviderRepository, McpAuthorizati
 export { IdentityRepository, UserSessionRepository } from "./identity-repository.js";
 export { PlatformAdminRepository } from "./platform-admin-repository.js";
 export { TenantRepository } from "./tenant-repository.js";
+
+export { McpPrincipalRepository } from "./mcp-principal-repository.js";
