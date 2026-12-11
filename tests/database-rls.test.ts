@@ -61,7 +61,7 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
       `insert into tenant_members (tenant_id, user_id, role, status) values ('${tenantA}', '${userA}', 'owner', 'active'), ('${tenantA}', '${userB}', 'member', 'active'), ('${tenantB}', '${userB}', 'owner', 'active')`
     );
     await connection.client.unsafe(
-      `insert into tenant_invitations (tenant_id, email_normalized, token_hash, expires_at, invited_by) values ('${tenantA}', 'a@example.test', decode('0102', 'hex'), now() + interval '1 day', '${userA}'), ('${tenantB}', 'b@example.test', decode('0304', 'hex'), now() + interval '1 day', '${userB}'), ('${tenantA}', 'c@example.test', decode('aabbccdd', 'hex'), now() + interval '1 day', '${userA}')`
+      `insert into tenant_invitations (tenant_id, email_normalized, token_hash, expires_at, invited_by, created_at) values ('${tenantA}', 'a@example.test', decode('0102', 'hex'), now() + interval '1 day', '${userA}', now()), ('${tenantB}', 'b@example.test', decode('0304', 'hex'), now() + interval '1 day', '${userB}', now()), ('${tenantA}', 'c@example.test', decode('aabbccdd', 'hex'), now() + interval '1 day', '${userA}', now()), ('${tenantA}', 'd@example.test', decode('01020304', 'hex'), now() - interval '1 day', '${userA}', now() - interval '2 days')`
     );
 
     const healthy = await inspectIdentityTenantIntegrity(connection.db);
@@ -132,6 +132,12 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
     });
     assert.equal(acceptedMember.tenantId, tenantA);
     assert.equal(acceptedMember.role, "member");
+    await assert.rejects(
+      tenantRepository.acceptInvitation({
+        userId: userC, email: "c@example.test", tokenHash: Buffer.from("aabbccdd", "hex")
+      }),
+      /TENANT_INVITATION_INVALID/
+    );
     assert.deepEqual(
       (await tenantRepository.listForUser(userC)).map((item) => item.tenantId).sort(),
       [tenantA, tenantCId].sort()
@@ -215,7 +221,7 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
     });
     assert.deepEqual(visibleA.tenants, [tenantA]);
     assert.equal(visibleA.members, 3);
-    assert.equal(visibleA.invitations, 3);
+    assert.equal(visibleA.invitations, 4);
 
     await withTenantContext(connection.db, tenantA, async (tx) => {
       const hidden = await tx.execute(sql`select id from tenants where id = ${tenantB}`);
