@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   CredentialEncryptionError, LocalDevelopmentKeyEncryption,
-  decryptCredential, encryptCredential
+  decryptCredential, encryptCredential, rewrapCredentialDataKey
 } from "../apps/web/src/modules/credentials/credential-crypto.js";
 import { chooseCredential, CredentialResolutionError } from "../apps/web/src/modules/credentials/credential-resolver.js";
 import { buildCredentialAuthContext } from "../apps/web/src/modules/credentials/connector-credential-validator.js";
@@ -95,4 +95,18 @@ test("BE-05 creates only trusted authentication headers for supported auth types
     host: "attacker.example"
   }))));
   assert.throws(() => buildCredentialAuthContext("none", Buffer.from("abc")));
+});
+
+test("BE-05 rotates the wrapped DEK without changing the encrypted secret payload", async () => {
+  const oldKms = new LocalDevelopmentKeyEncryption(Buffer.alloc(32, 3), "old-kms", "test");
+  const newKms = new LocalDevelopmentKeyEncryption(Buffer.alloc(32, 9), "new-kms", "test");
+  const plaintext = Buffer.from("provider-or-business-secret");
+  const encrypted = await encryptCredential(plaintext, context, oldKms);
+  const wrapped = await rewrapCredentialDataKey(
+    encrypted.encryptedDek, encrypted.kmsKeyId, encrypted.keyVersion, context, oldKms, newKms
+  );
+  assert.deepEqual(encrypted.secretCiphertext, encrypted.secretCiphertext);
+  assert.equal(wrapped.kmsKeyId, "new-kms");
+  assert.equal((await decryptCredential({ ...encrypted, ...wrapped }, context, newKms)).toString(),
+    plaintext.toString());
 });
