@@ -179,7 +179,7 @@ Web 登录入口位于 `/api/auth/login`，回调为 `/api/auth/callback`，会�
 
 ## BE-05 生产凭证加密：OpenBao Transit
 
-SaaS Web/Worker 的业务 Token 和 Provider Key 使用信封加密。生产配置必须设置：
+SaaS Web/Worker 的业务 Token 和 Provider Key 使用信封加密。专用配置模板为 deploy/env/web-worker.env.example；这些变量只注入可信 Web/Worker 进程，绝不能注入 MCP Server。生产配置必须设置：
 
 - CREDENTIAL_ENCRYPTION_PROVIDER=openbao-transit
 - OPENBAO_ADDR=https://...（生产强制 HTTPS）
@@ -189,7 +189,7 @@ SaaS Web/Worker 的业务 Token 和 Provider Key 使用信封加密。生产配�
 - OPENBAO_TIMEOUT_MS=5000
 - 可选 OPENBAO_NAMESPACE
 
-OpenBao Transit 需预先启用，并创建专用 aes256-gcm96 Key。Key 必须支持加密和解密，关闭导出、明文备份和删除；保留历史 Key Version 的解密能力。应用启动/首次装配时检查 OpenBao 未封存且 Key 配置符合安全要求。应用 Token 仅授予指定 Key 的 encrypt、decrypt、rewrap 和读取 Key 元数据权限；Rotate 权限应由单独运维身份持有，不授予普通应用 Token。
+OpenBao Transit 需预先启用，并创建专用 aes256-gcm96 Key。根目录 .env.example 是 MCP Server 环境模板，不包含 OpenBao Token。Key 必须支持加密和解密，关闭导出、明文备份和删除；保留历史 Key Version 的解密能力。应用启动/首次装配时检查 OpenBao 未封存且 Key 配置符合安全要求。应用 Token 仅授予指定 Key 的 encrypt、decrypt、rewrap 和读取 Key 元数据权限；Rotate 权限应由单独运维身份持有，不授予普通应用 Token。
 
 应用只把每条凭证的随机 DEK 交给 Transit 包装；凭证正文始终由应用 AES-256-GCM 加密。Transit ciphertext、Key ID 和 Key Version 与凭证密文元数据一起存储。Transit ciphertext 版本前缀必须与数据库 key_version 一致；关联数据绑定 tenantId、connectionId、credentialId、scope 和 ownerUserId。
 
