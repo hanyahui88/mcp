@@ -38,9 +38,11 @@ function safeResponseHeaders(headers: IncomingHttpHeaders): Record<string, strin
 export function requestHttps(input: TransportRequest): Promise<TransportResponse> {
   return new Promise((resolve, reject) => {
     let settled = false;
+    let absoluteTimeout: ReturnType<typeof setTimeout> | undefined;
     const finishError = (error: Error) => {
       if (settled) return;
       settled = true;
+      if (absoluteTimeout) clearTimeout(absoluteTimeout);
       reject(error);
     };
     const hostname = input.url.hostname.replace(/^\[|\]$/g, "");
@@ -76,6 +78,7 @@ export function requestHttps(input: TransportRequest): Promise<TransportResponse
       response.on("end", () => {
         if (settled) return;
         settled = true;
+        if (absoluteTimeout) clearTimeout(absoluteTimeout);
         resolve({
           status: response.statusCode ?? 0,
           statusText: response.statusMessage ?? "",
@@ -86,6 +89,10 @@ export function requestHttps(input: TransportRequest): Promise<TransportResponse
       response.on("aborted", () => finishError(new ConnectorError("UPSTREAM_ERROR", "Connector response was interrupted")));
       response.on("error", (error) => finishError(new ConnectorError("UPSTREAM_ERROR", error.message)));
     });
+    absoluteTimeout = setTimeout(() => {
+      request.destroy();
+      finishError(new ConnectorError("TIMEOUT", "Connector request timed out"));
+    }, input.timeoutMs);
     request.setTimeout(input.timeoutMs, () => {
       request.destroy();
       finishError(new ConnectorError("TIMEOUT", "Connector request timed out"));
