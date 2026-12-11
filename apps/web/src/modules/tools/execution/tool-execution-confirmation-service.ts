@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { TenantContext, ToolExecutionConfirmationPort } from "@mcp/core";
 import {
   ToolConfirmationRepository, ToolRepository, type Database, TenantRepository, withTenantContext
@@ -64,10 +64,10 @@ export class ToolExecutionConfirmationService implements ToolExecutionConfirmati
       };
     });
 
-    const id = randomBytes(16).toString("hex");
+    const challengeId = randomUUID();
     await withTenantContext(this.database, context.tenantId, async (tx) => {
       const [created] = await new ToolConfirmationRepository(tx, context.tenantId).create({
-        id: this.uuidFromHex(id),
+        id: challengeId,
         userId: context.userId,
         toolId: prepared.toolId,
         toolVersionId: prepared.toolVersionId,
@@ -79,7 +79,7 @@ export class ToolExecutionConfirmationService implements ToolExecutionConfirmati
     });
 
     return {
-      challengeId: this.uuidFromHex(id),
+      challengeId,
       toolName: command.toolName,
       arguments: command.arguments,
       expiresAt: prepared.expiresAt.toISOString()
@@ -139,9 +139,5 @@ export class ToolExecutionConfirmationService implements ToolExecutionConfirmati
       });
       return Boolean(consumed);
     });
-  }
-
-  private uuidFromHex(value: string): string {
-    return `${value.slice(0, 8)}-${value.slice(8, 12)}-4${value.slice(13, 16)}-8${value.slice(17, 20)}-${value.slice(20, 32)}`;
   }
 }
