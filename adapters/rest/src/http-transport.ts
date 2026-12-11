@@ -14,7 +14,6 @@ export interface TransportRequest {
   readonly maxResponseBytes: number;
   readonly signal?: AbortSignal;
 }
-
 export interface TransportResponse {
   readonly status: number;
   readonly statusText: string;
@@ -23,14 +22,8 @@ export interface TransportResponse {
 }
 
 const RESPONSE_HEADER_ALLOWLIST = new Set([
-  "content-type",
-  "content-length",
-  "etag",
-  "last-modified",
-  "retry-after",
-  "www-authenticate"
+  "content-type", "content-length", "etag", "last-modified", "retry-after", "www-authenticate", "location"
 ]);
-
 function safeResponseHeaders(headers: IncomingHttpHeaders): Record<string, string> {
   const result: Record<string, string> = {};
   for (const [name, value] of Object.entries(headers)) {
@@ -50,27 +43,23 @@ export function requestHttps(input: TransportRequest): Promise<TransportResponse
       settled = true;
       reject(error);
     };
-
-    const hostname = input.url.hostname.replace(/^\\[|\\]$/g, "");
+    const hostname = input.url.hostname.replace(/^\[|\]$/g, "");
     const requestOptions: RequestOptions = {
       protocol: "https:",
       hostname,
       port: input.url.port ? Number(input.url.port) : 443,
       method: input.method,
-      path: `${input.url.pathname}${input.url.search}`,
+      path: input.url.pathname + input.url.search,
       headers: input.headers,
       agent: false,
       family: input.address.family,
-      lookup: (_host, _options, callback) => {
-        callback(null, input.address.address, input.address.family);
-      },
+      lookup: (_host, _options, callback) => callback(null, input.address.address, input.address.family),
       servername: isIP(hostname) ? undefined : hostname,
       rejectUnauthorized: true,
       minVersion: "TLSv1.2",
       maxHeaderSize: 16 * 1024,
       signal: input.signal
     };
-
     const request = https.request(requestOptions, (response) => {
       const chunks: Buffer[] = [];
       let size = 0;
@@ -97,19 +86,14 @@ export function requestHttps(input: TransportRequest): Promise<TransportResponse
       response.on("aborted", () => finishError(new ConnectorError("UPSTREAM_ERROR", "Connector response was interrupted")));
       response.on("error", (error) => finishError(new ConnectorError("UPSTREAM_ERROR", error.message)));
     });
-
     request.setTimeout(input.timeoutMs, () => {
       request.destroy();
       finishError(new ConnectorError("TIMEOUT", "Connector request timed out"));
     });
     request.on("error", (error) => {
-      if (input.signal?.aborted) {
-        finishError(new ConnectorError("REQUEST_ABORTED", "Connector request was aborted"));
-      } else {
-        finishError(new ConnectorError("UPSTREAM_ERROR", error.message));
-      }
+      if (input.signal?.aborted) finishError(new ConnectorError("REQUEST_ABORTED", "Connector request was aborted"));
+      else finishError(new ConnectorError("UPSTREAM_ERROR", error.message));
     });
-
     if (input.body) request.write(input.body);
     request.end();
   });
