@@ -82,6 +82,31 @@ export class IdempotencyRepository {
       eq(idempotencyRecords.idempotencyKey, key), gt(idempotencyRecords.expiresAt, new Date())
     )).limit(1);
   }
+  getAny(scope: string, key: string) {
+    return this.tx.select().from(idempotencyRecords).where(and(
+      eq(idempotencyRecords.tenantId, this.tenantId),
+      eq(idempotencyRecords.scope, scope),
+      eq(idempotencyRecords.idempotencyKey, key)
+    )).limit(1);
+  }
+  resetExpired(scope: string, key: string, input: {
+    requestHash: string; expiresAt: Date;
+  }) {
+    return this.tx.update(idempotencyRecords).set({
+      requestHash: input.requestHash,
+      status: "processing",
+      response: null,
+      resourceType: "tool",
+      resourceId: null,
+      expiresAt: input.expiresAt,
+      updatedAt: new Date()
+    }).where(and(
+      eq(idempotencyRecords.tenantId, this.tenantId),
+      eq(idempotencyRecords.scope, scope),
+      eq(idempotencyRecords.idempotencyKey, key),
+      lte(idempotencyRecords.expiresAt, new Date())
+    )).returning();
+  }
   create(input: Omit<typeof idempotencyRecords.$inferInsert, "tenantId">) {
     return this.tx.insert(idempotencyRecords).values({ ...input, tenantId: this.tenantId }).returning();
   }
