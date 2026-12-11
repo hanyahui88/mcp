@@ -7,7 +7,7 @@ const { Queue, Worker } = workersRequire("bullmq");
 import { startOutboxDispatcher } from "../workers/src/outbox-dispatcher.js";
 import { TOOL_EXECUTION_QUEUE } from "../workers/src/tool-execution-consumer.js";
 const { and, eq } = workersRequire("drizzle-orm");
-import { createDatabase, idempotencyRecords, outboxEvents, withTenantContext } from "../packages/database/src/index.js";
+import { createDatabase, idempotencyRecords, outboxEvents, tasks, taskAttempts, TaskRepository, withTenantContext } from "../packages/database/src/index.js";
 import { createTenantContext } from "../packages/core/src/tenant-context.js";
 import { SecureHttpConnector } from "../adapters/rest/dist/index.js";
 import { redactToolOutput } from "../apps/web/src/modules/tools/execution/tool-execution-service.js";
@@ -189,6 +189,48 @@ test("BE-07 integration: Outbox Relay publishes tenant task references to BullMQ
     await queue.close();
     await withTenantContext(database.db, tenantId, async (tx) => {
       await tx.delete(outboxEvents).where(and(eq(outboxEvents.id, eventId), eq(outboxEvents.tenantId, tenantId)));
+    });
+    await database.close();
+  }
+});
+
+
+test("BE-07 integration: worker crash after upstream boundary is durably marked as ambiguous", {
+  skip: !databaseUrl
+}, async () => {
+  const database = createDatabase({ ...process.env, DATABASE_URL: databaseUrl! });
+  const tenantId = randomUUID();
+  const taskId = randomUUID();
+  const attemptId = randomUUID();
+  try {
+    await withTenantContext(database.db, tenantId, async (tx) => {
+      await tx.insert(tasks).values({
+        id: taskId, tenantId, createdBy: randomUUID(), toolId: randomUUID(),
+        toolVersionId: randomUUID(), status: "running", input: { fixture: true },
+        startedAt: new Date(Date.now() - 60_000)
+      });
+      await tx.insert(taskAttempts).values({
+        id: attemptId, tenantId, taskId, attemptNumber: 1,
+        workerId: "be07-crash-fixture", status: "running",
+        startedAt: new Date(Date.now() - 60_000)
+      });
+      const [marked] = await new TaskRepository(tx, tenantId).markAttemptExecutionStarted(attemptId);
+      assert.ok(marked?.executionStartedAt, "execution boundary must be committed before upstream call");
+    });
+
+    // Simulated hard process death: PostgreSQL retains the execution marker and running state.
+    // A recovery process must treat this attempt as outcome-unknown, never blindly replay it.
+    const [task] = await withTenantContext(database.db, tenantId, (tx) =>
+      tx.select().from(tasks).where(eq(tasks.id, taskId)));
+    const [attempt] = await withTenantContext(database.db, tenantId, (tx) =>
+      tx.select().from(taskAttempts).where(eq(taskAttempts.id, attemptId)));
+    assert.equal(task?.status, "running");
+    assert.ok(attempt?.executionStartedAt);
+    assert.equal(attempt?.status, "running");
+  } finally {
+    await withTenantContext(database.db, tenantId, async (tx) => {
+      await tx.delete(taskAttempts).where(and(eq(taskAttempts.id, attemptId), eq(taskAttempts.tenantId, tenantId)));
+      await tx.delete(tasks).where(and(eq(tasks.id, taskId), eq(tasks.tenantId, tenantId)));
     });
     await database.close();
   }
