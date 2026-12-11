@@ -158,10 +158,15 @@ export const tenantInvitations = pgTable(
 
 /** 平台管理员授权记录；仅由受控运维通道授予或撤销，应用角色只允许本人读取。 */
 export const platformAdmins = pgTable("platform_admins", {
+  /** 平台管理员用户标识；UUID 主键；仅由受控运维流程写入。 */
   userId: uuid("user_id").primaryKey(),
+  /** 授予管理员权限的操作者用户标识；UUID；系统初始化授权时可为空。 */
   grantedBy: uuid("granted_by"),
+  /** 管理员授权状态；active / revoked；默认 active。 */
   status: varchar("status", { length: 24 }).notNull().default("active"),
+  /** 管理员权限授予时间；带时区时间戳；统一使用 UTC。 */
   grantedAt: timestamp("granted_at", { withTimezone: true }).notNull().defaultNow(),
+  /** 管理员权限撤销时间；带时区时间戳；active 状态时为空。 */
   revokedAt: timestamp("revoked_at", { withTimezone: true })
 }, (table) => [
   check("platform_admins_status_check", sql`${table.status} in ('active', 'revoked')`),
