@@ -2,8 +2,14 @@ import { logger } from "@mcp/observability";
 import { startToolExecutionWorker } from "./tool-execution-consumer.js";
 import { startOutboxDispatcher } from "./outbox-dispatcher.js";
 
-const runtime = await startToolExecutionWorker();
 const dispatcher = await startOutboxDispatcher();
+let runtime: Awaited<ReturnType<typeof startToolExecutionWorker>>;
+try {
+  runtime = await startToolExecutionWorker();
+} catch (error) {
+  await dispatcher.close();
+  throw error;
+}
 let shuttingDown = false;
 
 async function shutdown(signal: string) {
