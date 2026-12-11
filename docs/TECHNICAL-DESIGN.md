@@ -594,3 +594,13 @@ REST/OpenAPI 执行由 `RestToolAdapter` 组装 `ConnectorRequest`，网络 I/O 
 高风险工具或 `confirmationPolicy.required=true` 的工具必须提供由可信确认 Port 校验并一次性消费的 Token；当前未注入确认实现时默认拒绝。启用幂等策略的工具必须提交幂等键，记录绑定 tenant + tool + version + 参数摘要，重复处理中请求拒绝、已完成请求返回已存结果。写操作不自动重试。
 
 当前 Web API 入口为 `POST /api/v1/tools/execute`，只从 HttpOnly Session Cookie 和服务端租户选择 Cookie 构造上下文；请求体不接受 tenant/user/connection/credential 等身份字段。MCP OAuth Gateway 已实现独立链路：MCP Server 校验 JWT RS256、Issuer、Resource Audience、exp/nbf、Scope、jti 和 OAuth Client ID；仅把已验证的最小声明通过 HMAC-SHA256 内部请求发送至 `POST /api/internal/mcp/resolve-context`，不转发原始 Bearer Token。Web 仅按已有 issuer+subject 映射查找用户，不自动开户；在 user-context/RLS 下按 user + issuer + client + resource + SHA-256(jti) 查找未撤销且未过期授权，复核授权 Scope、Client 状态，并实时查询租户成员和租户状态后构造短期 TenantContext。内部请求 timestamp 限制 60 秒，Nonce 在 PostgreSQL 唯一摘要表中原子消费，强制 RLS 只允许内部网关事务访问。MCP 请求使用 AsyncLocalStorage 传播上下文。该 Gateway 现已打通身份到上下文的可信边界，但 SaaS `tools/call` 仍需注册实际执行 Tool Handler 并将上下文交给共享 ToolExecutionService；Worker BullMQ、Adapter Registry、PostgreSQL/真实上游集成测试及 OpenBao 生产演练仍待验收。
+
+## 25. BE-07 MCP SaaS Handler 与 Worker 运行时接入
+
+MCP Server 注册三个通用 SaaS Tools：saas_tool_execute、saas_tool_request_confirmation、saas_tool_approve_confirmation。它们不接受租户/用户/连接/凭证标识；Handler 通过 AsyncLocalStorage 的 getMcpTenantContext() 读取 Gateway 在当前 HTTP 请求中建立的不可变上下文。MCP Server 只负责协议输入校验和内部 API 转发，不加载数据库、OpenBao、业务凭证或 Connector。
+
+MCP → Web 的 Tool Action 使用独立 POST /api/internal/mcp/tool-action。请求使用 HMAC-SHA256，签名绑定 timestamp、nonce、固定 method/path 和 raw-body hash；Web 限制 60 秒时钟偏差并原子消费一次性 Nonce。上下文包含 authorizationId/clientId；Web 每次调用在 tenant RLS 下重新校验授权未撤销、未过期、Client active，再通过 TenantService 实时确认租户及成员状态。通过后创建新的 TenantContext，调用现有 ToolExecutionService 或 ToolExecutionConfirmationService。此处不复用浏览器 Session Cookie，也不把 OAuth Bearer Token 传给 Web。
+
+高风险确认 Token 仅由 Web 批准接口签发，MCP 将不透明 Token 经 HMAC 内部 API 原样转发；Web ToolExecutionService 继续校验 tenant/user/tool/version/argumentsHash 并在 PostgreSQL 行锁事务内一次性消费。MCP Handler 不缓存、不持久化、不记录 Token。Worker 队列禁止携带 confirmationToken，避免将短时授权秘密持久化到 Redis；高风险操作必须走在线确认执行路径。
+
+Worker 新增 BullMQ consumer，任务恢复时要求 context 包含 authorizationId/clientId、tools:call scope 和未过期时间，并使用 Core createTenantContext 重新构造不可变上下文；随后调用与 Web 相同的 ToolExecutionService、CredentialService、OpenBao Provider 和 SEC-01 Connector。Worker 支持并发限制和 SIGTERM/SIGINT graceful close。当前 BullMQ 锁文件同步、Outbox/生产端、主动取消信号贯穿 Connector、真实 Redis/PostgreSQL 集成和生产运行演练仍为未完成验收项，不能把 consumer 文件存在视为端到端任务系统完成。
