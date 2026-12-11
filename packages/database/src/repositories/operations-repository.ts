@@ -85,6 +85,15 @@ export class IdempotencyRepository {
   create(input: Omit<typeof idempotencyRecords.$inferInsert, "tenantId">) {
     return this.tx.insert(idempotencyRecords).values({ ...input, tenantId: this.tenantId }).returning();
   }
+  markFailed(id: string) {
+    return this.tx.update(idempotencyRecords).set({
+      status: "failed", updatedAt: new Date()
+    }).where(and(
+      eq(idempotencyRecords.id, id),
+      eq(idempotencyRecords.tenantId, this.tenantId),
+      eq(idempotencyRecords.status, "processing")
+    )).returning();
+  }
   complete(id: string, response: unknown, resource?: { type: string; id: string }) {
     return this.tx.update(idempotencyRecords).set({
       status: "completed", response, resourceType: resource?.type ?? null,
