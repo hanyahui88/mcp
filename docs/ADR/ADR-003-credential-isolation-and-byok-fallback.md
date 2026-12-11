@@ -45,3 +45,13 @@
 ## 后果
 
 管理端必须区分个人和共享 Provider 凭证、回退策略和实际使用 scope。模型用量记录包含 credential_scope，但不记录 Key。
+
+
+## 密钥管理后端决策（BE-05）
+
+- 生产首选实现采用自托管 OpenBao Transit；使用 Transit aes256-gcm96 Key 包装每条凭证独立 DEK。
+- OpenBao 只处理 DEK，不接收业务凭证正文；数据库只存 Transit ciphertext、Key ID 和 Key Version。
+- 生产配置必须使用 HTTPS、最小权限应用 Token、非导出 Key，并保留历史版本解密能力。
+- Transit Rotate 后通过 Transit Rewrap 迁移旧 DEK 包装；OpenBao 支持服务端 Rewrap 时，DEK 不返回应用进程。
+- KeyEncryptionPort 是厂商无关抽象；未来 AWS KMS 作为新增 Adapter，不修改凭证领域服务。
+- 生产 OpenBao 故障或配置错误时 fail-closed；不允许本地密钥、明文或环境变量主密钥回退。
