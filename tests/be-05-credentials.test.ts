@@ -105,7 +105,7 @@ test("BE-05 rotates the wrapped DEK without changing the encrypted secret payloa
   const wrapped = await rewrapCredentialDataKey(
     encrypted.encryptedDek, encrypted.kmsKeyId, encrypted.keyVersion, context, oldKms, newKms
   );
-  assert.deepEqual(encrypted.secretCiphertext, encrypted.secretCiphertext);
+  assert.notDeepEqual(wrapped.encryptedDek, encrypted.encryptedDek);
   assert.equal(wrapped.kmsKeyId, "new-kms");
   assert.equal((await decryptCredential({ ...encrypted, ...wrapped }, context, newKms)).toString(),
     plaintext.toString());
