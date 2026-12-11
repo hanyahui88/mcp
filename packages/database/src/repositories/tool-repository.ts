@@ -101,7 +101,17 @@ export class ToolRepository {
     riskLevel: "low" | "medium" | "high"; connectionId?: string | null;
   }) {
     await this.lockTool(id, ownerScope);
-    if (ownerScope === "tenant") await this.assertTenantNamespaceNotReserved(input.namespace);
+    if (ownerScope === "tenant") {
+      await this.assertTenantNamespaceNotReserved(input.namespace);
+      if (input.connectionId) {
+        const [connection] = await this.transaction.select({ id: businessConnections.id }).from(businessConnections)
+          .where(and(eq(businessConnections.id, input.connectionId), eq(businessConnections.tenantId, this.tenantId)))
+          .limit(1);
+        if (!connection) throw new LogicalReferenceNotFoundError("tools.connection_id");
+      }
+    } else if (input.connectionId !== null) {
+      throw new Error("PLATFORM_TOOL_CONNECTION_FORBIDDEN");
+    }
     const conditions = ownerScope === "tenant"
       ? and(eq(tools.id, id), eq(tools.ownerScope, "tenant"), eq(tools.tenantId, this.tenantId), eq(tools.status, "draft"))
       : and(eq(tools.id, id), eq(tools.ownerScope, "platform"), eq(tools.status, "draft"));
