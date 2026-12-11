@@ -91,7 +91,7 @@ test("BE-07 internal gateway signs only verified claims and never forwards the b
   const timestamp = headers.get("x-mcp-internal-timestamp")!;
   const nonce = headers.get("x-mcp-internal-nonce")!;
   const bodyHash = createHash("sha256").update(body, "utf8").digest("hex");
-  const canonical = [timestamp, nonce, "POST", "/api/internal/mcp/resolve-context", bodyHash].join("\\n");
+  const canonical = [timestamp, nonce, "POST", "/api/internal/mcp/resolve-context", bodyHash].join("\n");
   const expectedSignature = createHmac("sha256", secret).update(canonical, "utf8").digest("hex");
   assert.equal(headers.get("x-mcp-internal-signature"), expectedSignature);
   assert.equal(body.includes("unique-access-token-id"), true);
