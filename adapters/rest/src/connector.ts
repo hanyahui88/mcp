@@ -164,6 +164,9 @@ export class SecureHttpConnector implements Connector {
     if (body && body.byteLength > this.maxRequestBytes) {
       throw new ConnectorError("REQUEST_TOO_LARGE", "Connector request exceeded the configured limit");
     }
+    if ((request.method === "GET" || request.method === "HEAD") && body?.byteLength) {
+      throw new ConnectorError("INVALID_URL", "GET and HEAD requests cannot include a body");
+    }
 
     this.rateLimiter.consume(context.tenantId);
     const release = await this.semaphore.acquire();
@@ -173,6 +176,7 @@ export class SecureHttpConnector implements Connector {
         throw new ConnectorError("REQUEST_ABORTED", "Connector request was aborted");
       }
 
+      const deadline = Date.now() + timeoutMs;
       let currentUrl = buildTargetUrl(request.baseUrl, request.path, request.query, this.allowedPorts);
       let currentMethod = request.method;
       let currentBody = body;
@@ -182,15 +186,19 @@ export class SecureHttpConnector implements Connector {
         if (request.signal?.aborted) {
           throw new ConnectorError("REQUEST_ABORTED", "Connector request was aborted");
         }
+        const remainingMs = deadline - Date.now();
+        if (remainingMs <= 0) throw new ConnectorError("TIMEOUT", "Connector request timed out");
         validateDestinationUrl(currentUrl, this.allowedPorts);
-        const address = await resolvePinnedAddress(currentUrl, this.resolver);
+        const address = await resolvePinnedAddress(currentUrl, this.resolver, Math.min(5_000, remainingMs));
+        const transportTimeoutMs = deadline - Date.now();
+        if (transportTimeoutMs <= 0) throw new ConnectorError("TIMEOUT", "Connector request timed out");
         const response = await this.transport({
           url: currentUrl,
           address,
           method: currentMethod,
           headers: currentHeaders,
           ...(currentBody !== undefined ? { body: currentBody } : {}),
-          timeoutMs,
+          timeoutMs: transportTimeoutMs,
           maxResponseBytes,
           ...(request.signal ? { signal: request.signal } : {})
         });
@@ -231,7 +239,7 @@ export class SecureHttpConnector implements Connector {
           );
         }
         currentUrl = nextUrl;
-        currentMethod = "GET";
+        currentMethod = currentMethod === "HEAD" ? "HEAD" : "GET";
         currentBody = undefined;
         delete currentHeaders["content-type"];
       }
