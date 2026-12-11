@@ -29,6 +29,7 @@ COPY packages/core/src ./packages/core/src
 COPY packages/database/tsconfig.json ./packages/database/tsconfig.json
 COPY packages/database/src ./packages/database/src
 COPY adapters/rest ./adapters/rest
+COPY apps/web/src ./apps/web/src
 COPY workers/tsconfig.json ./workers/tsconfig.json
 COPY workers/src ./workers/src
 
