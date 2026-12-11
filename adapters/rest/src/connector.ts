@@ -79,7 +79,8 @@ function buildHeaders(
   const result: Record<string, string> = {};
   for (const [name, value] of Object.entries(requestHeaders ?? {})) {
     const [normalized, safeValue] = validateHeader(name, value);
-    if (!allowedRequestHeaders.has(normalized) || ALWAYS_BLOCKED_HEADERS.has(normalized)) {
+    if (!allowedRequestHeaders.has(normalized) || ALWAYS_BLOCKED_HEADERS.has(normalized) ||
+        Object.hasOwn(result, normalized)) {
       throw new ConnectorError("HEADER_BLOCKED", "Connector request contains a protected header");
     }
     result[normalized] = safeValue;
