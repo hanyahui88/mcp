@@ -9,3 +9,4 @@ export { CredentialService, CredentialServiceError } from "./credential-service.
 export type { CredentialScope, CredentialValidationPort } from "./credential-service.js";
 export { chooseCredential, CredentialResolutionError } from "./credential-resolver.js";
 export type { CredentialCandidate, CredentialFallbackPolicy } from "./credential-resolver.js";
+export { ProviderCredentialService } from "./provider-credential-service.js";\nexport type { ProviderCredentialValidationPort } from "./provider-credential-service.js";\n
