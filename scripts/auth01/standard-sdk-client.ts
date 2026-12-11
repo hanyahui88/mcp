@@ -13,7 +13,6 @@ import type {
 } from "@modelcontextprotocol/client";
 
 const REDIRECT_URL = "http://localhost:8090/callback";
-const CALLBACK_HOST = "127.0.0.1";
 const CALLBACK_PORT = 8090;
 const CALLBACK_PATH = "/callback";
 const DEFAULT_SCOPE = "tools:read tools:call";
@@ -142,7 +141,7 @@ async function startCallbackServer(provider: InMemoryOAuthProvider) {
     rejectCallback = reject;
   });
 
-  const server = createServer((request, response) => {
+  const handleCallback = (request: import("node:http").IncomingMessage, response: import("node:http").ServerResponse) => {
     // Never log request.url: the callback query contains a short-lived authorization code.
     const requestUrl = new URL(request.url ?? "/", REDIRECT_URL);
     if (request.method !== "GET" || requestUrl.pathname !== CALLBACK_PATH) {
@@ -181,12 +180,28 @@ async function startCallbackServer(provider: InMemoryOAuthProvider) {
       settled = true;
       resolveCallback(params);
     }
-  });
+  };
 
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(CALLBACK_PORT, CALLBACK_HOST, resolve);
-  });
+  // Browsers may resolve "localhost" to either IPv4 or IPv6. Listen on both
+  // loopback interfaces so the registered redirect URI works on either stack.
+  const servers = [createServer(handleCallback), createServer(handleCallback)];
+  const listen = (server: ReturnType<typeof createServer>, host: string) =>
+    new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(CALLBACK_PORT, host, resolve);
+    });
+  try {
+    await Promise.all([
+      listen(servers[0]!, "127.0.0.1"),
+      listen(servers[1]!, "::1")
+    ]);
+  } catch (error) {
+    await Promise.all(servers.map((server) => new Promise<void>((resolve) => {
+      if (!server.listening) return resolve();
+      server.close(() => resolve());
+    })));
+    throw error;
+  }
 
   const timeout = setTimeout(() => {
     if (!settled) {
@@ -200,9 +215,9 @@ async function startCallbackServer(provider: InMemoryOAuthProvider) {
     callbackResult,
     close: async () => {
       clearTimeout(timeout);
-      await new Promise<void>((resolve, reject) => {
+      await Promise.all(servers.map((server) => new Promise<void>((resolve, reject) => {
         server.close((error) => error ? reject(error) : resolve());
-      });
+      })));
     }
   };
 }
