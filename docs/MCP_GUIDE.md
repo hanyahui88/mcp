@@ -172,6 +172,6 @@ Web 登录入口位于 `/api/auth/login`，回调为 `/api/auth/callback`，会�
 - 个人凭证优先。只有个人凭证记录完全不存在且连接策略为 `user_then_tenant_shared` 时才允许使用租户共享凭证。个人凭证为 invalid / expired / revoked / pending、绑定缺失、解密失败或 KMS 不可用时均拒绝执行，不回退共享凭证。
 - `withResolvedCredential`（业务连接和模型 Provider）只向受信任服务端回调提供短时 Buffer，并在回调结束后清零；普通 API 不应序列化 Repository 密文字段，也不得返回明文。
 - 凭证创建/替换、撤销和验证失败写入租户审计日志；审计 metadata 只包含连接 ID、范围、上游状态码和密钥版本，不包含 Token、API Key、密文或请求正文。
-- `CredentialValidationPort` 是认证验证边界，生产装配必须使用 SEC-01 Connector 实现无副作用探测；不得直接使用 fetch/axios 绕过 Connector。
+- `ConnectorCredentialValidator` 将 Bearer、API Key、Basic、受限 Custom Header 转换为可信认证上下文，并通过 SEC-01 Connector 发起无副作用 HEAD 探测；不得直接使用 fetch/axios 绕过 Connector。OAuth2 access token 按 Bearer 形式传入。模型 Provider 凭证使用 Provider 专属 `ProviderCredentialValidationPort`，由对应 Provider Adapter 验证。
 
 自动化覆盖：`tests/be-05-credentials.test.ts` 验证加解密、AAD 绑定、篡改检测、KMS 故障关闭、本地适配器生产禁用，以及个人/共享凭证回退矩阵。
