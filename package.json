@@ -9,7 +9,7 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "build": "bun run --cwd packages/config build && bun run --cwd packages/contracts build && bun run --cwd packages/observability build && bun run --cwd packages/core build && bun run build:database && tsc -p tsconfig.json && bun run --cwd workers build && bun run --cwd apps/web build && bun run --cwd apps/mcp-server build",
+    "build": "bun run --cwd packages/config build && bun run --cwd packages/contracts build && bun run --cwd packages/observability build && bun run --cwd packages/core build && bun run build:database && bun run build:connector && tsc -p tsconfig.json && bun run --cwd workers build && bun run --cwd apps/web build && bun run --cwd apps/mcp-server build",
     "build:shared": "bun run --cwd packages/config build && bun run --cwd packages/contracts build && bun run --cwd packages/observability build",
     "build:mcp-server": "bun run build:shared && bun run --cwd apps/mcp-server build",
     "dev": "bun run --cwd apps/mcp-server dev",
@@ -17,8 +17,8 @@
     "auth01:sdk-client": "node --env-file-if-exists=.env --import tsx scripts/auth01/standard-sdk-client.ts",
     "runtime:cli": "node dist/runtime/cli.js",
     "runtime:http": "node dist/runtime/http.js",
-    "lint": "bunx @biomejs/biome@2.3.8 lint --max-diagnostics=200 apps packages workers src tests scripts/auth01/standard-sdk-client.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.json && bun run build:database && bun run --cwd packages/core build && tsc --noEmit -p apps/web/tsconfig.json && tsc --noEmit -p apps/mcp-server/tsconfig.json && tsc --noEmit -p packages/config/tsconfig.json && tsc --noEmit -p packages/contracts/tsconfig.json && tsc --noEmit -p packages/observability/tsconfig.json && tsc --noEmit -p packages/core/tsconfig.json && tsc --noEmit -p workers/tsconfig.json && tsc --noEmit --strict --target ES2022 --module Node16 --moduleResolution Node16 --types node --skipLibCheck scripts/auth01/standard-sdk-client.ts",
+    "lint": "bunx @biomejs/biome@2.3.8 lint --max-diagnostics=200 apps packages adapters workers src tests scripts/auth01/standard-sdk-client.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json && bun run build:database && bun run --cwd packages/core build && bun run build:connector && tsc --noEmit -p adapters/rest/tsconfig.json && tsc --noEmit -p apps/web/tsconfig.json && tsc --noEmit -p apps/mcp-server/tsconfig.json && tsc --noEmit -p packages/config/tsconfig.json && tsc --noEmit -p packages/contracts/tsconfig.json && tsc --noEmit -p packages/observability/tsconfig.json && tsc --noEmit -p packages/core/tsconfig.json && tsc --noEmit -p workers/tsconfig.json && tsc --noEmit --strict --target ES2022 --module Node16 --moduleResolution Node16 --types node --skipLibCheck scripts/auth01/standard-sdk-client.ts",
     "test:unit": "node --import tsx --test",
     "test": "bun run build && bun run test:unit",
     "build:database": "bun run --cwd packages/database build",
@@ -26,7 +26,8 @@
     "db:migrate": "bun run --cwd packages/database migrate",
     "db:test:create": "bun run --cwd packages/database test-db:create",
     "db:test:drop": "bun run --cwd packages/database test-db:drop",
-    "db05:inventory": "node --import tsx scripts/db05/inventory.ts"
+    "db05:inventory": "node --import tsx scripts/db05/inventory.ts",
+    "build:connector": "tsc -p adapters/rest/tsconfig.json"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.4.0",
