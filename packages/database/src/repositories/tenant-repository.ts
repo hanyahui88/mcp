@@ -88,6 +88,28 @@ export class TenantRepository {
     });
   }
 
+  /** Owner 转让必须在同一事务内完成，且由租户行锁串行化。 */
+  async transferOwnership(tenantId: string, targetMemberId: string, actorUserId: string) {
+    return withTenantContext(this.db, tenantId, async (tx) => {
+      await tx.execute(sql`select id from tenants where id = ${tenantId} for update`);
+      const [actor] = await tx.select({ id: tenantMembers.id, role: tenantMembers.role })
+        .from(tenantMembers).where(and(eq(tenantMembers.tenantId, tenantId),
+          eq(tenantMembers.userId, actorUserId), eq(tenantMembers.status, "active"))).limit(1);
+      const [target] = await tx.select({ id: tenantMembers.id, role: tenantMembers.role })
+        .from(tenantMembers).where(and(eq(tenantMembers.tenantId, tenantId),
+          eq(tenantMembers.id, targetMemberId), eq(tenantMembers.status, "active"))).limit(1);
+      if (!actor || actor.role !== "owner") throw new Error("OWNER_REQUIRED");
+      if (!target) throw new Error("TENANT_MEMBER_NOT_FOUND");
+      if (target.id === actor.id) throw new Error("OWNER_TRANSFER_TARGET_INVALID");
+      if (target.role === "owner") throw new Error("ALREADY_OWNER");
+      await tx.update(tenantMembers).set({ role: "admin", updatedAt: new Date() }).where(eq(tenantMembers.id, actor.id));
+      const [updated] = await tx.update(tenantMembers).set({ role: "owner", updatedAt: new Date() })
+        .where(eq(tenantMembers.id, target.id)).returning({ id: tenantMembers.id, userId: tenantMembers.userId, role: tenantMembers.role });
+      if (!updated) throw new Error("OWNER_TRANSFER_FAILED");
+      return updated;
+    });
+  }
+
   async removeMember(tenantId: string, memberId: string, actorUserId: string) {
     return withTenantContext(this.db, tenantId, async (tx) => {
       await tx.execute(sql`select id from tenants where id = ${tenantId} for update`);
