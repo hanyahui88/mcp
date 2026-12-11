@@ -604,3 +604,6 @@ MCP → Web 的 Tool Action 使用独立 POST /api/internal/mcp/tool-action。�
 高风险确认 Token 仅由 Web 批准接口签发，MCP 将不透明 Token 经 HMAC 内部 API 原样转发；Web ToolExecutionService 继续校验 tenant/user/tool/version/argumentsHash 并在 PostgreSQL 行锁事务内一次性消费。MCP Handler 不缓存、不持久化、不记录 Token。Worker 队列禁止携带 confirmationToken，避免将短时授权秘密持久化到 Redis；高风险操作必须走在线确认执行路径。
 
 Worker 新增 BullMQ consumer，任务恢复时要求 context 包含 authorizationId/clientId、tools:call scope 和未过期时间，并使用 Core createTenantContext 重新构造不可变上下文；随后调用与 Web 相同的 ToolExecutionService、CredentialService、OpenBao Provider 和 SEC-01 Connector。Worker 支持并发限制和 SIGTERM/SIGINT graceful close。当前 BullMQ 锁文件同步、Outbox/生产端、主动取消信号贯穿 Connector、真实 Redis/PostgreSQL 集成和生产运行演练仍为未完成验收项，不能把 consumer 文件存在视为端到端任务系统完成。
+
+
+安全补充：MCP 的 saas_tool_approve_confirmation Handler 必须使用 MCP Elicitation 获取用户明确的 confirm=true；模型单独调用批准工具不能被视为用户确认。客户端不支持 Elicitation、用户取消或未勾选确认时，Handler 不调用 Web 批准接口。Worker 消费任务前也必须在 tenant RLS 下重新读取 OAuth authorizationId，校验 clientId、Issuer、撤销/过期和 tools:call scope；成员关系由 ToolExecutionService Authorizer 再次校验。
