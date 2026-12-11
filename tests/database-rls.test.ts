@@ -128,6 +128,37 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
       [tenantA, tenantCId].sort()
     );
 
+    // Owner 可提升成员并在事务中转让 Owner；转让后原 Owner 只能执行 Admin 权限。
+    await tenantRepository.updateMemberRole(tenantA, acceptedMember.id, "admin", userA);
+    const newOwner = await tenantRepository.transferOwnership(tenantA, acceptedMember.id, userA);
+    assert.equal(newOwner.userId, userC);
+    assert.equal((await tenantRepository.resolveMembership(userA, tenantA))?.role, "admin");
+    assert.equal((await tenantRepository.resolveMembership(userC, tenantA))?.role, "owner");
+
+    // Admin 不能移除 Owner、不能发出 Admin 邀请；最后一位 Owner 不可被移除。
+    await assert.rejects(
+      tenantRepository.removeMember(tenantA, acceptedMember.id, userA),
+      /AUTHORIZATION_DENIED/
+    );
+    await assert.rejects(
+      tenantRepository.removeMember(tenantA, acceptedMember.id, userC),
+      /LAST_OWNER_PROTECTED/
+    );
+    const adminInvitation = await tenantRepository.createInvitation({
+      tenantId: tenantA, email: "d@example.test", role: "member",
+      tokenHash: Buffer.from("deadbeef", "hex"), invitedBy: userA,
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000)
+    });
+    await assert.rejects(
+      tenantRepository.createInvitation({
+        tenantId: tenantA, email: "e@example.test", role: "admin",
+        tokenHash: Buffer.from("cafebabe", "hex"), invitedBy: userA,
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000)
+      }),
+      /AUTHORIZATION_DENIED/
+    );
+    await tenantRepository.revokeInvitation(tenantA, adminInvitation.id, userA);
+
     const missingContext = await connection.db.execute(
       sql`select count(*)::integer as count from tenants`
     );
