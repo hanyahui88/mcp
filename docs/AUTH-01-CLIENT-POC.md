@@ -128,7 +128,7 @@ https://raw.githubusercontent.com/hanyahui88/mcp/main/docs/auth01/sdk-client-met
 http://localhost:8090/callback
 ```
 
-### 10.2 Auth0 测试应用配置
+### 10.2 Auth0 测试租户配置
 
 使用独立的 Auth0 测试租户和虚构测试用户。确认：
 1. Auth0 Tenant 的 OIDC Discovery 中 `client_id_metadata_document_supported` 为 `true`。
@@ -155,8 +155,8 @@ bun run auth01:sdk-client
 
 脚本流程：
 1. 启动只监听 `127.0.0.1:8090` 的一次性 OAuth 回调服务。
-2. 使用 SDK 发现 MCP Resource Metadata 和 Auth0 AS Metadata。
-3. Auth0 声明 CIMD 支持时，以公开 CIMD URL 作为 client_id，不执行 DCR。
+2. 先独立预检 Auth0 OIDC Discovery 和公开 CIMD 文档，要求 Issuer 精确匹配、`client_id_metadata_document_supported=true`、`client_id` 与文档 URL 一致；不满足时在 SDK 启动前终止。
+3. 使用 SDK 发现 MCP Resource Metadata 和 Auth0 AS Metadata；只有确认 CIMD 能力后才继续，以公开 CIMD URL 作为 client_id，确保不会触发 DCR。
 4. 使用授权码 + PKCE 发起授权，浏览器中由测试人员登录虚构测试用户。
 5. 校验回调 state，并由 SDK 的 `finishAuth(URLSearchParams)` 校验授权服务器 `iss`、交换授权码。
 6. 使用新建的 Streamable HTTP transport 重新连接，执行 `tools/list` 和只读 `ping`。

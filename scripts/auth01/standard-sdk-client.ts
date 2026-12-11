@@ -31,7 +31,6 @@ type StoredTokens = NonNullable<
 
 class InMemoryOAuthProvider implements OAuthClientProvider {
   readonly clientMetadataUrl = DEFAULT_CLIENT_METADATA_URL;
-  readonly lastState?: string;
   private stateValue?: string;
   private verifier?: string;
   private tokenSet?: StoredTokens;
@@ -209,6 +208,43 @@ async function startCallbackServer(provider: InMemoryOAuthProvider) {
   };
 }
 
+
+async function verifyCimdPreconditions(issuerUrl: string): Promise<void> {
+  const discoveryUrl = new URL(".well-known/openid-configuration", issuerUrl);
+  const discoveryResponse = await fetch(discoveryUrl, {
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(5000)
+  });
+  if (!discoveryResponse.ok) {
+    throw new Error("Auth0 OIDC Discovery preflight failed.");
+  }
+  const discovery = await discoveryResponse.json() as Record<string, unknown>;
+  if (
+    discovery.issuer !== issuerUrl ||
+    discovery.client_id_metadata_document_supported !== true
+  ) {
+    throw new Error("Auth0 does not advertise CIMD for this issuer; refusing any DCR fallback.");
+  }
+
+  const metadataResponse = await fetch(DEFAULT_CLIENT_METADATA_URL, {
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(5000)
+  });
+  if (!metadataResponse.ok) {
+    throw new Error("Public CIMD document could not be retrieved.");
+  }
+  const metadata = await metadataResponse.json() as Record<string, unknown>;
+  const redirectUris = metadata.redirect_uris;
+  if (
+    metadata.client_id !== DEFAULT_CLIENT_METADATA_URL ||
+    !Array.isArray(redirectUris) ||
+    !redirectUris.includes(REDIRECT_URL) ||
+    metadata.token_endpoint_auth_method !== "none"
+  ) {
+    throw new Error("Public CIMD document does not match the expected client identifier or callback.");
+  }
+}
+
 async function main(): Promise<void> {
   const issuer = process.env.MCP_AUTH_ISSUER_URL;
   const resourceUrl = process.env.MCP_AUTH_RESOURCE_URL;
@@ -220,6 +256,7 @@ async function main(): Promise<void> {
   const issuerUrl = new URL(issuer).toString();
   const serverUrl = new URL(resourceUrl);
   const scope = process.env.MCP_SDK_SCOPE?.trim() || DEFAULT_SCOPE;
+  await verifyCimdPreconditions(issuerUrl);
 
   const provider = new InMemoryOAuthProvider(issuerUrl, scope);
   const callback = await startCallbackServer(provider);
@@ -286,6 +323,6 @@ async function main(): Promise<void> {
 main().catch((error: unknown) => {
   const name = error instanceof Error ? error.name : "UnknownError";
   process.stderr.write("AUTH-01 SDK PoC failed (" + name + ").\n");
-  process.stderr.write("请检查 Auth0 CIMD、Native Application 回调地址、API Scope 和 MCP Server 状态；不要粘贴 Token、授权码或 Secret。\n");
+  process.stderr.write("请检查 Auth0 CIMD 元数据、回调地址、API Scope 和 MCP Server 状态；不要粘贴 Token、授权码或 Secret。\n");
   process.exitCode = 1;
 });
