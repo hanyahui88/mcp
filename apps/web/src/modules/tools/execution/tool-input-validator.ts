@@ -67,7 +67,12 @@ function validateValue(value: unknown, schema: JsonRecord, depth: number): void 
 }
 
 export function stableJson(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (value === null) return "null";
+  if (typeof value !== "object") {
+    const encoded = JSON.stringify(value);
+    if (typeof encoded !== "string") fail();
+    return encoded;
+  }
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
   if (!isRecord(value)) fail();
   return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(",")}}`;
