@@ -672,7 +672,7 @@ DB-03 已实现 `withTenantContext(database, tenantId, callback)`，通过参数
 
 - 所有表均不创建物理外键；UUID 逻辑引用由应用服务在同一事务内校验。
 - 所有表和字段均在迁移中添加中文 COMMENT；状态、范围和策略字段使用 CHECK 约束限制合法值。
-- 租户表启用并强制 RLS；普通租户仅可读取已发布的平台工具及其版本/发布记录；平台 Draft 仅 Platform Admin 可见。平台工具和 namespace 写入必须通过数据库 `platform_admins` active 记录授权。
+- 租户表启用并强制 RLS；普通租户仅可读取已发布的平台工具及其当前有效版本/发布记录；平台 Draft 和平台工具历史版本仅 Platform Admin 可见。平台工具和 namespace 写入必须通过数据库 `platform_admins` active 记录授权。
 - 凭证表只保存 AEAD 密文、Nonce、认证标签、包装 DEK 和 KMS/算法版本元数据；不保存明文密钥。
 - `BusinessConnectionRepository` 与 `ToolRepository` 要求使用 `TenantTransaction`，并在每次查询中显式附加 tenant 条件。
 - 第一批先交付连接、凭证、Provider、Tool 和 MCP OAuth 基础模型；任务、文件、幂等、Outbox、审计、用量和配额模型在第二批迁移 `0004_operations.sql` 中补齐。
