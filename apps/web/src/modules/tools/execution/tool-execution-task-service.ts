@@ -139,7 +139,7 @@ export class ToolExecutionTaskService {
         });
       }
 
-      return { taskId, status: "queued", reused: false };
+      return { taskId, status: "queued" as const, reused: false };
     }).catch((error: unknown) => {
       if (error && typeof error === "object" && "code" in error && error.code === "23505") {
         throw new ToolExecutionTaskError("IDEMPOTENCY_IN_PROGRESS", 409);
