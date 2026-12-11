@@ -1,5 +1,5 @@
-import type { CredentialKeyContext, KeyEncryptionPort, WrappedDataKey } from "./credential-crypto";
-import { CredentialEncryptionError, LocalDevelopmentKeyEncryption } from "./credential-crypto";
+import type { CredentialKeyContext, KeyEncryptionPort, WrappedDataKey } from "./credential-crypto.js";
+import { CredentialEncryptionError, LocalDevelopmentKeyEncryption } from "./credential-crypto.js";
 
 const DEK_BYTES = 32;
 const KEY_ID_PREFIX = "openbao-transit:";
