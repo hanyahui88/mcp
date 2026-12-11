@@ -79,6 +79,17 @@ function restoreTrustedContext(input: StoredTaskInput, tenantId: string): Tenant
 
 const delay = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
+async function failQueuedTask(
+  runtime: Awaited<ReturnType<typeof createWorkerToolExecutionRuntime>>,
+  tenantId: string,
+  taskId: string,
+  code: string
+) {
+  await withTenantContext(runtime.database.db, tenantId, async (transaction) => {
+    await new TaskRepository(transaction, tenantId).failQueued(taskId, code);
+  });
+}
+
 async function processToolExecutionJob(
   runtime: Awaited<ReturnType<typeof createWorkerToolExecutionRuntime>>,
   job: Job<ToolExecutionJobData>
@@ -95,29 +106,37 @@ async function processToolExecutionJob(
   }
   if (task.expiresAt && task.expiresAt.getTime() <= Date.now()) {
     await withTenantContext(runtime.database.db, tenantId, async (transaction) => {
-      await new TaskRepository(transaction, tenantId).cancel(taskId);
+      await new TaskRepository(transaction, tenantId).expireQueued(taskId);
     });
     return { isError: true, output: { code: "TASK_EXPIRED" } };
   }
-  if (!isStoredTaskInput(task.input)) throw new Error("TOOL_TASK_PAYLOAD_INVALID");
+  let parsed: ToolExecutionCommand;
+  let context: TenantContext;
+  try {
+    if (!isStoredTaskInput(task.input)) throw new Error("TOOL_TASK_PAYLOAD_INVALID");
+    const parsedCommand = ToolExecutionCommandSchema.safeParse(task.input.command);
+    if (!parsedCommand.success) throw new Error("TOOL_TASK_COMMAND_INVALID");
+    if (parsedCommand.data.confirmationToken) throw new Error("TOOL_TASK_CONFIRMATION_TOKEN_NOT_QUEUEABLE");
 
-  const parsed = ToolExecutionCommandSchema.safeParse(task.input.command);
-  if (!parsed.success) throw new Error("TOOL_TASK_COMMAND_INVALID");
-  if (parsed.data.confirmationToken) throw new Error("TOOL_TASK_CONFIRMATION_TOKEN_NOT_QUEUEABLE");
-
-  const context = restoreTrustedContext(task.input, tenantId);
-  if (context.authorizationId && context.clientId) {
-    const authorization = await runtime.mcpPrincipals.findActiveAuthorizationById({
-      tenantId,
-      userId: context.userId,
-      authorizationId: context.authorizationId!,
-      clientId: context.clientId!,
-      issuer: context.issuer
-    });
-    if (!authorization || !authorization.scopes.includes("tools:call") ||
-        authorization.expiresAt.getTime() <= Date.now()) {
-      throw new Error("TOOL_TASK_OAUTH_AUTHORIZATION_REVOKED_OR_EXPIRED");
+    context = restoreTrustedContext(task.input, tenantId);
+    if (context.authorizationId && context.clientId) {
+      const authorization = await runtime.mcpPrincipals.findActiveAuthorizationById({
+        tenantId,
+        userId: context.userId,
+        authorizationId: context.authorizationId,
+        clientId: context.clientId,
+        issuer: context.issuer
+      });
+      if (!authorization || !authorization.scopes.includes("tools:call") ||
+          authorization.expiresAt.getTime() <= Date.now()) {
+        throw new Error("TOOL_TASK_OAUTH_AUTHORIZATION_REVOKED_OR_EXPIRED");
+      }
     }
+    parsed = parsedCommand.data;
+  } catch (error) {
+    const code = error instanceof Error ? error.message.slice(0, 80) : "TOOL_TASK_PREFLIGHT_FAILED";
+    await failQueuedTask(runtime, tenantId, taskId, code);
+    return { isError: true, output: { code } };
   }
 
   const attemptNumber = Math.max(1, job.attemptsMade + 1);
@@ -143,10 +162,16 @@ async function processToolExecutionJob(
     while (!monitorStopped && !controller.signal.aborted) {
       await delay(500);
       if (monitorStopped || controller.signal.aborted) break;
-      const [current] = await withTenantContext(runtime.database.db, tenantId, async (transaction) =>
-        new TaskRepository(transaction, tenantId).getById(taskId));
-      if (!current || current.status === "cancelled") {
-        controller.abort(new Error("TASK_CANCELLED"));
+      try {
+        const [current] = await withTenantContext(runtime.database.db, tenantId, async (transaction) =>
+          new TaskRepository(transaction, tenantId).getById(taskId));
+        if (!current || current.status === "cancelled") {
+          controller.abort(new Error("TASK_CANCELLED"));
+          break;
+        }
+      } catch {
+        // 无法确认取消状态时中止外部请求，避免任务继续无监督运行。
+        controller.abort(new Error("TASK_CANCELLATION_CHECK_FAILED"));
         break;
       }
     }
@@ -160,8 +185,9 @@ async function processToolExecutionJob(
     const result = await runtime.toolExecution.execute(context, parsed.data, { signal: controller.signal });
     monitorStopped = true;
     await cancellationMonitor;
-    const cancelled = controller.signal.aborted;
-    const status = cancelled ? "cancelled" : result.isError === true ? "failed" : "succeeded";
+    const cancellationReason = controller.signal.reason;
+    const cancelled = cancellationReason instanceof Error && cancellationReason.message === "TASK_CANCELLED";
+    const status = cancelled ? "cancelled" : controller.signal.aborted || result.isError === true ? "failed" : "succeeded";
     await withTenantContext(runtime.database.db, tenantId, async (transaction) => {
       const repository = new TaskRepository(transaction, tenantId);
       await repository.finish(taskId, {
@@ -176,9 +202,15 @@ async function processToolExecutionJob(
   } catch (error) {
     monitorStopped = true;
     await cancellationMonitor;
-    const cancelled = controller.signal.aborted ||
-      (error instanceof Error && error.message === "TOOL_EXECUTION_CANCELLED");
-    const code = cancelled ? "TASK_CANCELLED"
+    const cancellationReason = controller.signal.reason;
+    const cancellationCheckFailed = cancellationReason instanceof Error &&
+      cancellationReason.message === "TASK_CANCELLATION_CHECK_FAILED";
+    const cancelled = !cancellationCheckFailed && (
+      (cancellationReason instanceof Error && cancellationReason.message === "TASK_CANCELLED") ||
+      (error instanceof Error && error.message === "TOOL_EXECUTION_CANCELLED")
+    );
+    const code = cancellationCheckFailed ? "TASK_CANCELLATION_CHECK_FAILED"
+      : cancelled ? "TASK_CANCELLED"
       : error instanceof Error ? error.message.slice(0, 80) : "TOOL_EXECUTION_FAILED";
     await withTenantContext(runtime.database.db, tenantId, async (transaction) => {
       const repository = new TaskRepository(transaction, tenantId);
