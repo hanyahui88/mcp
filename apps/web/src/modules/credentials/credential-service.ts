@@ -4,13 +4,13 @@ import {
   AuditLogRepository, BusinessConnectionRepository, ConnectionCredentialRepository,
   type Database, TenantRepository, withTenantContext
 } from "@mcp/database";
-import type { PlatformSession } from "../identity/identity-service";
-import { TenantAccessError, TenantService } from "../tenant/tenant-service";
-import { chooseCredential } from "./credential-resolver";
+import type { PlatformSession } from "../identity/identity-service.js";
+import { TenantAccessError, TenantService } from "../tenant/tenant-service.js";
+import { chooseCredential } from "./credential-resolver.js";
 import {
   decryptCredential, encryptCredential, rewrapCredentialDataKey, type CredentialKeyContext,
   type KeyEncryptionPort
-} from "./credential-crypto";
+} from "./credential-crypto.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_SECRET_BYTES = 64 * 1024;
@@ -251,10 +251,7 @@ export class CredentialService {
     }
   }
 
-  /**
-   * 仅供统一 ToolExecutionService 使用：从已认证 TenantContext 重建最小 Session，
-   * 再执行实时成员校验和 user_first 凭证解析。调用方不能传入用户/租户/凭证标识。
-   */
+
   async withResolvedCredentialForContext<T>(
     context: TenantContext,
     connectionId: string,
@@ -272,7 +269,6 @@ export class CredentialService {
     };
     return this.withResolvedCredential(session, context.tenantId, connectionId, callback, context.requestId);
   }
-
   private writeAudit(
     tenantId: string, userId: string, requestId: string, action: string,
     connectionId: string, outcome: "success" | "denied" | "failure", metadata: Record<string, unknown>
