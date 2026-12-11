@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import type { Database } from "../client.js";
 import { tenantInvitations, tenantMembers, tenants, users } from "../schema/identity.js";
 import { withTenantContext, withUserContext } from "../tenant-context.js";
@@ -149,6 +149,12 @@ export class TenantRepository {
       await tx.execute(sql`select id from tenants where id = ${input.tenantId} for update`);
       const role = await actorRole(tx, input.tenantId, input.invitedBy);
       if (role !== "owner" && !(role === "admin" && input.role === "member")) throw new Error("AUTHORIZATION_DENIED");
+      const now = new Date();
+      // 过期且未接受的邀请不应永久占用同一邮箱的唯一待处理名额。
+      await tx.update(tenantInvitations).set({ revokedAt: now })
+        .where(and(eq(tenantInvitations.tenantId, input.tenantId),
+          eq(tenantInvitations.emailNormalized, input.email), isNull(tenantInvitations.acceptedAt),
+          isNull(tenantInvitations.revokedAt), lt(tenantInvitations.expiresAt, now)));
       const [row] = await tx.insert(tenantInvitations).values({
         tenantId: input.tenantId, emailNormalized: input.email, role: input.role,
         tokenHash: input.tokenHash, invitedBy: input.invitedBy, expiresAt: input.expiresAt
