@@ -40,6 +40,7 @@
       "dependencies": {
         "@mcp/core": "workspace:*",
         "@mcp/config": "workspace:*",
+        "@mcp/contracts": "workspace:*",
         "@mcp/observability": "workspace:*",
         "@mcp/database": "workspace:*",
         "next": "^16.0.0",
