@@ -132,6 +132,22 @@ test("BE-02 rejects invalid signatures and unsupported JWT algorithms", async ()
     OidcProtocolError);
 });
 
+
+test("BE-02 rejects JWKS keys that cannot verify signatures or use weak RSA modulus", async () => {
+  const invalidKeyFetch: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.endsWith(".well-known/openid-configuration")) return Response.json(metadata);
+    if (url.endsWith("/jwks")) {
+      return Response.json({ keys: [{ ...publicJwk, kid: "mock-key-1", use: "sig", alg: "RS256", key_ops: ["sign"] }] });
+    }
+    return new Response("not found", { status: 404 });
+  };
+  await assert.rejects(
+    new OidcProviderAdapter(config, invalidKeyFetch).verifyIdToken(makeToken(), "expected-nonce", 1_900_000_100),
+    OidcProtocolError
+  );
+});
+
 test("BE-02 refuses insecure production OIDC configuration", () => {
   assert.throws(() => parseOidcConfig({
     NODE_ENV: "production", OIDC_ISSUER_URL: "http://127.0.0.1:4444/",
