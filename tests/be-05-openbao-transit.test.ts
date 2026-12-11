@@ -140,16 +140,17 @@ test("BE-05 rejects missing production KMS configuration without local fallback"
 });
 
 test("BE-05 full envelope encryption remains compatible with OpenBao Transit", async () => {
-  const dek = Buffer.alloc(32, 3);
+  let wrappedDek = "";
   const adapter = new OpenBaoTransitAdapter(config(), async (input, init) => {
     const url = String(input);
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, string> : {};
     if (url.endsWith("/encrypt/mcp-credentials")) {
+      wrappedDek = body.plaintext ?? "";
       return Response.json({ data: { ciphertext: "vault:v1:YWJj" } });
     }
     if (url.endsWith("/decrypt/mcp-credentials")) {
       assert.ok(body.associated_data);
-      return Response.json({ data: { plaintext: dek.toString("base64") } });
+      return Response.json({ data: { plaintext: wrappedDek } });
     }
     throw new Error("unexpected endpoint");
   });
