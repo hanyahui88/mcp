@@ -164,21 +164,28 @@ async function processToolExecutionJob(
 
   const controller = new AbortController();
   let monitorStopped = false;
+  let lastHeartbeatAt = Date.now();
+  const heartbeatIntervalMs = 15_000;
   const cancellationMonitor = (async () => {
     while (!monitorStopped && !controller.signal.aborted) {
       await delay(500);
       if (monitorStopped || controller.signal.aborted) break;
       try {
+        const shouldHeartbeat = Date.now() - lastHeartbeatAt >= heartbeatIntervalMs;
         const state = await withTenantContext(runtime.database.db, tenantId, async (transaction) => {
           const repository = new TaskRepository(transaction, tenantId);
-          const [heartbeat] = await repository.touchRunning(taskId);
+          const [heartbeat] = shouldHeartbeat ? await repository.touchRunning(taskId) : [undefined];
           const [current] = await repository.getById(taskId);
-          return { alive: Boolean(heartbeat), status: current?.status ?? null };
+          return {
+            alive: current?.status === "running" && (!shouldHeartbeat || Boolean(heartbeat)),
+            status: current?.status ?? null
+          };
         });
         if (!state.alive) {
           controller.abort(new Error(state.status === "cancelled" ? "TASK_CANCELLED" : "TASK_NO_LONGER_RUNNING"));
           break;
         }
+        if (shouldHeartbeat) lastHeartbeatAt = Date.now();
       } catch {
         // 无法确认取消状态时中止外部请求，避免任务继续无监督运行。
         controller.abort(new Error("TASK_CANCELLATION_CHECK_FAILED"));
