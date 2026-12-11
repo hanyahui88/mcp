@@ -23,6 +23,8 @@ export interface WrappedDataKey {
 export interface KeyEncryptionPort {
   wrapKey(dek: Buffer, context: CredentialKeyContext): Promise<WrappedDataKey>;
   unwrapKey(wrapped: WrappedDataKey, context: CredentialKeyContext): Promise<Buffer>;
+  /** Optional provider-side rewrap; implementations must not return plaintext key material. */
+  rewrapKey?(wrapped: WrappedDataKey, context: CredentialKeyContext): Promise<WrappedDataKey>;
 }
 
 export interface EncryptedCredential {
@@ -172,9 +174,22 @@ export async function rewrapCredentialDataKey(
   currentKeyEncryption: KeyEncryptionPort,
   nextKeyEncryption: KeyEncryptionPort
 ): Promise<WrappedDataKey> {
+  const currentWrapped = { encryptedDek, kmsKeyId, keyVersion };
+  if (currentKeyEncryption === nextKeyEncryption && currentKeyEncryption.rewrapKey) {
+    try {
+      const wrapped = await currentKeyEncryption.rewrapKey(currentWrapped, context);
+      if (!wrapped.encryptedDek.length || !wrapped.kmsKeyId || !wrapped.keyVersion) {
+        throw new CredentialEncryptionError("KEY_UNAVAILABLE");
+      }
+      return wrapped;
+    } catch (error) {
+      if (error instanceof CredentialEncryptionError) throw error;
+      throw new CredentialEncryptionError("KEY_UNAVAILABLE");
+    }
+  }
   let dek: Buffer;
   try {
-    dek = await currentKeyEncryption.unwrapKey({ encryptedDek, kmsKeyId, keyVersion }, context);
+    dek = await currentKeyEncryption.unwrapKey(currentWrapped, context);
   } catch {
     throw new CredentialEncryptionError("KEY_UNAVAILABLE");
   }

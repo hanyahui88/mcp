@@ -221,15 +221,14 @@
 #### BE-05：凭证加密、绑定、验证与回退策略
 
 - **任务目标：** 建立业务 Token 和模型 Provider Key 的统一安全管理能力。
-- **具体实现范围：** 信封加密、KMS Adapter、个人/租户共享凭证绑定、验证、替换、撤销、轮换元数据和 user_first 解析。
-- **涉及文件或模块：** `apps/web/src/modules/credentials`、`apps/web/src/modules/providers`、KMS/Secret Adapter、DB Repository。
-- **前置依赖：** BE-03、DB-04、INF-03；KMS/Secret Manager 供应商和环境配置需单独确认。
-- **实现要求：** 个人凭证有效则优先；只有个人凭证不存在且策略允许时才回退共享；个人凭证失效/过期/撤销/验证失败不回退；密文/明文不得由普通 API 读取。
-- **验收标准：** 凭证创建/替换/验证/撤销状态正确；加密上下文绑定租户和凭证身份；密钥轮换有版本和恢复策略。
-- **测试要求：** 加解密、篡改检测、KMS 不可用、权限矩阵、回退矩阵、日志/响应不泄密、凭证替换并发。
+- **具体实现范围：** 信封加密、OpenBao Transit Adapter、个人/租户共享凭证绑定、验证、替换、撤销、密钥版本管理、轮换和 user_first 解析；保留未来 AWS KMS Adapter 的 KeyEncryptionPort 扩展边界。
+- **涉及文件或模块：** apps/web/src/modules/credentials、apps/web/src/modules/providers、OpenBao Transit Adapter、DB Repository。
+- **前置依赖：** BE-03、DB-04、INF-03；KMS 方案已确认采用自托管 OpenBao Transit，生产部署仍需提供独立 OpenBao 服务、TLS、最小权限 Token 和备份/恢复配置。
+- **实现要求：** 个人凭证有效则优先；只有个人凭证不存在且策略允许时才回退共享；个人凭证失效/过期/撤销/验证失败不回退；密文/明文不得由普通 API 读取。生产只允许 OpenBao Transit，禁止本地密钥或环境变量主密钥回退；OpenBao 密钥必须为非导出 AES-256-GCM，保留旧版本解密能力。
+- **验收标准：** 凭证创建/替换/验证/撤销状态正确；加密上下文绑定租户和凭证身份；密钥轮换有版本和恢复策略；OpenBao 不可用、封存、权限不足或配置错误时 fail-closed。
+- **测试要求：** 加解密、AAD 绑定、篡改检测、配置校验、密钥元数据策略、版本解析、Transit 轮换/服务端 Rewrap、旧版本解密、KMS 不可用、权限矩阵、回退矩阵、日志/响应不泄密、凭证替换并发。
 - **前置依赖任务：** BE-03、DB-04。
-- **当前状态：** [ ] 待开始
-
+- **当前状态：** [进行中] 已在独立分支实现 OpenBao Transit Adapter、生产 HTTPS/配置校验、服务健康和密钥策略检查、DEK 加解密及带 tenant/connection/credential AAD 的关联数据、密钥版本解析、Transit Rotate 与服务端 Rewrap；KeyEncryptionPort 增加可选 provider-side rewrap，保留 AWS KMS 等后续 Adapter 的兼容边界。自动化测试和 CI 验收待完成；生产 OpenBao 部署、Token 权限/轮换、备份恢复演练仍属于部署验收项。
 #### SEC-01：Connector 网络安全与 SSRF 防护
 
 - **任务目标：** 建立所有外部 HTTP 请求统一经过的安全边界。
