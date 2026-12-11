@@ -302,10 +302,25 @@ OAuth Token 本身由身份平台管理时，本地只存授权关联和审计�
 - published_by UUID
 - published_at timestamptz
 - revoked_at timestamptz NULL
-- UNIQUE(tool_id, tool_version_id)
+- UNIQUE(tool_id) WHERE revoked_at IS NULL（每个工具仅允许一个有效发布）
 - INDEX(tool_id, published_at)
+- 发布历史不可删除；除 revoked_at 外其余字段不可更新。
 
-执行配置不得存明文凭证。JSONB Schema 必须版本化，并限制 Header、Path 模板、响应映射和超时范围。
+#### platform_admins
+- user_id UUID PK
+- granted_by UUID NULL
+- status VARCHAR(24)：active / revoked
+- granted_at, revoked_at
+- RLS 强制启用；应用角色仅能在用户上下文中读取本人授权，授予/撤销仅通过受控运维通道。
+
+#### platform_tool_namespaces
+- namespace VARCHAR(100) PK
+- created_at timestamptz
+- namespace 标识公开；仅 Platform Admin 可写入；平台 namespace 登记后不自动释放，租户不得占用。
+
+Tool Version 是不可变 JSONB 快照：数据库触发器拒绝 UPDATE/DELETE；修改 Draft 必须追加版本。发布通过追加 tool_publications 记录完成；回滚通过重新发布历史版本追加新记录，不覆盖旧发布记录。
+
+执行配置不得存明文凭证或不可信 Base URL。JSONB Schema 必须限制可用关键字、参数深度、Path 模板和超时范围。
 
 ### 3.6 OpenAPI、Skills
 
