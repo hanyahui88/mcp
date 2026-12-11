@@ -583,6 +583,38 @@ Web Route Handler 只从 HttpOnly `mcp_session` Cookie 调用 IdentityService �
 
 平台角色只用于 SaaS 平台资源管理：Owner 可管理全部平台租户成员并转让 Owner；Admin 可邀请 Member、移除 Member 和撤销邀请；Member 仅有租户成员读取权限。它们不映射、不继承 ERP/CRM/OA 的业务角色。最后一位 Owner 保护依靠 Tenant 行锁和同事务计数/更新，邀请 Token 只保存哈希并要求 OIDC 已验证邮箱匹配。
 
+
+## BE-05 OpenBao Transit 生产密钥实现
+
+生产凭证加密后端采用自托管 OpenBao Transit；领域与应用服务继续只依赖 KeyEncryptionPort，不得直接依赖 OpenBao SDK/API。未来增加 AWS KMS 时，只新增 Adapter 并通过配置选择，不修改 CredentialService 或凭证数据加密流程。
+
+### 信封加密边界
+
+- 每条业务凭证/Provider Key 仍使用独立随机 256-bit DEK；凭证正文使用 AES-256-GCM 加密，AAD 绑定 tenantId、connectionId、credentialId、credentialScope 和 ownerUserId。
+- OpenBao Transit 仅负责 DEK wrap/unwrap；OpenBao 不保存凭证正文，数据库保存 Transit ciphertext、OpenBao key ID、key version 及原有 AES-GCM 密文元数据。
+- 传给 Transit 的 associated_data 使用稳定序列化的租户/连接/凭证身份元组，避免 DEK 密文被跨租户、跨连接或跨用户替换。
+- Transit Key 固定使用 aes256-gcm96，必须支持 encrypt/decrypt；禁止导出、明文备份和删除。配置校验拒绝启用 derived 模式或禁用旧版本解密。
+- Key Version 从 Transit ciphertext 的 vault:vN: 前缀提取，并与数据库记录的 key_version 交叉校验。解密由 OpenBao Key Ring 按密文版本选择历史密钥。
+
+### 配置与启动检查
+
+Web/Worker 的可信服务端配置使用 CREDENTIAL_ENCRYPTION_PROVIDER=openbao-transit、OPENBAO_ADDR、OPENBAO_TOKEN、OPENBAO_TRANSIT_MOUNT、OPENBAO_TRANSIT_KEY、OPENBAO_TIMEOUT_MS 和可选 OPENBAO_NAMESPACE。生产地址必须使用 HTTPS；不允许关闭 TLS 校验、URL 内嵌认证信息、查询参数或片段。启动/首次运行时检查 OpenBao 已初始化且未封存，并校验 Transit Key 类型、能力、导出/删除策略及最小解密版本。
+
+本地 LocalDevelopmentKeyEncryption 仅允许 development/test。生产配置缺失、未知 Provider、OpenBao 不可达、Token 无权限、服务封存或 Key 元数据不符合要求时，凭证加密/解密均 fail-closed；不得退回本地密钥、明文、环境变量主密钥或其他凭证。
+
+### 轮换与恢复
+
+1. OpenBao 运维管理员先执行 Transit Key Rotate；新 DEK 包装自动使用最新版本。
+2. 应用读取已保存的 key ID/version，旧版本密文仍由 OpenBao Key Ring 解密。
+3. 对历史记录逐条执行 CredentialService 的 DEK envelope rotation。OpenBao Adapter 优先调用 Transit rewrap，DEK 不离开 OpenBao；跨 Provider 迁移（例如未来 OpenBao → AWS KMS）才通过 KeyEncryptionPort 的 unwrap/wrap 兼容路径。
+4. 轮换任务需可重入，逐条更新密文包装元数据并审计旧/新版本；失败项保留旧包装并重试/人工处理。
+5. 在数据库记录全部迁移并完成恢复验证前，不得提高 min_decryption_version、删除旧 Key Version 或删除 OpenBao Key。
+6. OpenBao 存储/Seal Key 备份与恢复、Unseal/自动解封机制、Token 续期和 ACL 最小权限由部署运维手册执行；这些真实环境演练不能由 Mock 测试替代。
+
+### Provider 可替换性
+
+KeyEncryptionPort 只定义 DEK wrap/unwrap，并可选提供不返回明文的 provider-side rewrap。OpenBao 使用 Transit rewrap；未来 AWS KMS Adapter 可以实现同一 Port，若不支持 provider-side rewrap，则使用受控服务端 unwrap/wrap 兼容路径。数据库只存 provider key ID 和版本，不把 OpenBao 专有类型泄漏到领域层。
+
 ## BE-07 ToolExecutionService 与 REST 执行边界
 
 `ToolExecutionService` 是 MCP、Web Runtime、Worker 可复用的统一应用服务 Port。调用方必须提供服务端构造的 `TenantContext`；服务在执行时重新检查 Context 有效期、当前租户状态和成员关系，并从 PostgreSQL 读取工具当前 active publication 对应的不可变版本。工具发现结果不构成执行授权。
