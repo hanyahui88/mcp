@@ -69,7 +69,8 @@ export async function POST(request: NextRequest) {
   }
 
   const resourceAudience = process.env.MCP_AUTH_RESOURCE_URL;
-  if (!resourceAudience || !assertion.audience.includes(resourceAudience)) {
+  const trustedIssuer = process.env.MCP_AUTH_ISSUER_URL;
+  if (!resourceAudience || !trustedIssuer || assertion.issuer !== new URL(trustedIssuer).toString() || !assertion.audience.includes(resourceAudience)) {
     return NextResponse.json({ error: "OAUTH_AUDIENCE_INVALID" }, { status: 401, headers: { "cache-control": "no-store" } });
   }
 
