@@ -678,7 +678,7 @@ HTTP 422：
 
 **POST /api/v1/tools/confirmations**：申请高风险工具确认挑战。请求仅包含 `toolName` 和按当前发布 Schema 校验的 `arguments`，不接受 `confirmed`、Token 或身份字段。响应返回 `challengeId`、待执行工具名、参数展示值和五分钟过期时间；此请求不授权执行，也不签发 Token。
 
-**POST /api/v1/tools/confirmations/{challengeId}/approve**：用户在确认界面核对工具和参数后，通过独立同源 POST 明确批准。服务端重新校验 Session、租户成员、挑战所有者、过期时间及当前 active publication/版本；批准成功才返回一次性 `confirmationToken`。Token 使用随机不透明值，数据库只保存 SHA-256 摘要，客户端应立即将其用于对应的工具执行请求，不得写入持久化日志。
+**POST /api/v1/tools/confirmations/{challengeId}/approve**：用户在确认界面核对工具和参数后，通过独立同源 POST 明确批准。服务端重新校验 Session、租户成员、挑战所有者、过期时间及当前 active publication/版本；批准成功才返回一次性 `confirmationToken`。Token 使用随机不透明值，数据库只保存 SHA-256 摘要，并通过部分唯一索引禁止摘要重复；客户端应立即将其用于对应的工具执行请求，不得写入持久化日志。
 
 执行服务消费 Token 时核对 tenant/user/tool/version/argumentsHash，并在 PostgreSQL 行锁事务内原子迁移 `issued → consumed`。重复消费、并发重放、参数或版本变化、跨租户/用户使用及过期均拒绝。挑战表启用并强制 RLS。
 
