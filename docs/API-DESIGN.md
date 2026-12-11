@@ -689,3 +689,19 @@ HTTP 422：
 请求 JSON 字段：`issuer`、`subject`、`clientId`、`tokenId`（JWT jti）、`audience[]`、`scopes[]`、`expiresAt`（Unix 秒）、`requiredScopes[]`。不接受 `tenantId` 或 `userId`。Web 重新检查配置的 Issuer/Resource、已有 issuer+subject 用户映射、授权记录中的 jti SHA-256、Client ID、授权撤销/到期、授权 Scope、Client 状态，并重新查询当前租户成员关系和租户状态。租户 ID 只能从有效 OAuth 授权记录读取。
 
 成功响应返回最小化 `context`（tenantId、userId、issuer、platformSubject、scopes、requestId、expiresAt）及成员角色；所有响应 `Cache-Control: no-store`。失败返回稳定错误码，绝不回显 Token、签名或数据库细节。HMAC Secret 必须至少 32 字节；生产内部 URL 必须 HTTPS。
+
+### 4.7 MCP 内部 SaaS Tool Action（私有接口）
+
+POST /api/internal/mcp/tool-action：仅供 MCP Server 调用，不是浏览器或外部 MCP Client API。Header 与 resolve-context 一致：x-mcp-internal-timestamp、x-mcp-internal-nonce、x-mcp-internal-signature。HMAC-SHA256 签名覆盖 timestamp、nonce、HTTP method、固定 Path 和原始 Body SHA-256；时钟窗口 60 秒，Nonce 通过 PostgreSQL 唯一摘要原子消费并强制 RLS。请求不得携带原始 OAuth Bearer Token。
+
+请求公共字段 context：tenantId、userId、issuer、platformSubject、clientId、authorizationId、scopes[]、requestId、expiresAt（Unix 毫秒）。这些字段只能来自 MCP OAuth Gateway 的 Web 响应并由 MCP 内部 HMAC 保护；Web 仍重新验证授权记录和租户成员，不能只信任上下文快照。
+
+Action 请求：
+
+- 执行：{ "context": {...}, "action": "execute", "command": { "toolName": "crm.lookup_customer", "arguments": {}, "idempotencyKey": "optional", "confirmationToken": "optional-one-time-token" } }
+- 申请确认：{ "context": {...}, "action": "request_confirmation", "command": { "toolName": "crm.update_customer", "arguments": {} } }
+- 批准确认：{ "context": {...}, "action": "approve_confirmation", "challengeId": "uuid" }
+
+成功响应分别为统一 ToolExecutionResult、确认挑战（challengeId/toolName/参数/expiry）或一次性 confirmationToken。所有响应 Cache-Control: no-store。错误状态包含 400 参数无效、401 内部签名/Nonce/上下文无效、403 OAuth 授权或成员失效、409/501 执行策略错误、502/503 上游或凭证基础设施失败。错误响应只返回稳定错误码，不返回签名、Token、凭证或上游正文。
+
+MCP Server 注册 saas_tool_execute、saas_tool_request_confirmation、saas_tool_approve_confirmation 三个协议工具。所有 Handler 从请求级 AsyncLocalStorage 读取可信 TenantContext；模型只能提供工具名和业务参数。高风险 Token 通过内部签名请求传输，由 Web ToolExecutionService 原子消费；不能由 MCP 侧自行校验或消费。
