@@ -64,6 +64,20 @@
       "when": 1796960000003,
       "tag": "0008_be06_tool_registry",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796960000004,
+      "tag": "0009_tool_confirmations",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796960000005,
+      "tag": "0010_mcp_internal_request_nonces",
+      "breakpoints": true
     }
   ]
 }
