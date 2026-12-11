@@ -159,14 +159,17 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
     assert.ok(newOwner);
     assert.equal(tenantAMemberships.filter((membership) => membership?.role === "owner").length, 1);
     assert.equal(tenantAMemberships.find((membership) => membership?.userId === userA)?.role, "admin");
+    const newOwnerMember = (await tenantRepository.listMembers(tenantA, userA))
+      .find((member) => member.userId === newOwner.userId);
+    assert.ok(newOwnerMember);
 
     // Admin 不能移除 Owner、不能发出 Admin 邀请；最后一位 Owner 不可被移除。
     await assert.rejects(
-      tenantRepository.removeMember(tenantA, newOwner.id, userA),
+      tenantRepository.removeMember(tenantA, newOwnerMember.memberId, userA),
       /AUTHORIZATION_DENIED/
     );
     await assert.rejects(
-      tenantRepository.removeMember(tenantA, newOwner.id, newOwner.userId),
+      tenantRepository.removeMember(tenantA, newOwnerMember.memberId, newOwner.userId),
       /LAST_OWNER_PROTECTED/
     );
     const adminInvitation = await tenantRepository.createInvitation({
