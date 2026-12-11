@@ -228,7 +228,7 @@
 - **验收标准：** 凭证创建/替换/验证/撤销状态正确；加密上下文绑定租户和凭证身份；密钥轮换有版本和恢复策略。
 - **测试要求：** 加解密、篡改检测、KMS 不可用、权限矩阵、回退矩阵、日志/响应不泄密、凭证替换并发。
 - **前置依赖任务：** BE-03、DB-04。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 已实现 ToolExecutionService、当前发布版本读取、租户成员二次授权、JSON Schema 参数校验、可信连接/凭证解析、REST Connector 执行、结果脱敏、审计、幂等记录和 Web Session API。高风险确认 Token 的签发/消费实现、MCP Server OAuth principal 到 TenantContext 的网关接入、Worker/独立 Runtime 生产注入、Adapter handler 注册、生产 KMS（BE-05）及 PostgreSQL 集成验收仍待完成。
 
 #### SEC-01：Connector 网络安全与 SSRF 防护
 
@@ -255,7 +255,7 @@
 - **验收标准：** 工具生命周期状态合法；按授权上下文返回可发现工具；跨租户工具不可见。
 - **测试要求：** 发布状态机、版本不可变、namespace 冲突、平台/租户作用域和授权过滤。
 - **前置依赖任务：** BE-03、DB-04。
-- **当前状态：** [进行中] Tool Registry、平台管理员可信授权、租户 Owner/Admin 管理、版本快照与发布历史、RLS 权限过滤及数据库不可变约束均已实现；PR #36 全部 Required CI Gate、Lint、类型检查、回归测试、迁移、Workspace 构建、依赖审计和 Docker 构建通过，等待合并。
+- **当前状态：** [x] 已完成并通过验收；Tool Registry、平台管理员可信授权、租户 Owner/Admin 管理、版本快照与发布历史、RLS 权限过滤及数据库不可变约束已实现；PR #36 已合并至 main，合并前全部 Required CI Gate、Lint、类型检查、回归测试、迁移、Workspace 构建、依赖审计和 Docker 构建通过。
 
 #### BE-07：统一 ToolExecutionService 与 REST Tool 执行引擎
 
