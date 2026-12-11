@@ -176,6 +176,39 @@ Web 登录入口位于 `/api/auth/login`，回调为 `/api/auth/callback`，会�
 
 自动化覆盖：`tests/be-05-credentials.test.ts` 验证加解密、AAD 绑定、篡改检测、KMS 故障关闭、本地适配器生产禁用，以及个人/共享凭证回退矩阵。
 
+
+## BE-05 生产凭证加密：OpenBao Transit
+
+SaaS Web/Worker 的业务 Token 和 Provider Key 使用信封加密。专用配置模板为 deploy/env/web-worker.env.example；这些变量只注入可信 Web/Worker 进程，绝不能注入 MCP Server。生产配置必须设置：
+
+- CREDENTIAL_ENCRYPTION_PROVIDER=openbao-transit
+- OPENBAO_ADDR=https://...（生产强制 HTTPS）
+- OPENBAO_TOKEN（由部署 Secret Manager 注入，不提交仓库）
+- OPENBAO_TRANSIT_MOUNT=transit
+- OPENBAO_TRANSIT_KEY=mcp-credentials
+- OPENBAO_TIMEOUT_MS=5000
+- 可选 OPENBAO_NAMESPACE
+
+OpenBao Transit 需预先启用，并创建专用 aes256-gcm96 Key。根目录 .env.example 是 MCP Server 环境模板，不包含 OpenBao Token。Key 必须支持加密和解密，关闭导出、明文备份和删除；保留历史 Key Version 的解密能力。应用启动/首次装配时检查 OpenBao 未封存且 Key 配置符合安全要求。应用 Token 仅授予指定 Key 的 encrypt、decrypt、rewrap 和读取 Key 元数据权限；Rotate 权限应由单独运维身份持有，不授予普通应用 Token。
+
+应用只把每条凭证的随机 DEK 交给 Transit 包装；凭证正文始终由应用 AES-256-GCM 加密。Transit ciphertext、Key ID 和 Key Version 与凭证密文元数据一起存储。Transit ciphertext 版本前缀必须与数据库 key_version 一致；关联数据绑定 tenantId、connectionId、credentialId、scope 和 ownerUserId。
+
+轮换步骤：运维身份执行 Transit Key Rotate；随后通过受控凭证轮换任务对历史 DEK 包装执行 Transit Rewrap；新加密自动使用最新 Key Version，旧版本在迁移完成前必须可解密。所有记录迁移并验证恢复前，不得提高最小解密版本或删除旧版本。未来切换 AWS KMS 通过新增 KeyEncryptionPort Adapter 完成，不改变 CredentialService。
+
+生产配置缺失、Token 权限不足、OpenBao 不可用/封存、TLS 校验失败、Key 元数据不符合要求或密文版本不一致时，凭证读写必须 fail-closed。生产禁止使用 CREDENTIAL_MASTER_KEY_BASE64 或 LocalDevelopmentKeyEncryption 作为回退。
+
+
+OpenBao 初始化示例（由运维身份执行，应用启动不会自动创建或修改 Key）：
+
+~~~bash
+bao secrets enable -path=transit transit
+bao write -f transit/keys/mcp-credentials type=aes256-gcm96 derived=false exportable=false allow_plaintext_backup=false deletion_allowed=false
+bao policy write mcp-credentials-app deploy/openbao/mcp-credentials-app-policy.hcl
+bao policy write mcp-credentials-operator deploy/openbao/mcp-credentials-operator-policy.hcl
+~~~
+
+Web/Worker 使用应用策略签发的独立 Token；Rotate 权限仅分配给受控运维身份。若 Transit mount 或 key 名称不同，需同步调整 HCL policy 路径和运行时环境变量。生产部署还应配置 OpenBao TLS、HA/存储备份、Seal/Unseal 恢复、Token TTL/续期与告警。
+
 ## BE-07 统一工具执行
 
 - 统一执行应用服务位于 `apps/web/src/modules/tools/execution`，实现 Core 的 `ToolExecutionService` Port；Web Runtime/API、MCP Server 或 Worker 只能将可信服务端 `TenantContext` 交给该服务，不能自行读取凭证或直接请求业务系统。
