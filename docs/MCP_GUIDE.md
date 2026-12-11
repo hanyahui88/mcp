@@ -209,3 +209,6 @@ Web 登录入口位于 `/api/auth/login`，回调为 `/api/auth/callback`，会�
 - GET `/api/v1/tasks/{taskId}` 查询创建者任务状态；POST `/api/v1/tasks/{taskId}/cancel` 请求取消。Worker 轮询 PostgreSQL 任务状态并把 AbortSignal 贯穿 Connector；取消无法撤销已完成的上游副作用。
 - 异步高风险工具（riskLevel=high 或 confirmationPolicy.required=true）当前 fail-closed，不允许排队；需使用在线 Elicitation/确认 Token 执行。
 - ToolAdapterRegistry 已注册 `rest-http`，Adapter 仍通过 SEC-01 Connector 进行 DNS/SSRF/重定向/超时/响应大小约束；未知 adapterKey 拒绝执行。
+
+
+集成测试环境变量：`BE07_TEST_DATABASE_URL`（已执行 migrations 的隔离 PostgreSQL）、`BE07_TEST_REDIS_URL`（隔离 Redis）、`BE07_UPSTREAM_BASE_URL` 与 `BE07_UPSTREAM_SUCCESS_PATH`；可选配置 `BE07_UPSTREAM_AUTH_FAIL_PATH`、`BE07_UPSTREAM_RATE_LIMIT_PATH`、`BE07_UPSTREAM_TIMEOUT_PATH` 覆盖上游错误场景。未配置的外部依赖测试会明确 skip，不应将 skip 误报为集成验证通过。
