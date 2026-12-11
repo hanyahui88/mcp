@@ -22,7 +22,10 @@ export class TenantContextFactory {
   constructor(private readonly tenants: TenantRepository) {}
 
   async create(session: PlatformSession, tenantId: string, requestId: string): Promise<TenantContext> {
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(tenantId)) {\n      throw new TenantAccessError("VALIDATION_FAILED", 400);\n    }\n    const membership = await this.tenants.resolveMembership(session.userId, tenantId);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(tenantId)) {
+      throw new TenantAccessError("VALIDATION_FAILED", 400);
+    }
+    const membership = await this.tenants.resolveMembership(session.userId, tenantId);
     if (!membership) throw new TenantAccessError("TENANT_MEMBERSHIP_REQUIRED", 403);
     if (membership.tenantStatus !== "active" || membership.membershipStatus !== "active") {
       throw new TenantAccessError("TENANT_ACCESS_SUSPENDED", 403);
@@ -45,7 +48,14 @@ export class TenantService {
     if (!name || name.length > 160 || !slugPattern.test(slug)) {
       throw new TenantAccessError("VALIDATION_FAILED", 400);
     }
-    try {\n      return await this.tenants.createTenant({ id: randomUUID(), userId: input.userId, name, slug });\n    } catch (error) {\n      if (error && typeof error === "object" && "code" in error && error.code === "23505") {\n        throw new TenantAccessError("TENANT_SLUG_TAKEN", 409);\n      }\n      throw error;\n    }
+    try {
+      return await this.tenants.createTenant({ id: randomUUID(), userId: input.userId, name, slug });
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === "23505") {
+        throw new TenantAccessError("TENANT_SLUG_TAKEN", 409);
+      }
+      throw error;
+    }
   }
 
   list(userId: string) { return this.tenants.listForUser(userId); }
@@ -59,7 +69,7 @@ export class TenantService {
 
   async listMembers(session: PlatformSession, tenantId: string, requestId: string) {
     await this.authorize(session, tenantId, requestId);
-    return this.tenants.listMembers(tenantId);
+    return this.tenants.listMembers(tenantId, session.userId);
   }
 
   async changeRole(session: PlatformSession, tenantId: string, memberId: string, role: "owner" | "admin" | "member", requestId: string) {
@@ -72,12 +82,6 @@ export class TenantService {
   async removeMember(session: PlatformSession, tenantId: string, memberId: string, requestId: string) {
     const { actor } = await this.authorize(session, tenantId, requestId);
     if (actor.role !== "owner" && actor.role !== "admin") throw new TenantAccessError("AUTHORIZATION_DENIED", 403);
-    const members = await this.tenants.listMembers(tenantId);
-    const target = members.find((member) => member.memberId === memberId);
-    if (!target) throw new TenantAccessError("TENANT_MEMBER_NOT_FOUND", 404);
-    if (actor.role === "admin" && (target.role !== "member" || target.userId === session.userId)) {
-      throw new TenantAccessError("AUTHORIZATION_DENIED", 403);
-    }
     return this.tenants.removeMember(tenantId, memberId, session.userId);
   }
 
@@ -91,11 +95,19 @@ export class TenantService {
       throw new TenantAccessError("VALIDATION_FAILED", 400);
     }
     const token = randomBytes(32).toString("base64url");
-    const invitation = await this.tenants.createInvitation({
-      tenantId, email: normalizedEmail, role,
-      tokenHash: createHash("sha256").update(token).digest(),
-      invitedBy: session.userId, expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
-    });
+    let invitation;
+    try {
+      invitation = await this.tenants.createInvitation({
+        tenantId, email: normalizedEmail, role,
+        tokenHash: createHash("sha256").update(token).digest(),
+        invitedBy: session.userId, expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+      });
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === "23505") {
+        throw new TenantAccessError("TENANT_INVITATION_PENDING", 409);
+      }
+      throw error;
+    }
     // 明文邀请 Token 仅在创建响应中返回一次；数据库只保存 SHA-256 哈希。
     return { ...invitation, token };
   }
