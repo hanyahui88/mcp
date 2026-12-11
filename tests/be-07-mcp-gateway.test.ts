@@ -146,7 +146,7 @@ test("BE-07 MCP tool action gateway signs the TenantContext and confirmation tok
   const timestamp = headers.get("x-mcp-internal-timestamp")!;
   const nonce = headers.get("x-mcp-internal-nonce")!;
   const bodyHash = createHash("sha256").update(body, "utf8").digest("hex");
-  const canonical = [timestamp, nonce, "POST", "/api/internal/mcp/tool-action", bodyHash].join("\\n");
+  const canonical = [timestamp, nonce, "POST", "/api/internal/mcp/tool-action", bodyHash].join("\n");
   const expected = createHmac("sha256", secret).update(canonical, "utf8").digest("hex");
   assert.equal(headers.get("x-mcp-internal-signature"), expected);
 });
