@@ -5,6 +5,7 @@ import {
 } from "@mcp/database";
 import type { PlatformSession } from "../identity/identity-service.js";
 import { TenantAccessError, TenantService } from "../tenant/tenant-service.js";
+import { chooseCredential } from "./credential-resolver.js";
 import {
   decryptCredential, encryptCredential, type CredentialKeyContext,
   type KeyEncryptionPort
@@ -147,13 +148,11 @@ export class CredentialService {
     session: PlatformSession, tenantId: string, connectionId: string, credentialId: string, requestId: string
   ) {
     if (!UUID.test(connectionId) || !UUID.test(credentialId)) fail("VALIDATION_FAILED", 400);
-    const { actor } = await this.authorize(session, tenantId, requestId, true);
+    const { actor } = await this.authorize(session, tenantId, requestId);
     const result = await this.repository(tenantId, async (credentials, _connections, audit) => {
-      const [current] = await credentials.listForConnection(connectionId);
-      const target = current && current.id === credentialId ? current
-        : (await credentials.listForConnection(connectionId)).find((item) => item.id === credentialId);
+      const target = (await credentials.listForConnection(connectionId)).find((item) => item.id === credentialId);
       if (!target) return null;
-      if (target.credentialScope === "personal" && target.ownerUserId !== actor.userId &&
+      if ((target.credentialScope === "tenant_shared" || target.ownerUserId !== actor.userId) &&
           actor.role !== "owner" && actor.role !== "admin") fail("AUTHORIZATION_DENIED", 403);
       const revoked = await credentials.revokeCredential(credentialId);
       await audit.append({
@@ -182,16 +181,19 @@ export class CredentialService {
       const [connection] = await connections.getById(connectionId);
       if (!connection || connection.status !== "active") fail("CONNECTION_NOT_FOUND", 404);
       const [personal] = await credentials.findLatestPersonal(connectionId, actor.userId);
-      if (personal) {
-        if (personal.status !== "active") fail("PERSONAL_CREDENTIAL_UNAVAILABLE", 409);
-        if (personal.expiresAt && personal.expiresAt.getTime() <= Date.now()) fail("PERSONAL_CREDENTIAL_EXPIRED", 409);
-        return { connection, credential: personal };
+      if (personal?.status === "active") {
+        const binding = await credentials.hasActivePersonalBinding(connectionId, actor.userId, personal.id);
+        if (!binding.length) fail("PERSONAL_CREDENTIAL_UNAVAILABLE", 409);
       }
-      if (connection.fallbackPolicy !== "user_then_tenant_shared") fail("CREDENTIAL_NOT_CONFIGURED", 409);
       const [shared] = await credentials.findActiveShared(connectionId);
-      if (!shared) fail("CREDENTIAL_NOT_CONFIGURED", 409);
-      if (shared.expiresAt && shared.expiresAt.getTime() <= Date.now()) fail("SHARED_CREDENTIAL_EXPIRED", 409);
-      return { connection, credential: shared };
+      try {
+        return { connection, credential: chooseCredential(personal ?? null, shared ?? null, connection.fallbackPolicy) };
+      } catch (error) {
+        if (error && typeof error === "object" && "code" in error && typeof error.code === "string") {
+          fail(error.code, 409);
+        }
+        throw error;
+      }
     });
     const record = selected.credential;
     const context = keyContext({
