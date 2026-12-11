@@ -18,7 +18,6 @@ export interface McpTenantContext {
 export function createInternalTenantContextResolver(options: {
   webApiUrl: string;
   hmacSecret: string;
-  resourceAudience: string;
   fetchImpl?: typeof fetch;
 }) {
   const secret = Buffer.from(options.hmacSecret, "utf8");
