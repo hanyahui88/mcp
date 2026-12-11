@@ -1,6 +1,6 @@
 import type {
   Connector, ConnectorAuthContext, ConnectorHttpMethod, ConnectorResponse, TenantContext
-} from "@mcp/core";
+} from "../../../packages/core/dist/index.js";
 
 export interface RestToolExecutionConfig {
   readonly method: string;
