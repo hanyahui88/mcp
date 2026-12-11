@@ -153,7 +153,7 @@ export class ConnectionService {
     if (!Number.isSafeInteger(expectedVersion) || Number(expectedVersion) < 1) fail("VALIDATION_FAILED", 400);
     const { configVersion: _version, ...patch } = record;
     const input = validateConnectionInput(patch, true);
-    const update: Record<string, unknown> = { ...input };
+    const update = { ...input };
     if (input.baseUrl) update.baseUrl = await this.validateBaseUrl(input.baseUrl);
     // 操作者由 Session 决定；不接受请求体中的 createdBy/updatedBy。
     void actor;
