@@ -28,6 +28,55 @@ function redisOptions(value: string) {
   };
 }
 
+test("BE-07 unit: tenant scheduler paginates with bounded concurrency and isolates tenant failures", async () => {
+  const pages: Array<Array<{ id: string }>> = [
+    [{ id: "tenant-a" }, { id: "tenant-b" }],
+    [{ id: "tenant-c" }],
+    []
+  ];
+  const tenantDirectoryDatabase = {
+    db: {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            orderBy: () => ({
+              limit: async () => pages.shift() ?? []
+            })
+          })
+        })
+      })
+    }
+  } as never;
+  const businessDatabase = {} as never;
+  let active = 0;
+  let maxActive = 0;
+  const seen: string[] = [];
+
+  const result = await runStaleTaskReclaimerSweep({
+    tenantDirectoryDatabase,
+    businessDatabase,
+    staleBefore: new Date(),
+    tenantPageSize: 2,
+    tenantConcurrency: 2,
+    taskLimitPerTenant: 10,
+    reclaimTenant: async ({ tenantId }) => {
+      seen.push(tenantId);
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      active -= 1;
+      if (tenantId === "tenant-b") throw new Error("fixture tenant failure");
+      return { scanned: 1, requeued: 1, interrupted: 0 };
+    }
+  });
+
+  assert.deepEqual(seen.sort(), ["tenant-a", "tenant-b", "tenant-c"]);
+  assert.equal(maxActive, 2, "scheduler should honor tenant concurrency");
+  assert.deepEqual(result, {
+    tenantsScanned: 3, tasksScanned: 2, requeued: 2, interrupted: 0, failedTenants: 1
+  });
+});
+
 const databaseUrl = process.env.BE07_TEST_DATABASE_URL;
 const tenantSchedulerDatabaseUrl = process.env.BE07_TENANT_SCHEDULER_DATABASE_URL;
 test("BE-07 PostgreSQL integration: Outbox rows obey tenant RLS", { skip: !databaseUrl }, async () => {
