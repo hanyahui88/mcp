@@ -3,6 +3,10 @@ import { IdentityService } from "@/modules/identity/identity-service";
 import { OidcProviderAdapter, parseOidcConfig } from "@/modules/identity/oidc-provider";
 import { ConnectionService } from "@/modules/connections/connection-service";
 import { SecureHttpConnector } from "../../../../adapters/rest/dist/index.js";
+import { CredentialEncryptionError, LocalDevelopmentKeyEncryption, type KeyEncryptionPort } from "@/modules/credentials/credential-crypto";
+import { CredentialService } from "@/modules/credentials/credential-service";
+import { ConnectorCredentialValidator } from "@/modules/credentials/connector-credential-validator";
+import { ToolExecutionService } from "@/modules/tools/execution/tool-execution-service";
 
 type OidcRuntime = {
   oidc: OidcProviderAdapter;
@@ -11,7 +15,7 @@ type OidcRuntime = {
 
 let oidcRuntime: OidcRuntime | undefined;
 let databaseConnection: ReturnType<typeof createDatabase> | undefined;
-let secureConnector: SecureHttpConnector | undefined;
+let secureConnector: SecureHttpConnector | undefined;\nlet toolExecutionService: ToolExecutionService | undefined;\nlet credentialKeyEncryption: KeyEncryptionPort | undefined;
 
 function getOidcRuntime(): OidcRuntime {
   // 延迟初始化：构建阶段不读取密钥或发起外部请求；同一 Web 进程复用 Discovery/JWKS 缓存。
@@ -70,5 +74,55 @@ export async function withConnectionRuntime<T>(
   return fn({
     identity: new IdentityService(new IdentityRepository(db), new UserSessionRepository(db), config),
     connections: new ConnectionService(db, tenants, secureConnector)
+  });
+}
+
+function getCredentialKeyEncryption(): KeyEncryptionPort {
+  if (credentialKeyEncryption) return credentialKeyEncryption;
+  const encoded = process.env.CREDENTIAL_MASTER_KEY_BASE64;
+  if (process.env.NODE_ENV !== "production" && encoded) {
+    const key = Buffer.from(encoded, "base64");
+    try {
+      credentialKeyEncryption = new LocalDevelopmentKeyEncryption(key);
+    } finally {
+      key.fill(0);
+    }
+    return credentialKeyEncryption;
+  }
+  // BE-05 生产 KMS Adapter 尚未验收；凭证型工具 fail-closed，绝不回退本地/环境明文密钥。
+  credentialKeyEncryption = {
+    async wrapKey() { throw new CredentialEncryptionError("KEY_UNAVAILABLE"); },
+    async unwrapKey() { throw new CredentialEncryptionError("KEY_UNAVAILABLE"); }
+  };
+  return credentialKeyEncryption;
+}
+
+/** SaaS Tool 执行与管理端共享同一数据库池、CredentialService 和 SEC-01 Connector。 */
+export async function withToolExecutionRuntime<T>(
+  fn: (runtime: {
+    identity: IdentityService;
+    tenants: TenantRepository;
+    toolExecution: ToolExecutionService;
+  }) => Promise<T>
+): Promise<T> {
+  const { config } = getOidcRuntime();
+  const db = getDatabase();
+  const tenants = new TenantRepository(db);
+  secureConnector ??= new SecureHttpConnector();
+  toolExecutionService ??= new ToolExecutionService(
+    db,
+    tenants,
+    new CredentialService(
+      db,
+      tenants,
+      getCredentialKeyEncryption(),
+      new ConnectorCredentialValidator(secureConnector)
+    ),
+    secureConnector
+  );
+  return fn({
+    identity: new IdentityService(new IdentityRepository(db), new UserSessionRepository(db), config),
+    tenants,
+    toolExecution: toolExecutionService
   });
 }
