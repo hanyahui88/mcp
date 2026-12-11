@@ -132,7 +132,7 @@ export class ToolExecutionService implements ToolExecutionServicePort {
 
       if (policyEnabled) {
         if (!command.idempotencyKey) fail("IDEMPOTENCY_KEY_REQUIRED", 400);
-        idempotencyScope = `tool:${selected.tool.id}:version:${selected.version.id}`;
+        idempotencyScope = `tool:${selected.tool.id}:version:${selected.version.id}:user:${context.userId}`;
         const existing = await this.readIdempotency(context, idempotencyScope, command.idempotencyKey);
         if (existing) {
           if (existing.requestHash !== requestHash) fail("IDEMPOTENCY_KEY_CONFLICT", 409);
@@ -217,6 +217,11 @@ export class ToolExecutionService implements ToolExecutionServicePort {
         : error instanceof ToolExecutionAuthorizationError ? new ToolExecutionServiceError(error.code, error.status)
         : error instanceof ToolInputValidationError ? new ToolExecutionServiceError(error.code, 400)
         : error instanceof CredentialServiceError ? new ToolExecutionServiceError(error.code, error.status)
+        : error && typeof error === "object" && "code" in error &&
+          ["KEY_UNAVAILABLE", "DECRYPTION_FAILED", "INVALID_CIPHERTEXT"].includes(String(error.code))
+          ? new ToolExecutionServiceError("CREDENTIAL_KEY_UNAVAILABLE", 503)
+        : error instanceof Error && error.message === "Credential is empty"
+          ? new ToolExecutionServiceError("CREDENTIAL_INVALID", 409)
         : error instanceof RestToolAdapterError ? new ToolExecutionServiceError(error.code, 400)
         : error instanceof Error && error.name === "ZodError" ? new ToolExecutionServiceError("TOOL_COMMAND_INVALID", 400)
         : connectorFailure(error);
