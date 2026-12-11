@@ -3,6 +3,20 @@ import { createDatabase, tenants, type DatabaseConnection } from "@mcp/database"
 import { logger } from "@mcp/observability";
 import { reclaimStaleToolExecutionTasks } from "./stale-task-reclaimer.js";
 
+function integerSetting(
+  explicit: number | undefined,
+  envName: string,
+  fallback: number,
+  minimum: number,
+  maximum: number
+): number {
+  const raw = explicit ?? (process.env[envName] === undefined ? fallback : Number(process.env[envName]));
+  if (!Number.isSafeInteger(raw) || raw < minimum || raw > maximum) {
+    throw new Error(`${envName} must be an integer between ${minimum} and ${maximum}`);
+  }
+  return raw;
+}
+
 export interface StaleTaskReclaimerSweepOptions {
   /** 跨租户目录连接；必须是只对 tenants(id,status) 有 SELECT 权限的专用账号。 */
   tenantDirectoryDatabase: DatabaseConnection;
@@ -105,14 +119,11 @@ export async function startStaleTaskReclaimerScheduler(options: {
   }
   if (!databaseUrl) throw new Error("DATABASE_URL is required for stale task scheduler");
 
-  const pollIntervalMs = options.pollIntervalMs ?? 60_000;
-  const staleAfterMs = options.staleAfterMs ?? 5 * 60_000;
-  if (!Number.isSafeInteger(pollIntervalMs) || pollIntervalMs < 5_000 || pollIntervalMs > 300_000) {
-    throw new Error("STALE_TASK_RECLAIMER_POLL_INTERVAL_MS must be between 5000 and 300000");
-  }
-  if (!Number.isSafeInteger(staleAfterMs) || staleAfterMs < 60_000 || staleAfterMs > 3_600_000) {
-    throw new Error("STALE_TASK_RECLAIMER_STALE_AFTER_MS must be between 60000 and 3600000");
-  }
+  const pollIntervalMs = integerSetting(options.pollIntervalMs, "STALE_TASK_RECLAIMER_POLL_INTERVAL_MS", 60_000, 5_000, 300_000);
+  const staleAfterMs = integerSetting(options.staleAfterMs, "STALE_TASK_RECLAIMER_STALE_AFTER_MS", 5 * 60_000, 60_000, 3_600_000);
+  const tenantPageSize = integerSetting(options.tenantPageSize, "STALE_TASK_TENANT_PAGE_SIZE", 250, 1, 1_000);
+  const tenantConcurrency = integerSetting(options.tenantConcurrency, "STALE_TASK_TENANT_CONCURRENCY", 5, 1, 50);
+  const taskLimitPerTenant = integerSetting(options.taskLimitPerTenant, "STALE_TASK_LIMIT_PER_TENANT", 100, 1, 500);
 
   const tenantDirectoryDatabase = createDatabase({
     ...process.env,
@@ -124,7 +135,7 @@ export async function startStaleTaskReclaimerScheduler(options: {
     businessDatabase = createDatabase({
       ...process.env,
       DATABASE_URL: databaseUrl,
-      DB_POOL_MAX: String(Math.min(20, (options.tenantConcurrency ?? 5) + 2))
+      DB_POOL_MAX: String(Math.min(20, tenantConcurrency + 2))
     });
   } catch (error) {
     await tenantDirectoryDatabase.close();
@@ -154,9 +165,9 @@ export async function startStaleTaskReclaimerScheduler(options: {
           tenantDirectoryDatabase,
           businessDatabase,
           staleBefore: new Date(Date.now() - staleAfterMs),
-          tenantPageSize: options.tenantPageSize,
-          tenantConcurrency: options.tenantConcurrency,
-          taskLimitPerTenant: options.taskLimitPerTenant
+          tenantPageSize,
+          tenantConcurrency,
+          taskLimitPerTenant
         });
       } catch (error) {
         logger.error("stale task reclaimer sweep failed", {
@@ -171,7 +182,7 @@ export async function startStaleTaskReclaimerScheduler(options: {
   logger.info("stale task reclaimer scheduler started", {
     pollIntervalMs,
     staleAfterMs,
-    tenantConcurrency: options.tenantConcurrency ?? 5
+    tenantConcurrency
   });
 
   return {
