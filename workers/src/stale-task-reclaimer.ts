@@ -71,7 +71,7 @@ export async function reclaimStaleToolExecutionTasks(options: {
             eq(tasks.tenantId, tenantId),
             eq(tasks.status, "running")
           )).returning();
-          if (!updatedTask) continue;
+          if (!updatedTask) throw new Error("STALE_TASK_REQUEUE_TRANSITION_FAILED");
 
           await tx.insert(outboxEvents).values({
             id: randomUUID(),
@@ -88,7 +88,7 @@ export async function reclaimStaleToolExecutionTasks(options: {
         } else {
           // 有执行标记，或缺少可证明安全的 attempt：结果不确定，绝不自动重放。
           if (attempt) {
-            await tx.update(taskAttempts).set({
+            const [closedAttempt] = await tx.update(taskAttempts).set({
               status: "interrupted",
               finishedAt: now,
               errorCode: "WORKER_CRASH_OUTCOME_UNKNOWN",
@@ -97,9 +97,10 @@ export async function reclaimStaleToolExecutionTasks(options: {
               eq(taskAttempts.id, attempt.id),
               eq(taskAttempts.tenantId, tenantId),
               eq(taskAttempts.status, "running")
-            ));
+            )).returning({ id: taskAttempts.id });
+            if (!closedAttempt) throw new Error("STALE_TASK_ATTEMPT_INTERRUPT_FAILED");
           }
-          await tx.update(tasks).set({
+          const [updatedTask] = await tx.update(tasks).set({
             status: "interrupted",
             completedAt: now,
             updatedAt: now,
@@ -109,7 +110,8 @@ export async function reclaimStaleToolExecutionTasks(options: {
             eq(tasks.id, task.id),
             eq(tasks.tenantId, tenantId),
             eq(tasks.status, "running")
-          ));
+          )).returning({ id: tasks.id });
+          if (!updatedTask) throw new Error("STALE_TASK_INTERRUPT_TRANSITION_FAILED");
           interrupted += 1;
         }
       }
