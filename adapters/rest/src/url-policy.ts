@@ -20,7 +20,7 @@ export const defaultDnsResolver: DnsResolver = async (hostname) => {
 
 export function validateDestinationUrl(url: URL, allowedPorts: readonly number[]): void {
   if (url.protocol !== "https:") throw new ConnectorError("UNSAFE_PROTOCOL", "Only HTTPS destinations are allowed");
-  if (!url.hostname || url.username || url.password || url.hash) {
+  if (!url.hostname || url.hostname.endsWith(".") || url.username || url.password || url.hash) {
     throw new ConnectorError("INVALID_URL", "Connector URL is invalid");
   }
   const port = url.port ? Number(url.port) : 443;
