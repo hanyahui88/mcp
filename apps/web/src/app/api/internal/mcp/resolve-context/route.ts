@@ -91,13 +91,21 @@ export async function POST(request: NextRequest) {
         status: 403, headers: { "cache-control": "no-store" }
       });
 
-      const authorization = await mcpPrincipals.findActiveAuthorization({
-        userId: user.userId,
-        issuer: assertion.issuer,
-        clientId: assertion.clientId,
-        resourceAudience,
-        jtiHash: createHash("sha256").update(assertion.tokenId, "utf8").digest()
-      });
+      // 先由 user-context 读取用户当前有效租户，再逐租户在 tenant RLS 下查授权记录；
+      // 不为跨租户授权查询增加绕过 RLS 的查询路径。
+      const memberships = await tenants.listForUser(user.userId);
+      let authorization: Awaited<ReturnType<typeof mcpPrincipals.findActiveAuthorization>> = null;
+      for (const membership of memberships) {
+        authorization = await mcpPrincipals.findActiveAuthorization({
+          tenantId: membership.tenantId,
+          userId: user.userId,
+          issuer: assertion.issuer,
+          clientId: assertion.clientId,
+          resourceAudience,
+          jtiHash: createHash("sha256").update(assertion.tokenId, "utf8").digest()
+        });
+        if (authorization) break;
+      }
       if (!authorization) return NextResponse.json({ error: "MCP_AUTHORIZATION_REVOKED_OR_UNKNOWN" }, {
         status: 403, headers: { "cache-control": "no-store" }
       });
