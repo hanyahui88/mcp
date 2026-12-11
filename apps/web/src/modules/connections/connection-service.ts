@@ -5,7 +5,7 @@ import {
   TenantRepository,
   withTenantContext
 } from "@mcp/database";
-import { ConnectorError, validateConnectorBaseUrl } from "../../../../../adapters/rest/src/index.js";
+import { ConnectorError, validateConnectorBaseUrl } from "../../../../../adapters/rest/dist/index.js";
 import type { PlatformSession } from "../identity/identity-service.js";
 import { TenantAccessError, TenantService } from "../tenant/tenant-service";
 
