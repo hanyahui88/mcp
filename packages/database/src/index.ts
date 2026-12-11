@@ -5,7 +5,7 @@ export type { DatabaseConfig } from "./config.js";
 export { sql } from "drizzle-orm";
 export { runMigrations } from "./migrations.js";
 export type { MigrationOptions } from "./migrations.js";
-export { InvalidTenantContextError, InvalidUserContextError, validateTenantId, withTenantContext, withUserContext } from "./tenant-context.js";
+export { InvalidTenantContextError, InvalidUserContextError, validateTenantId, withTenantContext, withUserContext, withPlatformAdminContext } from "./tenant-context.js";
 export type { TenantTransaction } from "./tenant-context.js";
 export {
   assertTenantExists,
