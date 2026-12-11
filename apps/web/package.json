@@ -16,7 +16,8 @@
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "@mcp/database": "workspace:*",
-    "@mcp/core": "workspace:*"
+    "@mcp/core": "workspace:*",
+    "@mcp/contracts": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "24.19.4",
