@@ -13,6 +13,16 @@ CREATE TABLE platform_admins (
 --> statement-breakpoint
 COMMENT ON TABLE platform_admins IS '平台管理员授权清单；只允许受控运维角色授予或撤销，应用角色只能读取本人记录。';
 --> statement-breakpoint
+COMMENT ON COLUMN platform_admins.user_id IS '平台管理员用户标识；UUID 主键；仅由受控运维流程写入。';
+--> statement-breakpoint
+COMMENT ON COLUMN platform_admins.granted_by IS '授予管理员权限的操作者用户标识；UUID；系统初始化授权时可为空。';
+--> statement-breakpoint
+COMMENT ON COLUMN platform_admins.status IS '管理员授权状态；active / revoked；默认 active。';
+--> statement-breakpoint
+COMMENT ON COLUMN platform_admins.granted_at IS '管理员权限授予时间；带时区时间戳；UTC。';
+--> statement-breakpoint
+COMMENT ON COLUMN platform_admins.revoked_at IS '管理员权限撤销时间；带时区时间戳；active 状态时为空。';
+--> statement-breakpoint
 ALTER TABLE platform_admins ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 ALTER TABLE platform_admins FORCE ROW LEVEL SECURITY;
@@ -55,6 +65,12 @@ CREATE TABLE platform_tool_namespaces (
   namespace varchar(100) PRIMARY KEY,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+--> statement-breakpoint
+COMMENT ON TABLE platform_tool_namespaces IS '平台保留命名空间清单；命名空间标识公开，写入仅限平台管理员。';
+--> statement-breakpoint
+COMMENT ON COLUMN platform_tool_namespaces.namespace IS '平台保留命名空间；最多 100 个字符；登记后不自动释放。';
+--> statement-breakpoint
+COMMENT ON COLUMN platform_tool_namespaces.created_at IS '命名空间首次保留时间；带时区时间戳；UTC。';
 --> statement-breakpoint
 INSERT INTO platform_tool_namespaces(namespace)
   SELECT DISTINCT namespace FROM tools WHERE owner_scope='platform'
