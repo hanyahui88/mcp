@@ -1,2 +1,4 @@
-/** Worker 进程的共享应用服务装配入口；具体 BullMQ 消费循环由 TASK-02 接入。 */
+/** Worker 进程的共享应用服务与 BullMQ 消费入口。 */
 export { createWorkerToolExecutionRuntime } from "./tool-execution-runtime.js";
+export { startToolExecutionWorker, TOOL_EXECUTION_QUEUE } from "./tool-execution-consumer.js";
+export type { ToolExecutionJobData } from "./tool-execution-consumer.js";
