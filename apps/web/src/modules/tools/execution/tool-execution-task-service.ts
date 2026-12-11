@@ -20,7 +20,7 @@ export class ToolExecutionTaskService {
 
   async enqueue(context: TenantContext, rawCommand: ToolExecutionCommand): Promise<{
     taskId: string;
-    status: "queued";
+    status: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
     reused: boolean;
   }> {
     const command = ToolExecutionCommandSchema.parse(rawCommand);
@@ -62,7 +62,12 @@ export class ToolExecutionTaskService {
           throw new ToolExecutionTaskError("IDEMPOTENCY_KEY_CONFLICT", 409);
         }
         if (existing[0].resourceType === "task" && existing[0].resourceId) {
-          return { taskId: existing[0].resourceId, status: "queued", reused: true };
+          const [existingTask] = await new TaskRepository(transaction, context.tenantId)
+            .getById(existing[0].resourceId);
+          if (existingTask) {
+            return { taskId: existingTask.id, status: existingTask.status as
+              "queued" | "running" | "succeeded" | "failed" | "cancelled" | "expired", reused: true };
+          }
         }
         throw new ToolExecutionTaskError("IDEMPOTENCY_IN_PROGRESS", 409);
       }
