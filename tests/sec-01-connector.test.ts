@@ -85,7 +85,7 @@ test("DNS answers are all checked and mixed public/private answers are rejected"
 test("DNS resolution is bounded by the request deadline", async () => {
   const connector = new SecureHttpConnector({
     timeoutMs: 250,
-    resolver: async () => new Promise(() => {}),
+    resolver: async () => new Promise<never>(() => {}),
     transport: async () => ok()
   });
   await assert.rejects(
@@ -230,7 +230,7 @@ test("tenant rate limits and concurrency queue are enforced", async () => {
     resolver: publicResolver,
     maxConcurrency: 1,
     maxQueuedRequests: 0,
-    transport: async () => new Promise((resolve) => { finish = resolve; })
+    transport: async () => new Promise<TransportResponse>((resolve) => { finish = resolve; })
   });
   const first = concurrent.request(context, request());
   await new Promise((resolve) => setImmediate(resolve));
