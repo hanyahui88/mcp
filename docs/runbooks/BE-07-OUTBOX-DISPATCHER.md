@@ -50,7 +50,7 @@ Outbox Relay 使用独立连接池（最大 2 个连接）。Redis Job payload �
 
 ## 4. Worker 崩溃与 stale task 回收
 
-Worker 进程异常退出后，任务可能保持 `running`。由具备该租户 TenantContext 的调度器按租户调用 `reclaimStaleToolExecutionTasks`；建议周期为 1 分钟，默认只回收 `started_at` 早于 5 分钟的任务。调用方应从受信任的租户调度上下文提供 tenantId，不得让客户端传入任意 tenantId，也不得给该回收器使用 BYPASSRLS 数据库账号。
+Worker 进程异常退出后，任务可能保持 `running`。由具备该租户 TenantContext 的调度器按租户调用 `reclaimStaleToolExecutionTasks`；建议周期为 1 分钟，默认只回收 `updated_at`（Worker 心跳）早于 5 分钟的任务。Worker 执行期间每 500ms 刷新心跳，避免长耗时上游请求被误判为崩溃。调用方应从受信任的租户调度上下文提供 tenantId，不得让客户端传入任意 tenantId，也不得给该回收器使用 BYPASSRLS 数据库账号。
 
 回收规则：
 
