@@ -47,3 +47,17 @@ Outbox Relay 使用独立连接池（最大 2 个连接）。Redis Job payload �
 - 不要手工修改 tasks 终态；PostgreSQL tasks 状态是用户查询的权威状态。
 - 取消是 best-effort。上游已提交的写操作无法通过取消任务回滚。
 - 定期轮换 OUTBOX_DATABASE_URL 凭证；轮换后确认旧角色会话被终止。
+
+## 4. Worker 崩溃与 stale task 回收
+
+Worker 进程异常退出后，任务可能保持 `running`。由具备该租户 TenantContext 的调度器按租户调用 `reclaimStaleToolExecutionTasks`；建议周期为 1 分钟，默认只回收 `started_at` 早于 5 分钟的任务。调用方应从受信任的租户调度上下文提供 tenantId，不得让客户端传入任意 tenantId，也不得给该回收器使用 BYPASSRLS 数据库账号。
+
+回收规则：
+
+- 当前 running attempt 的 `execution_started_at IS NULL`：证明尚未越过上游执行边界。将旧 attempt 标记为 `interrupted`，任务恢复为 `queued`，并在同一租户事务内写入新的 Outbox 事件。新事件携带递增的 `attemptNumber`，Relay 使用新的稳定 BullMQ jobId（例如 `task-<id>-attempt-2`）；同一代重复投递仍只对应一个逻辑 Job。
+- `execution_started_at IS NOT NULL`：上游调用可能已产生副作用，任务和 attempt 均标记为 `interrupted`，错误码为 `TOOL_EXECUTION_OUTCOME_UNKNOWN`，不创建 Outbox 事件、不自动重放。必须先向上游核对业务结果，再由具备权限的人工流程决定后续动作。
+- 找不到 running attempt 时按不确定状态处理，不自动重放。
+
+并发回收通过任务行 `FOR UPDATE SKIP LOCKED` 与状态条件更新实现；任务状态变更、attempt 关闭和 Outbox 写入在同一 PostgreSQL 事务内提交。安全重排队与 Outbox 发布仍是至少一次投递，Worker 依靠 PostgreSQL 原子领取和 attemptNumber 保持执行代数可审计。
+
+监控 `interrupted` 任务数量及最老任务年龄，并对持续未核对的 `TOOL_EXECUTION_OUTCOME_UNKNOWN` 告警。不要将 `interrupted` 任务直接批量改回 `queued`。
