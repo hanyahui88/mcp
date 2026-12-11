@@ -1,0 +1,31 @@
+name: BE-07 Bun lockfile sync
+
+on:
+  push:
+    branches:
+      - feat/be-07-tool-execution
+    paths:
+      - "package.json"
+      - "bun.lock"
+      - "workers/package.json"
+      - ".github/workflows/be07-lockfile-sync.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  generate-lockfile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Regenerate Bun lockfile without installing workspace packages
+        run: bun install --lockfile-only
+      - uses: actions/upload-artifact@v4
+        with:
+          name: be07-bun-lockfile
+          path: bun.lock
+          if-no-files-found: error
+          retention-days: 3
