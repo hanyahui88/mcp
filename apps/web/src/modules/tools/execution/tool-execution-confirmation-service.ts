@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { TenantContext, ToolExecutionConfirmationPort } from "@mcp/core";
 import {
-  ToolConfirmationRepository, ToolRepository, type Database, TenantRepository, withTenantContext
+  AuditLogRepository, ToolConfirmationRepository, ToolRepository, type Database, TenantRepository, withTenantContext
 } from "@mcp/database";
 import { ToolExecutionAuthorizer } from "./tool-execution-authorizer.js";
 import { hashToolArguments, validateToolArguments } from "./tool-input-validator.js";
@@ -57,6 +57,7 @@ export class ToolExecutionConfirmationService implements ToolExecutionConfirmati
       return {
         toolId: definition.tool.id,
         toolVersionId: definition.version.id,
+        argumentsValue,
         argumentsHash: hashToolArguments({
           toolId: definition.tool.id, versionId: definition.version.id, arguments: argumentsValue
         }),
@@ -76,12 +77,17 @@ export class ToolExecutionConfirmationService implements ToolExecutionConfirmati
         expiresAt: prepared.expiresAt
       });
       if (!created) fail("TOOL_CONFIRMATION_CREATE_FAILED", 503);
+      await new AuditLogRepository(tx, context.tenantId).append({
+        actorType: "user", actorUserId: context.userId, action: "tool.confirmation.request",
+        resourceType: "tool", resourceId: prepared.toolId, outcome: "success", requestId: context.requestId,
+        metadata: { challengeId, toolVersionId: prepared.toolVersionId }
+      });
     });
 
     return {
       challengeId,
       toolName: command.toolName,
-      arguments: command.arguments,
+      arguments: prepared.argumentsValue,
       expiresAt: prepared.expiresAt.toISOString()
     };
   }
@@ -105,7 +111,13 @@ export class ToolExecutionConfirmationService implements ToolExecutionConfirmati
         fail("TOOL_CONFIRMATION_STALE", 409);
       }
       const [updated] = await repository.issue(challenge.id, context.userId, tokenHash);
-      return Boolean(updated);
+      if (!updated) return false;
+      await new AuditLogRepository(tx, context.tenantId).append({
+        actorType: "user", actorUserId: context.userId, action: "tool.confirmation.approve",
+        resourceType: "tool", resourceId: challenge.toolId, outcome: "success", requestId: context.requestId,
+        metadata: { challengeId: challenge.id, toolVersionId: challenge.toolVersionId }
+      });
+      return true;
     });
     if (!issued) fail("TOOL_CONFIRMATION_INVALID_OR_EXPIRED", 403);
     return { confirmationToken: token, expiresInSeconds: Math.floor(CONFIRMATION_TTL_MS / 1000) };
@@ -137,7 +149,13 @@ export class ToolExecutionConfirmationService implements ToolExecutionConfirmati
         toolVersionId: input.toolVersionId,
         argumentsHash: input.argumentsHash
       });
-      return Boolean(consumed);
+      if (!consumed) return false;
+      await new AuditLogRepository(tx, input.context.tenantId).append({
+        actorType: "user", actorUserId: input.context.userId, action: "tool.confirmation.consume",
+        resourceType: "tool", resourceId: input.toolId, outcome: "success", requestId: input.context.requestId,
+        metadata: { challengeId: challenge.id, toolVersionId: input.toolVersionId }
+      });
+      return true;
     });
   }
 }
