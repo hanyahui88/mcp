@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import type { McpTenantContext } from "./internal-gateway.js";
 
 const TOOL_ACTION_PATH = "/api/internal/mcp/tool-action";
-const REQUEST_TIMEOUT_MS = 30_000;
+const REQUEST_TIMEOUT_MS = 70_000;
 
 export type McpToolAction =
   | { action: "execute"; command: { toolName: string; arguments: Record<string, unknown>; idempotencyKey?: string; confirmationToken?: string } }
