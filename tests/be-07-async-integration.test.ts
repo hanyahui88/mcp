@@ -8,6 +8,7 @@ import { and, eq } from "drizzle-orm";
 import { createDatabase, idempotencyRecords, outboxEvents, withTenantContext } from "../packages/database/src/index.js";
 import { createTenantContext } from "../packages/core/src/tenant-context.js";
 import { SecureHttpConnector } from "../adapters/rest/dist/index.js";
+import { redactToolOutput } from "../apps/web/src/modules/tools/execution/tool-execution-service.js";
 
 function redisOptions(value: string) {
   const url = new URL(value);
@@ -235,5 +236,17 @@ test("BE-07 real upstream integration: SecureHttpConnector reaches configured te
       baseUrl: upstreamBaseUrl!, path: timeoutPath, method: "GET", timeoutMs: 250
     }), (error: unknown) => error instanceof Error && error.name === "ConnectorError" &&
       "code" in error && error.code === "TIMEOUT");
+  }
+  const redactionPath = process.env.BE07_UPSTREAM_REDACTION_PATH;
+  if (redactionPath) {
+    const redactionResponse = await connector.request(context, {
+      baseUrl: upstreamBaseUrl!, path: redactionPath, method: "GET", timeoutMs: 10_000,
+      maxResponseBytes: 256_000, headers: { accept: "application/json" }
+    });
+    assert.ok(redactionResponse.status >= 200 && redactionResponse.status < 300);
+    const raw = JSON.parse(new TextDecoder().decode(redactionResponse.body));
+    const redacted = redactToolOutput(raw);
+    assert.doesNotMatch(JSON.stringify(redacted), /upstream-secret-value/i);
+    assert.match(JSON.stringify(redacted), /\\[REDACTED\\]/);
   }
 });
