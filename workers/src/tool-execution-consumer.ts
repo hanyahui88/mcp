@@ -62,6 +62,18 @@ async function processToolExecutionJob(
   if (parsed.data.confirmationToken) throw new Error("TOOL_TASK_CONFIRMATION_TOKEN_NOT_QUEUEABLE");
 
   const context = restoreTrustedContext(job.data);
+  const authorization = await runtime.mcpPrincipals.findActiveAuthorizationById({
+    tenantId: context.tenantId,
+    userId: context.userId,
+    authorizationId: context.authorizationId!,
+    clientId: context.clientId!,
+    issuer: context.issuer
+  });
+  if (!authorization || !authorization.scopes.includes("tools:call") ||
+      authorization.expiresAt.getTime() <= Date.now()) {
+    throw new Error("TOOL_TASK_OAUTH_AUTHORIZATION_REVOKED_OR_EXPIRED");
+  }
+
   logger.info("tool execution task started", {
     jobId: job.id,
     tenantId: context.tenantId,
