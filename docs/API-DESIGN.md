@@ -584,3 +584,38 @@ HTTP 422：
 6. 与本文示例和错误码一致的契约测试。
 
 本文中的 UUID、时间和域名均为示例值，不代表真实资源。示例契约在实现前仍需与具体业务规则评审确认。
+
+
+### 10.8 租户、成员、角色与邀请（BE-03）
+
+所有接口使用 OIDC Web Session Cookie `mcp_session` 认证。租户 ID 只用于资源定位；服务端必须从 Session 得到 userId，再通过 DB-03 的用户级 RLS 查询当前 active 成员关系。请求体禁止传入 userId、tenantId、role（除明确的成员角色操作外）或 TenantContext。成功/错误响应均设置 `Cache-Control: no-store`。
+
+**GET /api/v1/tenants**：无 Body/Query。返回当前用户的 active 租户：
+
+~~~json
+{ "items": [{ "tenantId": "uuid", "tenantName": "Acme", "tenantSlug": "acme", "tenantStatus": "active", "userId": "uuid", "role": "owner", "membershipStatus": "active" }] }
+~~~
+
+**POST /api/v1/tenants**：仅允许 `name`（string，1–160 字符）和 `slug`（string，规范化小写，匹配 `[a-z0-9][a-z0-9-]{0,78}[a-z0-9]`；最短 3 字符）两个字段。服务端生成 UUID，并在同一数据库事务中创建 Tenant 与首位 active Owner。成功 201：
+
+~~~json
+{ "tenant": { "id": "uuid", "name": "Acme", "slug": "acme", "status": "active" } }
+~~~
+
+**POST /api/v1/tenants/{tenantId}/switch**：无 Body。必须重新查询当前用户的 active membership 和 active tenant；成功 200 并设置 HttpOnly、SameSite=Lax、生产环境 Secure 的 `mcp_tenant_id` Cookie。该 Cookie 仅是 UI 选择状态，不是授权凭证；后续请求仍必须重验成员关系。
+
+**GET /api/v1/tenants/{tenantId}/members**：Owner/Admin/Member 均可读取当前租户 active 成员；返回 `memberId,userId,displayName,role,status,joinedAt,createdAt`。
+
+**PATCH /api/v1/tenants/{tenantId}/members/{memberId}**：仅 Owner。Body 严格只允许 `{ "role": "owner" | "admin" | "member" }`。Owner 转让在一个事务内锁定 Tenant 行，原 Owner 降为 Admin，目标 active 成员升为 Owner；禁止自我转让和并发产生多个不一致的转让结果。成功返回更新后的成员摘要。
+
+**DELETE /api/v1/tenants/{tenantId}/members/{memberId}**：Owner 可移除任意非最后 Owner 成员；Admin 仅可移除其他 Member；Member 不可移除成员。移除采用状态更新 `removed`，不物理删除。最后一个 active Owner 受数据库事务行锁保护，返回 409 `LAST_OWNER_PROTECTED`。
+
+**POST /api/v1/tenants/{tenantId}/invitations**：Owner 可邀请 Admin/Member；Admin 只能邀请 Member。Body 严格为 `{ "email": "user@example.com", "role": "admin" | "member" }`。邀请有效期 7 天；返回的随机 Token 只展示一次，数据库只保存 SHA-256 哈希。成功 201：
+
+~~~json
+{ "invitation": { "id": "uuid", "role": "member", "expiresAt": "2027-01-01T00:00:00.000Z", "token": "one-time-random-token" } }
+~~~
+
+**POST /api/v1/tenants/{tenantId}/invitations/{invitationId}/revoke**：Owner/Admin 可撤销未接受邀请；成功 200。**POST /api/v1/invitations/accept**：当前登录用户必须具有 OIDC 已验证邮箱快照，Body 严格为 `{ "token": "..." }`；服务端按 Token 哈希精确定位邀请，校验邮箱、有效期、未撤销/未接受状态，再在租户事务内原子消费邀请并创建/恢复成员关系。Token 不得写日志。
+
+错误状态：401 `AUTHENTICATION_REQUIRED`；403 `TENANT_MEMBERSHIP_REQUIRED` / `AUTHORIZATION_DENIED` / `VERIFIED_EMAIL_REQUIRED`；404 `TENANT_MEMBER_NOT_FOUND` / `TENANT_INVITATION_INVALID`；409 `TENANT_SLUG_TAKEN` / `LAST_OWNER_PROTECTED` / `OWNER_TRANSFER_REQUIRED` / `ALREADY_OWNER`。不得把数据库错误、SQL 或 Token 写入响应。
