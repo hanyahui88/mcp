@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createTenantContext } from "@mcp/core";
+import { createTenantContext } from "../packages/core/dist/index.js";
 import { SecureHttpConnector } from "../adapters/rest/src/connector.js";
 import { ConnectorError } from "../adapters/rest/src/errors.js";
 import { isPublicAddress } from "../adapters/rest/src/ip-policy.js";
