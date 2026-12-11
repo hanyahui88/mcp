@@ -435,6 +435,15 @@ test("BE-07 integration: tenant scheduler discovers active tenants and reclaims 
       });
     });
 
+    await assert.rejects(
+      tenantDirectoryDatabase.db.select({ name: tenants.name }).from(tenants).limit(1),
+      "tenant directory account must not read tenant names"
+    );
+    await assert.rejects(
+      tenantDirectoryDatabase.db.select({ id: tasks.id }).from(tasks).limit(1),
+      "tenant directory account must not read task rows"
+    );
+
     const result = await runStaleTaskReclaimerSweep({
       tenantDirectoryDatabase,
       businessDatabase,
