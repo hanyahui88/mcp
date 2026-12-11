@@ -1,4 +1,4 @@
-export { externalIdentities, tenantInvitations, tenantMembers, tenants, users, userSessions } from "./identity.js";
+export { externalIdentities, platformAdmins, tenantInvitations, tenantMembers, tenants, users, userSessions } from "./identity.js";
 export { businessConnections, connectionCredentials, userCredentialBindings, modelProviderConfigs, modelProviderCredentials, tools, toolVersions, toolPublications, mcpClients, oauthAuthorizations } from "./saas.js";
 
 import { externalIdentities, tenantInvitations, tenantMembers, tenants, users, userSessions } from "./identity.js";
