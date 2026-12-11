@@ -184,7 +184,9 @@ export const toolPublications = pgTable("tool_publications", {
 
 /** 平台保留的 Tool namespace；namespace 本身公开，但只能由 Platform Admin 写入。 */
 export const platformToolNamespaces = pgTable("platform_tool_namespaces", {
+  /** 平台保留命名空间；最多 100 个字符；登记后不自动释放。 */
   namespace: varchar("namespace", { length: 100 }).primaryKey(),
+  /** 命名空间首次保留时间；带时区时间戳；统一使用 UTC。 */
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
