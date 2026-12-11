@@ -326,6 +326,14 @@ MCP Server 不访问数据库、Redis、KMS 或业务凭证。Runtime 不通过 
 
 TenantContext 只能由服务端认证中间件或验证过的内部服务断言构造。内部 API 不能只携带 tenantId/userId；Web 必须验证 MCP Server 服务身份，重新确认 OAuth 授权、租户成员关系和授权状态。
 
+### BE-02 Web OIDC 身份接入落地约束
+
+Web 使用通用 OIDC Provider Adapter；当前不将 Auth0 或其他供应商写死为生产身份平台。登录采用 Authorization Code + PKCE S256，transaction cookie 由服务端 HMAC 签名，回调校验 state 后交换授权码。ID Token 使用 Discovery issuer 和 JWKS 公钥验证，当前只接受 RS256；验证 Issuer、Audience、azp、Nonce、exp、iat、nbf 和 sub。
+
+平台用户映射键为 `issuer + subject`，不得使用 Email 作为身份主键或自动关联条件。Session 使用 256-bit 随机不透明 Cookie，数据库只保存 SHA-256 哈希，并支持服务端撤销。Session 与 OIDC 浏览器身份会话不等同于 MCP OAuth Access Token；MCP Resource Server 必须继续执行独立的 Audience、Scope 和撤销验证。
+
+Next.js 路由：`GET /api/auth/login`、`GET /api/auth/callback`、`GET /api/auth/session`、`POST /api/auth/logout`。本地/CI 使用生成式 RSA 密钥和 Mock OIDC Fetch；不代表真实 Provider 联调或生产可用性。生产 Provider 选型、租户配置和真实 E2E 必须另行验收。
+
 权限顺序：
 
 1. 平台身份有效。

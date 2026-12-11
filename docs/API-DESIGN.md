@@ -70,6 +70,19 @@ HTTP 状态码表达协议层状态；code 表达稳定业务错误。不得所�
 
 以下为建议契约。所有列表支持分页，所有租户接口按当前可信 TenantContext 隔离。
 
+### 4.0 Web OIDC 登录与 Session
+
+| Method | Path | 用途 | 成功/失败状态 |
+|---|---|---|---|
+| GET | /api/auth/login?returnTo=/ | 生成 state/nonce/PKCE S256，设置短期 HttpOnly transaction Cookie 并重定向到 OIDC Provider | 302；Provider 配置不可用时 302 到登录错误页 |
+| GET | /api/auth/callback?code=...&state=... | 验证 transaction Cookie 和 state，交换授权码，验证 ID Token，按 issuer+subject 映射平台用户并创建 Session | 302；验证失败时 302 到通用认证失败页 |
+| GET | /api/auth/session | 验证当前 Session Cookie 并返回当前平台用户摘要 | 200 / 401 / 503 |
+| POST | /api/auth/logout | 撤销当前服务端 Session 并清除浏览器 Cookie | 200 / 503 |
+
+Session Cookie：`mcp_session`，HttpOnly、SameSite=Lax、Path=/；生产环境 Secure。OIDC transaction Cookie：`mcp_oidc_transaction`，HttpOnly、SameSite=Lax、Path=/api/auth/callback、最长 10 分钟。Cookie 中不得存储业务 Token 或模型 Key。Session Cookie 为随机不透明凭证，数据库只存 SHA-256 哈希。
+
+Callback 必须校验 state、nonce、Issuer、RS256 签名、Audience、azp 和时间声明；不能按 Email 自动创建关联或合并现有用户。ID Token 只用于建立平台身份，不得当作 SaaS API 或 MCP Access Token。登录错误响应不回显 Provider 错误详情、授权码或 Token。
+
 ### 4.1 当前用户与租户
 
 | Method | Path | 用途 |
