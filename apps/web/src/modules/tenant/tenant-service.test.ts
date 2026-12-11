@@ -22,6 +22,7 @@ function repository(overrides: Partial<Record<keyof TenantRepository, unknown>> 
     createTenant: async (input: unknown) => input,
     listMembers: async () => [],
     updateMemberRole: async () => ({ id: "member", role: "member" }),
+    transferOwnership: async () => ({ id: "member", userId: "new-owner", role: "owner" }),
     removeMember: async () => ({ id: "member" }),
     createInvitation: async (input: unknown) => input,
     revokeInvitation: async () => ({ id: "invite" }),
@@ -60,6 +61,8 @@ test("only Owner can change member roles; Member cannot invite", async () => {
   const ownerService = new TenantService(repository());
   const changed = await ownerService.changeRole(session, tenantId, "member-1", "admin", "req_123");
   assert.deepEqual(changed, { id: "member", role: "member" });
+  const transferred = await ownerService.changeRole(session, tenantId, "member-2", "owner", "req_124");
+  assert.deepEqual(transferred, { id: "member", userId: "new-owner", role: "owner" });
 
   const memberSession = { ...session, userId: "33333333-3333-4333-8333-333333333333" };
   const memberService = new TenantService(repository({
