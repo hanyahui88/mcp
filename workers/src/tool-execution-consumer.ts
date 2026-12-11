@@ -1,13 +1,20 @@
 import { Worker, type ConnectionOptions, type Job } from "bullmq";
-import { createTenantContext, type ToolExecutionCommand, type ToolExecutionResult } from "@mcp/core";
+import { createTenantContext, type TenantContext, type ToolExecutionCommand, type ToolExecutionResult } from "@mcp/core";
 import { ToolExecutionCommandSchema } from "@mcp/contracts";
+import { TaskRepository, withTenantContext } from "@mcp/database";
 import { logger } from "@mcp/observability";
 import { createWorkerToolExecutionRuntime } from "./tool-execution-runtime.js";
 
 export const TOOL_EXECUTION_QUEUE = "tool-execution";
 
 export interface ToolExecutionJobData {
-  /** 只接受由 Web 服务端签发的租户上下文快照，不接受客户端提交的 tenant/user 字段。 */
+  /** 只包含 Outbox 投递的任务引用；业务参数和身份快照仅从 RLS 保护的 PostgreSQL 任务行读取。 */
+  taskId: string;
+  tenantId: string;
+}
+
+interface StoredTaskInput {
+  command: ToolExecutionCommand;
   context: {
     tenantId: string;
     userId: string;
@@ -19,7 +26,6 @@ export interface ToolExecutionJobData {
     requestId: string;
     expiresAt: number;
   };
-  command: ToolExecutionCommand;
 }
 
 function redisConnection(redisUrl: string): ConnectionOptions {
@@ -41,57 +47,152 @@ function redisConnection(redisUrl: string): ConnectionOptions {
   };
 }
 
-function restoreTrustedContext(data: ToolExecutionJobData) {
-  const context = data.context;
-  if (!context || !Array.isArray(context.scopes) || !context.scopes.includes("tools:call") ||
-      !Number.isSafeInteger(context.expiresAt) || context.expiresAt <= Date.now()) {
+function isStoredTaskInput(value: unknown): value is StoredTaskInput {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const input = value as Record<string, unknown>;
+  if (!input.context || typeof input.context !== "object" || Array.isArray(input.context)) return false;
+  const context = input.context as Record<string, unknown>;
+  return typeof context.tenantId === "string" &&
+    typeof context.userId === "string" &&
+    typeof context.issuer === "string" &&
+    typeof context.platformSubject === "string" &&
+    Array.isArray(context.scopes) && context.scopes.every((scope) => typeof scope === "string") &&
+    typeof context.requestId === "string" &&
+    typeof context.expiresAt === "number" &&
+    input.command !== undefined;
+}
+
+function restoreTrustedContext(input: StoredTaskInput, tenantId: string): TenantContext {
+  if (input.context.tenantId !== tenantId || !Number.isSafeInteger(input.context.expiresAt) ||
+      input.context.expiresAt <= Date.now()) {
     throw new Error("TOOL_TASK_CONTEXT_INVALID_OR_EXPIRED");
   }
-  if (!context.authorizationId || !context.clientId) throw new Error("TOOL_TASK_OAUTH_BINDING_REQUIRED");
-  return createTenantContext(context);
+  if (input.context.authorizationId || input.context.clientId) {
+    if (!input.context.authorizationId || !input.context.clientId ||
+        !input.context.scopes.includes("tools:call")) {
+      throw new Error("TOOL_TASK_OAUTH_BINDING_REQUIRED");
+    }
+  }
+  return createTenantContext(input.context);
 }
+
+const delay = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 async function processToolExecutionJob(
   runtime: Awaited<ReturnType<typeof createWorkerToolExecutionRuntime>>,
   job: Job<ToolExecutionJobData>
 ): Promise<ToolExecutionResult> {
-  const parsed = ToolExecutionCommandSchema.safeParse(job.data?.command);
-  if (!parsed.success) throw new Error("TOOL_TASK_COMMAND_INVALID");
+  const { taskId, tenantId } = job.data ?? {};
+  if (typeof taskId !== "string" || typeof tenantId !== "string") throw new Error("TOOL_TASK_REFERENCE_INVALID");
 
-  // 一次性高风险确认 Token 不允许进入 Redis 持久化队列；高风险执行必须走在线确认链路。
+  const task = await withTenantContext(runtime.database.db, tenantId, async (transaction) => {
+    const [row] = await new TaskRepository(transaction, tenantId).getById(taskId);
+    return row ?? null;
+  });
+  if (!task || task.status !== "queued") {
+    return { isError: true, output: { code: task?.status === "cancelled" ? "TASK_CANCELLED" : "TASK_NOT_QUEUED" } };
+  }
+  if (task.expiresAt && task.expiresAt.getTime() <= Date.now()) {
+    await withTenantContext(runtime.database.db, tenantId, async (transaction) => {
+      await new TaskRepository(transaction, tenantId).cancel(taskId);
+    });
+    return { isError: true, output: { code: "TASK_EXPIRED" } };
+  }
+  if (!isStoredTaskInput(task.input)) throw new Error("TOOL_TASK_PAYLOAD_INVALID");
+
+  const parsed = ToolExecutionCommandSchema.safeParse(task.input.command);
+  if (!parsed.success) throw new Error("TOOL_TASK_COMMAND_INVALID");
   if (parsed.data.confirmationToken) throw new Error("TOOL_TASK_CONFIRMATION_TOKEN_NOT_QUEUEABLE");
 
-  const context = restoreTrustedContext(job.data);
-  const authorization = await runtime.mcpPrincipals.findActiveAuthorizationById({
-    tenantId: context.tenantId,
-    userId: context.userId,
-    authorizationId: context.authorizationId!,
-    clientId: context.clientId!,
-    issuer: context.issuer
-  });
-  if (!authorization || !authorization.scopes.includes("tools:call") ||
-      authorization.expiresAt.getTime() <= Date.now()) {
-    throw new Error("TOOL_TASK_OAUTH_AUTHORIZATION_REVOKED_OR_EXPIRED");
+  const context = restoreTrustedContext(task.input, tenantId);
+  if (context.authorizationId && context.clientId) {
+    const authorization = await withTenantContext(runtime.database.db, tenantId, async (transaction) => {
+      return runtime.mcpPrincipals.findActiveAuthorizationById({
+        tenantId,
+        userId: context.userId,
+        authorizationId: context.authorizationId!,
+        clientId: context.clientId!,
+        issuer: context.issuer
+      });
+    });
+    if (!authorization || !authorization.scopes.includes("tools:call") ||
+        authorization.expiresAt.getTime() <= Date.now()) {
+      throw new Error("TOOL_TASK_OAUTH_AUTHORIZATION_REVOKED_OR_EXPIRED");
+    }
   }
 
+  const [claimed] = await withTenantContext(runtime.database.db, tenantId, async (transaction) =>
+    new TaskRepository(transaction, tenantId).markRunning(taskId));
+  if (!claimed) return { isError: true, output: { code: "TASK_ALREADY_CLAIMED_OR_CANCELLED" } };
+
+  const attemptNumber = Math.max(1, job.attemptsMade + 1);
+  const [attempt] = await withTenantContext(runtime.database.db, tenantId, async (transaction) =>
+    new TaskRepository(transaction, tenantId).createAttempt({
+      id: crypto.randomUUID(),
+      taskId,
+      attemptNumber,
+      workerId: process.env.HOSTNAME ?? "tool-execution-worker",
+      status: "running"
+    }));
+
+  const controller = new AbortController();
+  let monitorStopped = false;
+  const cancellationMonitor = (async () => {
+    while (!monitorStopped && !controller.signal.aborted) {
+      await delay(500);
+      if (monitorStopped || controller.signal.aborted) break;
+      const [current] = await withTenantContext(runtime.database.db, tenantId, async (transaction) =>
+        new TaskRepository(transaction, tenantId).getById(taskId));
+      if (!current || current.status === "cancelled") {
+        controller.abort(new Error("TASK_CANCELLED"));
+        break;
+      }
+    }
+  })();
+
   logger.info("tool execution task started", {
-    jobId: job.id,
-    tenantId: context.tenantId,
-    userId: context.userId,
-    toolName: parsed.data.toolName
+    taskId, jobId: job.id, tenantId, userId: context.userId, toolName: parsed.data.toolName
   });
 
-  const result = await runtime.toolExecution.execute(context, parsed.data);
-  logger.info("tool execution task completed", {
-    jobId: job.id,
-    tenantId: context.tenantId,
-    toolName: parsed.data.toolName,
-    isError: result.isError === true
-  });
-  return result;
+  try {
+    const result = await runtime.toolExecution.execute(context, parsed.data, { signal: controller.signal });
+    monitorStopped = true;
+    await cancellationMonitor;
+    const cancelled = controller.signal.aborted;
+    const status = cancelled ? "cancelled" : result.isError === true ? "failed" : "succeeded";
+    await withTenantContext(runtime.database.db, tenantId, async (transaction) => {
+      const repository = new TaskRepository(transaction, tenantId);
+      await repository.finish(taskId, {
+        status,
+        output: result.output ?? null,
+        ...(result.isError ? { error: { code: "TOOL_EXECUTION_FAILED", message: "Tool execution returned an error" } } : {})
+      });
+      if (attempt) await repository.finishAttempt(attempt.id, status === "succeeded" ? "succeeded" : status === "cancelled" ? "cancelled" : "failed");
+    });
+    logger.info("tool execution task finished", { taskId, tenantId, status });
+    return result;
+  } catch (error) {
+    monitorStopped = true;
+    await cancellationMonitor;
+    const cancelled = controller.signal.aborted ||
+      (error instanceof Error && error.message === "TOOL_EXECUTION_CANCELLED");
+    const code = cancelled ? "TASK_CANCELLED"
+      : error instanceof Error ? error.message.slice(0, 80) : "TOOL_EXECUTION_FAILED";
+    await withTenantContext(runtime.database.db, tenantId, async (transaction) => {
+      const repository = new TaskRepository(transaction, tenantId);
+      await repository.finish(taskId, {
+        status: cancelled ? "cancelled" : "failed",
+        error: { code, message: cancelled ? "Task was cancelled" : "Tool execution failed" }
+      });
+      if (attempt) await repository.finishAttempt(attempt.id, cancelled ? "cancelled" : "failed", {
+        code, message: cancelled ? "Task was cancelled" : "Tool execution failed"
+      });
+    });
+    throw error;
+  }
 }
 
-/** 创建 BullMQ consumer；Worker 与 Web 使用相同 ToolExecutionService/OpenBao/Connector 组合。 */
+/** BullMQ consumer；任务业务状态由 PostgreSQL tasks 表维护，Redis 只传 taskId/tenantId。 */
 export async function startToolExecutionWorker(options: {
   redisUrl?: string;
   concurrency?: number;
@@ -112,16 +213,13 @@ export async function startToolExecutionWorker(options: {
 
   worker.on("completed", (job) => logger.info("tool execution job acknowledged", { jobId: job.id }));
   worker.on("failed", (job, error) => logger.error("tool execution job failed", {
-    jobId: job?.id,
-    errorName: error.name,
-    errorMessage: error.message
+    jobId: job?.id, errorName: error.name
   }));
   worker.on("error", (error) => logger.error("tool execution worker error", { errorName: error.name }));
 
   let closing: Promise<void> | undefined;
   const close = () => {
     closing ??= (async () => {
-      // 先停止领取新任务并等待 active job 完成，再关闭 PostgreSQL 连接池。
       await worker.close();
       await runtime.database.close();
     })();
