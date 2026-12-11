@@ -154,6 +154,61 @@ export class ModelProviderRepository {
       eq(modelProviderCredentials.providerConfigId, providerConfigId)
     ));
   }
+  findLatestPersonalCredential(providerConfigId: string, userId: string) {
+    return this.tx.select().from(modelProviderCredentials).where(and(
+      eq(modelProviderCredentials.tenantId, this.tenantId),
+      eq(modelProviderCredentials.providerConfigId, providerConfigId),
+      eq(modelProviderCredentials.credentialScope, "personal"),
+      eq(modelProviderCredentials.ownerUserId, userId)
+    )).orderBy(desc(modelProviderCredentials.createdAt)).limit(1);
+  }
+  findActiveSharedCredential(providerConfigId: string) {
+    return this.tx.select().from(modelProviderCredentials).where(and(
+      eq(modelProviderCredentials.tenantId, this.tenantId),
+      eq(modelProviderCredentials.providerConfigId, providerConfigId),
+      eq(modelProviderCredentials.credentialScope, "tenant_shared"),
+      eq(modelProviderCredentials.status, "active")
+    )).limit(1);
+  }
+  async replaceActiveCredential(input: Omit<typeof modelProviderCredentials.$inferInsert, "tenantId" | "status">) {
+    const config = await this.tx.select({ id: modelProviderConfigs.id }).from(modelProviderConfigs).where(and(
+      eq(modelProviderConfigs.id, input.providerConfigId), eq(modelProviderConfigs.tenantId, this.tenantId)
+    )).limit(1);
+    if (!config.length) throw new LogicalReferenceNotFoundError("model_provider_credentials.provider_config_id");
+    if (input.credentialScope === "personal") {
+      if (!input.ownerUserId) throw new LogicalReferenceNotFoundError("model_provider_credentials.owner_user_id");
+      await assertUserExists(this.tx, input.ownerUserId);
+    }
+    const ownerCondition = input.credentialScope === "personal"
+      ? eq(modelProviderCredentials.ownerUserId, input.ownerUserId!)
+      : eq(modelProviderCredentials.credentialScope, "tenant_shared");
+    await this.tx.update(modelProviderCredentials).set({
+      status: "revoked", revokedAt: new Date(), updatedAt: new Date()
+    }).where(and(
+      eq(modelProviderCredentials.tenantId, this.tenantId),
+      eq(modelProviderCredentials.providerConfigId, input.providerConfigId),
+      eq(modelProviderCredentials.credentialScope, input.credentialScope),
+      ownerCondition,
+      eq(modelProviderCredentials.status, "active")
+    ));
+    const [created] = await this.tx.insert(modelProviderCredentials).values({
+      ...input, tenantId: this.tenantId, status: "active", lastValidatedAt: new Date()
+    }).returning();
+    return created;
+  }
+  async revokeProviderCredential(id: string) {
+    const [credential] = await this.tx.select().from(modelProviderCredentials).where(and(
+      eq(modelProviderCredentials.id, id), eq(modelProviderCredentials.tenantId, this.tenantId)
+    )).limit(1);
+    if (!credential) return null;
+    const [revoked] = await this.tx.update(modelProviderCredentials).set({
+      status: "revoked", revokedAt: new Date(), updatedAt: new Date()
+    }).where(and(
+      eq(modelProviderCredentials.id, id), eq(modelProviderCredentials.tenantId, this.tenantId),
+      eq(modelProviderCredentials.status, "active")
+    )).returning();
+    return revoked ?? credential;
+  }
   setCredentialStatus(id: string, status: "pending_validation" | "active" | "invalid" | "expired" | "revoked") {
     return this.tx.update(modelProviderCredentials).set({
       status, revokedAt: status === "revoked" ? new Date() : null, updatedAt: new Date()
