@@ -16,6 +16,11 @@ export interface TenantActor {
 }
 
 const slugPattern = /^[a-z0-9][a-z0-9-]{1,78}[a-z0-9]$/;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function requireUuid(value: string) {
+  if (!uuidPattern.test(value)) throw new TenantAccessError("VALIDATION_FAILED", 400);
+}
 
 /** 将 OIDC Session 与数据库当前成员关系合并为可信 TenantContext。 */
 export class TenantContextFactory {
@@ -76,6 +81,7 @@ export class TenantService {
   }
 
   async changeRole(session: PlatformSession, tenantId: string, memberId: string, role: "owner" | "admin" | "member", requestId: string) {
+    requireUuid(memberId);
     const { actor } = await this.authorize(session, tenantId, requestId);
     if (actor.role !== "owner") throw new TenantAccessError("AUTHORIZATION_DENIED", 403);
     if (role === "owner") return this.tenants.transferOwnership(tenantId, memberId, session.userId);
@@ -83,6 +89,7 @@ export class TenantService {
   }
 
   async removeMember(session: PlatformSession, tenantId: string, memberId: string, requestId: string) {
+    requireUuid(memberId);
     const { actor } = await this.authorize(session, tenantId, requestId);
     if (actor.role !== "owner" && actor.role !== "admin") throw new TenantAccessError("AUTHORIZATION_DENIED", 403);
     return this.tenants.removeMember(tenantId, memberId, session.userId);
@@ -116,6 +123,7 @@ export class TenantService {
   }
 
   async revokeInvitation(session: PlatformSession, tenantId: string, invitationId: string, requestId: string) {
+    requireUuid(invitationId);
     const { actor } = await this.authorize(session, tenantId, requestId);
     if (actor.role !== "owner" && actor.role !== "admin") throw new TenantAccessError("AUTHORIZATION_DENIED", 403);
     return this.tenants.revokeInvitation(tenantId, invitationId, session.userId);
