@@ -50,6 +50,36 @@ CREATE POLICY tools_platform_read ON tools FOR SELECT USING (
 --> statement-breakpoint
 COMMENT ON POLICY tools_platform_read ON tools IS '普通租户仅可读取已发布的平台公共工具；Draft 仅平台管理员可见。';
 --> statement-breakpoint
+-- namespace 标识本身公开；独立保留表确保租户无法抢占尚未发布的平台 Draft namespace。
+CREATE TABLE platform_tool_namespaces (
+  namespace varchar(100) PRIMARY KEY,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+--> statement-breakpoint
+INSERT INTO platform_tool_namespaces(namespace)
+  SELECT DISTINCT namespace FROM tools WHERE owner_scope='platform'
+  ON CONFLICT (namespace) DO NOTHING;
+--> statement-breakpoint
+ALTER TABLE platform_tool_namespaces ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE platform_tool_namespaces FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE POLICY platform_tool_namespaces_public_read ON platform_tool_namespaces
+  FOR SELECT USING (true);
+--> statement-breakpoint
+CREATE POLICY platform_tool_namespaces_admin_write ON platform_tool_namespaces
+  FOR ALL
+  USING (EXISTS (
+    SELECT 1 FROM platform_admins pa
+    WHERE pa.user_id = NULLIF(current_setting('app.current_platform_admin_id', true), '')::uuid
+      AND pa.status='active'
+  ))
+  WITH CHECK (EXISTS (
+    SELECT 1 FROM platform_admins pa
+    WHERE pa.user_id = NULLIF(current_setting('app.current_platform_admin_id', true), '')::uuid
+      AND pa.status='active'
+  ));
+--> statement-breakpoint
 CREATE POLICY tool_versions_platform_admin_write ON tool_versions FOR ALL
   USING (
     EXISTS (
@@ -117,24 +147,21 @@ CREATE UNIQUE INDEX tool_publications_one_active_per_tool_uidx
 --> statement-breakpoint
 -- 平台 namespace 在全平台保留；租户不能占用，平台也不能覆盖已有租户 namespace。
 CREATE FUNCTION enforce_tool_namespace_scope() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql AS $
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended(NEW.namespace, 0));
-  IF NEW.owner_scope='tenant' AND EXISTS (
-    SELECT 1 FROM tools t
-    WHERE t.owner_scope='platform' AND t.namespace=NEW.namespace AND t.id IS DISTINCT FROM NEW.id
+  IF NEW.owner_scope='platform' THEN
+    INSERT INTO platform_tool_namespaces(namespace) VALUES (NEW.namespace)
+      ON CONFLICT (namespace) DO NOTHING;
+  ELSIF EXISTS (
+    SELECT 1 FROM platform_tool_namespaces reserved WHERE reserved.namespace=NEW.namespace
   ) THEN
-    RAISE EXCEPTION 'Tool namespace is reserved by platform' USING ERRCODE='23505', CONSTRAINT='tools_namespace_scope_uidx';
-  END IF;
-  IF NEW.owner_scope='platform' AND EXISTS (
-    SELECT 1 FROM tools t
-    WHERE t.owner_scope='tenant' AND t.namespace=NEW.namespace AND t.id IS DISTINCT FROM NEW.id
-  ) THEN
-    RAISE EXCEPTION 'Tool namespace is already used by a tenant' USING ERRCODE='23505', CONSTRAINT='tools_namespace_scope_uidx';
+    RAISE EXCEPTION 'Tool namespace is reserved by platform'
+      USING ERRCODE='23505', CONSTRAINT='tools_namespace_scope_uidx';
   END IF;
   RETURN NEW;
 END;
-$$;
+$;
 --> statement-breakpoint
 CREATE TRIGGER tools_namespace_scope_guard
   BEFORE INSERT OR UPDATE OF owner_scope, namespace ON tools
