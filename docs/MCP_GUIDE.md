@@ -183,7 +183,11 @@ Web 登录入口位于 `/api/auth/login`，回调为 `/api/auth/callback`，会�
 - `toolName` 使用 `namespace.externalName`。参数只包含业务字段，按已发布版本 JSON Schema 校验；模型不能提供身份、连接、凭证、Base URL、Method、Path、URL 或受保护 Header。
 - 执行时重新读取当前有效发布版本和连接配置。连接必须属于当前租户且为 active；REST/OpenAPI 请求由 `RestToolAdapter` 构造并调用 SEC-01 Connector。Adapter 类型当前没有注册业务 handler，执行会 fail-closed 返回 `TOOL_ADAPTER_NOT_REGISTERED`。
 - 非 `none` 认证类型通过 `CredentialService.withResolvedCredentialForContext` 解析凭证；只允许短时 Buffer 回调，认证 Header 仅进入 Connector 的可信 auth 参数。个人凭证失效/过期/撤销/绑定缺失或 KMS 解密失败均不回退共享凭证。
-- 高风险工具和显式要求确认的工具必须提供可信确认 Token。当前确认验证 Port 已定义，但 Web composition 尚未配置签发/消费实现，因此这类调用默认拒绝。
+- 高风险工具和显式要求确认的工具必须经过三段式确认：`POST /api/v1/tools/confirmations` 创建待确认挑战；用户查看工具名称和参数后，通过 `POST /api/v1/tools/confirmations/{challengeId}/approve` 明确批准；批准接口才签发短时不透明 Token，随后由 `POST /api/v1/tools/execute` 提交并消费。
+- 挑战绑定 tenantId、userId、toolId、不可变 toolVersionId 和规范化 argumentsHash；批准时重新读取当前 active publication，版本发生变化则拒绝签发。
+- Token 使用 CSPRNG 生成，数据库只保存 SHA-256 摘要；明文仅在批准响应中返回一次，不能写入日志、审计或数据库。有效期五分钟，挑战和 Token 均受强制 RLS 保护。
+- 消费时在单个 PostgreSQL 事务中按 tenant/user/token 摘要锁定记录，逐项核对工具、版本、参数摘要和过期时间，再通过状态条件更新为 consumed；并发重放只有一次能成功。缺少 Token、错误绑定、过期、撤销/版本变化或重复消费均 fail-closed。
+- 确认挑战和批准接口要求已认证 Web Session、当前租户成员关系及同源 Origin；创建挑战不会签发 Token，只有独立批准请求代表明确用户确认。
 - `idempotencyPolicy.enabled=true` 时必须提交幂等键；记录请求摘要、处理状态和完成响应。失败或处理中重复请求拒绝，不自动重试上游写操作。
 - 结果只返回脱敏后的成功正文或稳定上游错误码；审计记录执行人、工具版本、耗时和状态，不记录 Token、Header、请求/响应正文。
 - 生产 KMS 尚未接入；当前 Web composition 只允许 development/test 下显式配置 `CREDENTIAL_MASTER_KEY_BASE64` 使用本地开发适配器，production 没有回退路径，凭证型工具会 fail-closed。
