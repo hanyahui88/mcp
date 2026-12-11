@@ -168,9 +168,9 @@ Web 登录入口位于 `/api/auth/login`，回调为 `/api/auth/callback`，会�
 - 每条凭证使用独立随机 DEK；DEK 通过 `KeyEncryptionPort` 包装，生产环境必须注入独立于 PostgreSQL 的 KMS/Secret Manager 实现。
 - AES-GCM AAD 绑定 tenantId、connectionId、credentialId、凭证范围和 ownerUserId。跨租户、跨连接、跨用户替换密文或篡改密文都会导致解密失败。
 - `LocalDevelopmentKeyEncryption` 仅供 development/test 使用，构造时拒绝 `NODE_ENV=production`。它不是生产 KMS，也没有生产环境变量回退路径。
-- `CredentialService.setCredential` 在新凭证验证成功后才原子替换旧凭证；个人凭证和租户共享凭证分别维护，个人凭证切换与 `user_credential_bindings` 在同一租户事务中完成。
+- `CredentialService.setCredential` 与 `ProviderCredentialService.setCredential` 分别管理业务 Token 和模型 Provider BYOK Key；新凭证验证成功后才原子替换旧凭证。业务个人凭证切换与 `user_credential_bindings` 在同一租户事务中完成。
 - 个人凭证优先。只有个人凭证记录完全不存在且连接策略为 `user_then_tenant_shared` 时才允许使用租户共享凭证。个人凭证为 invalid / expired / revoked / pending、绑定缺失、解密失败或 KMS 不可用时均拒绝执行，不回退共享凭证。
-- `withResolvedCredential` 只向受信任服务端回调提供短时 Buffer，并在回调结束后清零；普通 API 不应序列化 Repository 密文字段，也不得返回明文。
+- `withResolvedCredential`（业务连接和模型 Provider）只向受信任服务端回调提供短时 Buffer，并在回调结束后清零；普通 API 不应序列化 Repository 密文字段，也不得返回明文。
 - 凭证创建/替换、撤销和验证失败写入租户审计日志；审计 metadata 只包含连接 ID、范围、上游状态码和密钥版本，不包含 Token、API Key、密文或请求正文。
 - `CredentialValidationPort` 是认证验证边界，生产装配必须使用 SEC-01 Connector 实现无副作用探测；不得直接使用 fetch/axios 绕过 Connector。
 
