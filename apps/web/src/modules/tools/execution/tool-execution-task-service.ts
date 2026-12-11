@@ -24,7 +24,8 @@ export class ToolExecutionTaskService {
     reused: boolean;
   }> {
     const command = ToolExecutionCommandSchema.parse(rawCommand);
-    if (!command.idempotencyKey) throw new ToolExecutionTaskError("IDEMPOTENCY_KEY_REQUIRED", 400);
+    const idempotencyKey = command.idempotencyKey;
+    if (!idempotencyKey) throw new ToolExecutionTaskError("IDEMPOTENCY_KEY_REQUIRED", 400);
     // 一次性确认 Token 不允许落库或进入 Redis；高风险工具必须走在线同步确认执行。
     if (command.confirmationToken) throw new ToolExecutionTaskError("TOOL_CONFIRMATION_TOKEN_NOT_QUEUEABLE", 400);
 
@@ -41,13 +42,16 @@ export class ToolExecutionTaskService {
       if (!definition) throw new ToolExecutionTaskError("TOOL_NOT_FOUND_OR_NOT_PUBLISHED", 404);
 
       const { tool, version } = definition;
-      const args = validateToolArguments(version.inputSchema, command.arguments);
-      if (tool.riskLevel === "high" || version.confirmationPolicy.required === true) {
+      const inputSchema = version.inputSchema as Record<string, unknown>;
+      const executionConfig = version.executionConfig as Record<string, unknown>;
+      const confirmationPolicy = version.confirmationPolicy as Record<string, unknown>;
+      const args = validateToolArguments(inputSchema, command.arguments);
+      if (tool.riskLevel === "high" || confirmationPolicy.required === true) {
         throw new ToolExecutionTaskError("ASYNC_HIGH_RISK_CONFIRMATION_UNSUPPORTED", 409);
       }
 
       const connectionId = tool.connectionId ??
-        (typeof version.executionConfig.connectionId === "string" ? version.executionConfig.connectionId : null);
+        (typeof executionConfig.connectionId === "string" ? executionConfig.connectionId : null);
       const requestHash = hashToolArguments({
         toolId: tool.id,
         toolVersionId: version.id,
@@ -55,7 +59,7 @@ export class ToolExecutionTaskService {
       });
       const scope = `tool-task:${tool.id}:version:${version.id}:user:${context.userId}`;
       const idempotency = new IdempotencyRepository(transaction, context.tenantId);
-      const existing = await idempotency.getAny(scope, command.idempotencyKey);
+      const existing = await idempotency.getAny(scope, idempotencyKey);
       const now = Date.now();
       if (existing[0] && existing[0].expiresAt.getTime() > now) {
         if (existing[0].requestHash !== requestHash) {
@@ -115,7 +119,7 @@ export class ToolExecutionTaskService {
       });
 
       if (existing[0]) {
-        const [reset] = await idempotency.resetExpired(scope, command.idempotencyKey, {
+        const [reset] = await idempotency.resetExpired(scope, idempotencyKey, {
           requestHash,
           expiresAt: new Date(now + 24 * 60 * 60 * 1000)
         });
