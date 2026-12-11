@@ -18,7 +18,7 @@
     "runtime:cli": "node dist/runtime/cli.js",
     "runtime:http": "node dist/runtime/http.js",
     "lint": "bunx @biomejs/biome@2.3.8 lint --max-diagnostics=200 apps packages workers src tests scripts/auth01/standard-sdk-client.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.json && bun run build:database && tsc --noEmit -p apps/web/tsconfig.json && tsc --noEmit -p apps/mcp-server/tsconfig.json && tsc --noEmit -p packages/config/tsconfig.json && tsc --noEmit -p packages/contracts/tsconfig.json && tsc --noEmit -p packages/observability/tsconfig.json && tsc --noEmit -p packages/core/tsconfig.json && tsc --noEmit -p workers/tsconfig.json && tsc --noEmit --strict --target ES2022 --module Node16 --moduleResolution Node16 --types node --skipLibCheck scripts/auth01/standard-sdk-client.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json && bun run build:database && bun run --cwd packages/core build && tsc --noEmit -p apps/web/tsconfig.json && tsc --noEmit -p apps/mcp-server/tsconfig.json && tsc --noEmit -p packages/config/tsconfig.json && tsc --noEmit -p packages/contracts/tsconfig.json && tsc --noEmit -p packages/observability/tsconfig.json && tsc --noEmit -p packages/core/tsconfig.json && tsc --noEmit -p workers/tsconfig.json && tsc --noEmit --strict --target ES2022 --module Node16 --moduleResolution Node16 --types node --skipLibCheck scripts/auth01/standard-sdk-client.ts",
     "test:unit": "node --import tsx --test",
     "test": "bun run build && bun run test:unit",
     "build:database": "bun run --cwd packages/database build",

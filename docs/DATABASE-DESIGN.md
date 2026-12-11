@@ -695,3 +695,16 @@ DB-03 已实现 `withTenantContext(database, tenantId, callback)`，通过参数
 - Session 支持 expires_at、revoked_at 和 last_seen_at；注销通过哈希定位并即时撤销。
 - 会话 Token 不写入日志，不在普通 API 响应中返回。
 - OIDC Discovery / JWKS 仅用于服务端；ID Token 限定 RS256 并校验 issuer、audience、azp、nonce、exp、iat、nbf。
+
+
+## BE-03 租户创建与邀请 RLS 扩展
+
+迁移 `0006_tenant_bootstrap_invites.sql` 只增加三条最小权限策略，不创建物理外键：
+
+- `tenants_bootstrap_insert`：创建租户时，要求 `created_by = app.current_user_id`；同时原有租户隔离策略要求新记录 id 与同事务 `app.current_tenant_id` 一致。
+- `tenants_member_self_read`：在尚未选择租户时，只允许用户级上下文读取自己仍为 active 成员的租户，以支持租户列表和切换前授权校验。
+- `tenant_invitations_token_lookup`：邀请接受流程在用户级事务中设置服务端计算的 SHA-256 十六进制哈希，仅能精确查询匹配的邀请；不能枚举邀请或跨租户读取列表。
+
+租户创建必须在同一个事务内设置事务级 `app.current_user_id` 与 `app.current_tenant_id`，写入 Tenant 和首位 Owner。邀请接受分两步：用户上下文按 Token 哈希定位；租户上下文重新校验邀请并原子写入 accepted_at 与成员关系。邀请 Token 原文只在创建响应中出现一次，持久层只保存哈希。
+
+Owner 转让、移除成员均在事务内锁定 Tenant 行，串行化并发 Owner 变更；转让同时更新原 Owner 与新 Owner，避免中间态。移除最后一个 active Owner 返回冲突，Owner 角色不得通过普通邀请授予。所有业务关联仍由应用层校验和 RLS 双重保护，无物理外键。

@@ -38,6 +38,7 @@
       "name": "@mcp/web",
       "version": "1.0.0",
       "dependencies": {
+        "@mcp/core": "workspace:*",
         "@mcp/config": "workspace:*",
         "@mcp/observability": "workspace:*",
         "@mcp/database": "workspace:*",
