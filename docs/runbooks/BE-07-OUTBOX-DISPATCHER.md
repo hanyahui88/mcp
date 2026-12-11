@@ -112,7 +112,7 @@ SELECT * FROM public.tasks LIMIT 1;           -- 应因表权限失败
 
 ## 6. Worker 崩溃与 stale task 回收规则
 
-Worker 执行期间每 500ms 更新任务 `updated_at` 心跳。默认每 60 秒扫描一次，将心跳早于 5 分钟的 `running` 任务视为候选：
+Worker 每 500ms 检查取消/运行状态，每 15 秒更新一次任务 `updated_at` 心跳，避免高并发下过度写入。默认每 60 秒扫描一次，将心跳早于 5 分钟的 `running` 任务视为候选：
 
 - 当前 running attempt 的 `execution_started_at IS NULL`：证明尚未越过上游执行边界。将旧 attempt 标记为 `interrupted`，任务恢复为 `queued`，并在同一租户事务内写入新的 Outbox 事件。新事件携带递增的 `attemptNumber`，Relay 使用新的稳定 BullMQ jobId（例如 `task-<id>-attempt-2`）。
 - `execution_started_at IS NOT NULL`：上游调用可能已产生副作用，任务和 attempt 均标记为 `interrupted`，错误码为 `TOOL_EXECUTION_OUTCOME_UNKNOWN`，不创建 Outbox 事件、不自动重放。必须先向上游核对业务结果，再由具备权限的人工流程决定后续动作。
