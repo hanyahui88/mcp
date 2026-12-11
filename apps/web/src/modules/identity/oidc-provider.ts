@@ -9,7 +9,7 @@ const hash=(v:string)=>createHash("sha256").update(v).digest();
 const equal=(a:string,b:string)=>{const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y)};
 const loopback=(u:URL)=>u.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(u.hostname);
 const safeReturnTo=(value:string):string=>{
- if(!value.startsWith("/")||value.startsWith("//")||value.includes("\\\\")||value.includes("\\0"))return "/";
+ if(!value.startsWith("/")||value.startsWith("//")||value.includes("\\")||value.includes("\0"))return "/";
  try{const target=new URL(value,"https://mcp.invalid");return target.origin==="https://mcp.invalid"?`${target.pathname}${target.search}${target.hash}`:"/"}catch{return "/"}
 };
 
