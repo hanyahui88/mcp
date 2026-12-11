@@ -23,6 +23,7 @@ export function parseOidcConfig(env:NodeJS.ProcessEnv=process.env):OidcConfig {
 export function createOidcTransactionCookie(tx:OidcTransaction,secret:string):string {
  const payload=b64(JSON.stringify(tx));return payload+"."+createHmac("sha256",secret).update(payload).digest("base64url");
 }
+export function assertOidcStateMatches(received:string,expected:string):void { if(!equal(received,expected))throw new OidcProtocolError("OIDC state mismatch") }
 export function readOidcTransactionCookie(value:string,secret:string,now=Date.now()):OidcTransaction {
  const [payload,sig,extra]=value.split(".");if(!payload||!sig||extra)throw new OidcProtocolError("Invalid OIDC transaction cookie");
  const expected=createHmac("sha256",secret).update(payload).digest("base64url");if(!equal(sig,expected))throw new OidcProtocolError("Invalid OIDC transaction signature");
@@ -49,15 +50,15 @@ export class OidcProviderAdapter {
  async verifyIdToken(token:string,nonce:string,now=Math.floor(Date.now()/1000)):Promise<VerifiedIdentityClaims>{
   const p=token.split(".");if(p.length!==3||p.some(x=>!x))throw new OidcProtocolError("Malformed ID Token");let h:Record<string,unknown>,c:Record<string,unknown>;
   try{h=JSON.parse(Buffer.from(p[0]!,"base64url").toString());c=JSON.parse(Buffer.from(p[1]!,"base64url").toString())}catch{throw new OidcProtocolError("Malformed ID Token JSON")}
-  if(h.alg!=="RS256"||typeof h.kid!=="string"||h.crit!==undefined)throw new OidcProtocolError("Unsupported ID Token signing algorithm or header");
-  const keys=await this.getJwks();const jwk=keys.keys.find(k=>k.kid===h.kid&&k.kty==="RSA"&&(k.use===undefined||k.use==="sig")&&(k.alg===undefined||k.alg==="RS256"));if(!jwk)throw new OidcProtocolError("ID Token signing key was not found");
+  if(h.alg!=="RS256"||typeof h.kid!=="string"||h.kid.length>256||h.crit!==undefined||(h.typ!==undefined&&h.typ!=="JWT"))throw new OidcProtocolError("Unsupported ID Token signing algorithm or header");
+  let keys=await this.getJwks();let jwk=keys.keys.find(k=>k.kid===h.kid&&k.kty==="RSA"&&(k.use===undefined||k.use==="sig")&&(k.alg===undefined||k.alg==="RS256"));if(!jwk){this.jwksExpiry=0;keys=await this.getJwks();jwk=keys.keys.find(k=>k.kid===h.kid&&k.kty==="RSA"&&(k.use===undefined||k.use==="sig")&&(k.alg===undefined||k.alg==="RS256"))}if(!jwk)throw new OidcProtocolError("ID Token signing key was not found");
   let key;try{key=createPublicKey({key:jwk as JsonWebKey,format:"jwk"})}catch{throw new OidcProtocolError("Invalid OIDC signing key")}
   if(!verifySignature("RSA-SHA256",Buffer.from(p[0]+"."+p[1]),key,Buffer.from(p[2]!,"base64url")))throw new OidcProtocolError("Invalid ID Token signature");
   const m=await this.getDiscovery();const aud=typeof c.aud==="string"?[c.aud]:Array.isArray(c.aud)&&c.aud.every(x=>typeof x==="string")?c.aud as string[]:[];
   if(c.iss!==m.issuer||!aud.includes(this.config.clientId))throw new OidcProtocolError("ID Token issuer or audience mismatch");
   if((aud.length>1||c.azp!==undefined)&&c.azp!==this.config.clientId)throw new OidcProtocolError("ID Token authorized party mismatch");
   if(typeof c.sub!=="string"||!c.sub||c.sub.length>512)throw new OidcProtocolError("ID Token subject is invalid");
-  if(typeof c.exp!=="number"||c.exp<=now||typeof c.iat!=="number"||c.iat>now+60||(typeof c.nbf==="number"&&c.nbf>now+60))throw new OidcProtocolError("ID Token is expired or not yet valid");
+  if(typeof c.exp!=="number"||c.exp<=now||typeof c.iat!=="number"||c.iat>now+60||(c.nbf!==undefined&&(typeof c.nbf!=="number"||c.nbf>now+60))||(c.auth_time!==undefined&&typeof c.auth_time!=="number"))throw new OidcProtocolError("ID Token is expired or not yet valid");
   if(typeof c.nonce!=="string"||!equal(c.nonce,nonce))throw new OidcProtocolError("ID Token nonce mismatch");
   if(typeof c.auth_time==="number"&&c.auth_time>now+60)throw new OidcProtocolError("ID Token authentication time is invalid");
   return {issuer:m.issuer,subject:c.sub,...(typeof c.email==="string"?{email:c.email}:{}),emailVerified:c.email_verified===true,...(typeof c.name==="string"?{name:c.name}:{})};
