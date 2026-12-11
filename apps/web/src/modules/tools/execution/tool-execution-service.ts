@@ -188,7 +188,9 @@ export class ToolExecutionService implements ToolExecutionServicePort {
             arguments: argumentsValue, connectionTimeoutMs: connection.timeoutMs
           })
         : await this.credentials.withResolvedCredentialForContext(context, connectionId, async (secret) => {
-            const auth = buildCredentialAuthContext(connection.authType, secret);
+            let auth;
+            try { auth = buildCredentialAuthContext(connection.authType, secret); }
+            catch { fail("CREDENTIAL_AUTH_INVALID", 409); }
             return this.rest.execute({
               context, baseUrl: connection.baseUrl,
               config: config as { method: string; path: string; timeoutMs?: number; maxResponseBytes?: number; contentType?: string },
