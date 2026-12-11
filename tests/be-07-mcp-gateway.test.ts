@@ -3,6 +3,7 @@ import { createHash, createHmac, generateKeyPairSync, sign } from "node:crypto";
 import { test } from "node:test";
 import { createAuth0TokenVerifier } from "../apps/mcp-server/src/auth/auth0.js";
 import { createInternalTenantContextResolver } from "../apps/mcp-server/src/auth/internal-gateway.js";
+import { createInternalToolActionClient } from "../apps/mcp-server/src/auth/internal-tool-gateway.js";
 
 const issuer = "https://issuer.example.test/";
 const audience = "https://mcp.example.test";
@@ -72,7 +73,8 @@ test("BE-07 internal gateway signs only verified claims and never forwards the b
           tenantId: "00000000-0000-4000-8000-000000000001",
           userId: "00000000-0000-4000-8000-000000000002",
           issuer, platformSubject: "oidc-subject", scopes: ["tools:call"],
-          requestId: "request-id", expiresAt: Date.now() + 60_000
+          requestId: "request-id", expiresAt: Date.now() + 60_000,
+          authorizationId: "00000000-0000-4000-8000-000000000003", clientId
         }
       }), { status: 200 });
     }
@@ -109,4 +111,42 @@ test("BE-07 internal gateway fails closed when Web denies tenant authorization",
     issuer, subject: "oidc-subject", audience: [audience], scopes: new Set(["tools:call"]),
     expiresAt: Math.floor(Date.now() / 1000) + 300, tokenId: "jti", clientId
   }, ["tools:call"]), /denied/i);
+});
+
+
+test("BE-07 MCP tool action gateway signs the TenantContext and confirmation token without bearer forwarding", async () => {
+  const secret = "test-only-secret-with-at-least-32-bytes";
+  let captured: RequestInit | undefined;
+  const call = createInternalToolActionClient({
+    webApiUrl: "https://web.example.test",
+    hmacSecret: secret,
+    fetchImpl: async (_input, init) => {
+      captured = init;
+      return new Response(JSON.stringify({ output: { ok: true } }), { status: 200 });
+    }
+  });
+  const context = {
+    tenantId: "00000000-0000-4000-8000-000000000001",
+    userId: "00000000-0000-4000-8000-000000000002",
+    issuer, platformSubject: "oidc-subject", scopes: ["tools:call"],
+    requestId: "request-id", expiresAt: Date.now() + 60_000,
+    authorizationId: "00000000-0000-4000-8000-000000000003", clientId
+  };
+  const token = "opaque-confirmation-token-value-0123456789";
+  await call(context, {
+    action: "execute",
+    command: { toolName: "demo.write", arguments: { value: "ok" }, confirmationToken: token }
+  });
+  assert.ok(captured);
+  const headers = new Headers(captured.headers);
+  assert.equal(headers.has("authorization"), false);
+  const body = String(captured.body);
+  assert.equal(body.includes(token), true);
+  assert.equal(body.includes(context.authorizationId), true);
+  const timestamp = headers.get("x-mcp-internal-timestamp")!;
+  const nonce = headers.get("x-mcp-internal-nonce")!;
+  const bodyHash = createHash("sha256").update(body, "utf8").digest("hex");
+  const canonical = [timestamp, nonce, "POST", "/api/internal/mcp/tool-action", bodyHash].join("\\n");
+  const expected = createHmac("sha256", secret).update(canonical, "utf8").digest("hex");
+  assert.equal(headers.get("x-mcp-internal-signature"), expected);
 });
