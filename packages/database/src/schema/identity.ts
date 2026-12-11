@@ -156,7 +156,19 @@ export const tenantInvitations = pgTable(
 );
 
 
-/** Web 登录会话；只保存不透明 Session Token 的 SHA-256 哈希，不保存 Cookie 原文。 */
+/** 平台管理员授权记录；仅由受控运维通道授予或撤销，应用角色只允许本人读取。 */
+export const platformAdmins = pgTable("platform_admins", {
+  userId: uuid("user_id").primaryKey(),
+  grantedBy: uuid("granted_by"),
+  status: varchar("status", { length: 24 }).notNull().default("active"),
+  grantedAt: timestamp("granted_at", { withTimezone: true }).notNull().defaultNow(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true })
+}, (table) => [
+  check("platform_admins_status_check", sql`${table.status} in ('active', 'revoked')`),
+  check("platform_admins_revocation_check", sql`(${table.status} = 'active' and ${table.revokedAt} is null) or (${table.status} = 'revoked' and ${table.revokedAt} is not null)`)
+]);
+
+
 export const userSessions = pgTable("user_sessions", {
   /** 会话记录唯一标识；UUID；由数据库生成。 */
   id: uuid("id").defaultRandom().primaryKey(),
