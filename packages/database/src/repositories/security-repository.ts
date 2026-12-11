@@ -37,6 +37,16 @@ export class ConnectionCredentialRepository {
     )).orderBy(desc(connectionCredentials.createdAt)).limit(1);
   }
 
+  hasActivePersonalBinding(connectionId: string, userId: string, credentialId: string) {
+    return this.tx.select({ id: userCredentialBindings.id }).from(userCredentialBindings).where(and(
+      eq(userCredentialBindings.tenantId, this.tenantId),
+      eq(userCredentialBindings.connectionId, connectionId),
+      eq(userCredentialBindings.userId, userId),
+      eq(userCredentialBindings.credentialId, credentialId),
+      eq(userCredentialBindings.status, "active")
+    )).limit(1);
+  }
+
   findActiveShared(connectionId: string) {
     return this.tx.select().from(connectionCredentials).where(and(
       eq(connectionCredentials.tenantId, this.tenantId),
