@@ -101,6 +101,7 @@ test("BE-05 rotates the Transit key and rewraps ciphertext server-side", async (
       return Response.json({ data: keyData(latest) });
     }
     if (url.endsWith("/keys/mcp-credentials/rotate")) {
+      assert.equal(new Headers(init?.headers).get("x-vault-token"), "operator-token");
       latest += 1;
       return Response.json({ data: {} });
     }
