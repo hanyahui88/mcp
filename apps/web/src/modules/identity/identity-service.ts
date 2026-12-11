@@ -1,10 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { IdentityRepository, UserSessionRepository, VerifiedOidcIdentity } from "@mcp/database";
 import type { OidcConfig } from "./oidc-provider.js";
-export interface PlatformSession {sessionId:string;userId:string;issuer:string;subject:string;displayName:string;emailSnapshot:string|null;expiresAt:Date}
+export interface PlatformSession {sessionId:string;userId:string;issuer:string;subject:string;displayName:string;emailSnapshot:string|null;expiresAt:Date;scopes?:readonly string[]}
 const tokenHash=(token:string)=>createHash("sha256").update(token).digest();
 export class IdentityService {
  constructor(private identities:IdentityRepository,private sessions:UserSessionRepository,private config:OidcConfig){}
+ async findExistingPlatformIdentity(issuer:string,subject:string){return this.identities.findActiveUserByExternalIdentity(issuer,subject)}
  async establishSession(identity:VerifiedOidcIdentity){
   const user=await this.identities.resolveVerifiedIdentity(identity);const token=randomBytes(32).toString("base64url");const expiresAt=new Date(Date.now()+this.config.sessionTtlSeconds*1000);
   const row=await this.sessions.create({userId:user.userId,tokenHash:tokenHash(token),issuer:user.issuer,subject:user.subject,expiresAt});
