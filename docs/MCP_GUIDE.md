@@ -154,3 +154,8 @@ DB-04 现已覆盖任务、任务尝试、文件元数据、幂等记录、事�
 - `ToolExecutionService` 是统一执行应用服务的 Port。MCP Server、Web Runtime 和 Worker 传入可信 TenantContext 与业务工具命令；本阶段只定义接口，不实现授权、凭证解析、Connector、审计或实际执行逻辑。
 - 领域错误不携带 HTTP 状态或框架对象；由外层应用/传输适配器映射到 `@mcp/contracts` 的稳定错误响应。
 - BE-01 自动化测试覆盖 TenantContext 格式/过期、工具调用契约、保留字段拒绝和 core 依赖边界。
+
+
+## BE-02 Web OIDC 身份接入
+
+Web 登录入口位于 `/api/auth/login`，回调为 `/api/auth/callback`，会话查询为 `/api/auth/session`，登出为 `POST /api/auth/logout`。OIDC 使用 Authorization Code + PKCE S256；ID Token 必须验证 Discovery issuer、RS256 JWKS 签名、Audience、azp、Nonce 和有效期。平台身份只使用 `issuer + subject` 映射；Email 不参与账户关联。Session 使用随机不透明 Cookie，数据库只保存 SHA-256 哈希并支持即时撤销。Provider 环境变量与本地配置见 `apps/web/README.md`。当前通用 Adapter 和 Mock 测试不代表任何生产 Provider 已获批准或完成真实联调。

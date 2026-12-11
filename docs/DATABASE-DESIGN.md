@@ -25,6 +25,7 @@
 
 ~~~text
 users ──< external_identities
+  ├──< user_sessions
   │
   └──< tenant_members >── tenants ──< tenant_invitations
                               │
@@ -79,6 +80,19 @@ users ──< external_identities
 - created_at
 - UNIQUE(issuer, subject)
 - INDEX(user_id)
+
+#### user_sessions（平台全局 Web 登录会话；不启用租户 RLS）
+- id UUID PK
+- user_id UUID（逻辑引用 users.id；无物理外键）
+- token_hash BYTEA（随机不透明 Session Token 的 SHA-256 哈希；32 字节；不保存 Cookie 原文）
+- issuer TEXT、subject TEXT（绑定本次登录的外部身份）
+- expires_at timestamptz
+- revoked_at timestamptz NULL
+- last_seen_at timestamptz NULL
+- created_at timestamptz
+- UNIQUE(token_hash)
+- INDEX(user_id, expires_at)
+- CHECK(octet_length(token_hash) = 32)，CHECK(expires_at > created_at)
 
 #### tenants
 - id UUID PK
@@ -670,3 +684,14 @@ DB-03 已实现 `withTenantContext(database, tenantId, callback)`，通过参数
 ### 全量逻辑引用巡检
 
 `inspectSaasIntegrity(database)` 覆盖 DB-02 至 DB-04 核心模型中的租户、用户、连接、凭证、Provider、Tool/Version/Publication、MCP Client/OAuth、Task/Attempt、File、Audit 等逻辑引用。该方法使用 `row_security=off`，必须通过受控维护连接（SUPERUSER 或 BYPASSRLS）执行；普通应用角色应明确失败，不能返回 RLS 隐藏后的假阴性结果。巡检只读并返回引用路径与孤儿数量，不自动修复数据。
+
+
+## BE-02 实施记录：Web OIDC Session
+
+迁移 `0005_user_sessions.sql` 新增平台全局表 `user_sessions`。该表不属于租户业务数据，不启用 tenant RLS，也不创建物理外键；`user_id` 通过应用层校验逻辑引用 `users.id`。每个字段均有中文 PostgreSQL COMMENT。
+
+- 外部身份只使用 `(issuer, subject)` 唯一映射；Email 仅作为已验证邮箱快照展示，不参与匹配、自动关联或账户合并。
+- 浏览器持有 256-bit 随机不透明 Session Token；数据库仅保存 SHA-256 哈希。
+- Session 支持 expires_at、revoked_at 和 last_seen_at；注销通过哈希定位并即时撤销。
+- 会话 Token 不写入日志，不在普通 API 响应中返回。
+- OIDC Discovery / JWKS 仅用于服务端；ID Token 限定 RS256 并校验 issuer、audience、azp、nonce、exp、iat、nbf。

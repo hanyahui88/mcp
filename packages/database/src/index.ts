@@ -18,3 +18,5 @@ export {
 export type { OrphanReferenceCount } from "./integrity.js";
 
 export { BusinessConnectionRepository, ToolRepository, TaskRepository, FileRepository, IdempotencyRepository, OutboxRepository, AuditLogRepository, UsageRepository, QuotaRepository, ConnectionCredentialRepository, ModelProviderRepository, McpAuthorizationRepository } from "./repositories/index.js";
+export { IdentityRepository, UserSessionRepository } from "./repositories/identity-repository.js";
+export type { VerifiedOidcIdentity, ResolvedPlatformUser } from "./repositories/identity-repository.js";

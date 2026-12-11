@@ -190,7 +190,7 @@
 - **验收标准：** 登录、回调、登出、会话过期和身份冲突行为符合 OIDC 契约；未登录无法访问受保护资源。
 - **测试要求：** Mock OIDC 集成测试、错误 Issuer/签名/Audience/Nonce、过期会话、身份映射冲突。
 - **前置依赖任务：** BE-01、DB-02。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 已实现通用 OIDC Authorization Code + PKCE 登录入口、Discovery/JWKS RS256 ID Token 验证、state/nonce/issuer/audience/azp/exp/iat/nbf 校验、issuer+subject 用户映射、随机不透明 Session（数据库仅存 SHA-256 哈希）、服务端会话查询/撤销和 Next.js 登录/回调/登出/Session API。新增 user_sessions 迁移。Required CI Gate Run #334 全绿，覆盖 Web/MCP/Worker 构建、类型检查、Lint、回归测试、空 PostgreSQL 迁移/集成测试及 MCP Server Docker 镜像构建。通用实现与自动化验收已完成；仍需在已批准的 OIDC Provider 测试租户配置 Web Confidential Client，完成真实登录/回调/登出 E2E 和生产安全评审后，才能将 BE-02 标记完成。Auth0 不因 MCP OAuth PoC 自动成为 Web OIDC 生产选型。
 
 #### BE-03：租户、成员、角色与 TenantContext
 

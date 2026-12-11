@@ -154,3 +154,33 @@ export const tenantInvitations = pgTable(
     check("tenant_invitations_expiry_check", sql`${table.expiresAt} > ${table.createdAt}`)
   ]
 );
+
+
+/** Web 登录会话；只保存不透明 Session Token 的 SHA-256 哈希，不保存 Cookie 原文。 */
+export const userSessions = pgTable("user_sessions", {
+  /** 会话记录唯一标识；UUID；由数据库生成。 */
+  id: uuid("id").defaultRandom().primaryKey(),
+  /** 所属平台用户标识；UUID 逻辑引用 users.id；应用层校验，不创建物理外键。 */
+  userId: uuid("user_id").notNull(),
+  /** 随机 Session Token 的 SHA-256 哈希；BYTEA；不得保存原始 Cookie Token。 */
+  tokenHash: bytea("token_hash").notNull(),
+  /** OIDC 身份发行者；用于会话身份一致性检查。 */
+  issuer: text("issuer").notNull(),
+  /** OIDC 主体标识；与 issuer 共同标识外部身份。 */
+  subject: text("subject").notNull(),
+  /** 会话过期时间；带时区时间戳；过期后不可继续使用。 */
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  /** 会话撤销时间；带时区时间戳；未撤销时为空。 */
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  /** 最近一次成功使用时间；带时区时间戳；可为空。 */
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+  /** 会话创建时间；带时区时间戳；统一使用 UTC。 */
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+}, (table) => [
+  uniqueIndex("user_sessions_token_hash_uidx").on(table.tokenHash),
+  index("user_sessions_user_expires_idx").on(table.userId, table.expiresAt),
+  check("user_sessions_token_hash_length_check", sql`octet_length(${table.tokenHash}) = 32`),
+  check("user_sessions_subject_nonempty_check", sql`length(trim(${table.subject})) > 0`),
+  check("user_sessions_issuer_nonempty_check", sql`length(trim(${table.issuer})) > 0`),
+  check("user_sessions_expiry_check", sql`${table.expiresAt} > ${table.createdAt}`)
+]);
