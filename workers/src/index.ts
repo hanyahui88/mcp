@@ -5,3 +5,4 @@ export type { ToolExecutionJobData } from "./tool-execution-consumer.js";
 export { startOutboxDispatcher } from "./outbox-dispatcher.js";
 
 export { reclaimStaleToolExecutionTasks } from "./stale-task-reclaimer.js";
+export { runStaleTaskReclaimerSweep, startStaleTaskReclaimerScheduler } from "./stale-task-reclaimer-scheduler.js";
