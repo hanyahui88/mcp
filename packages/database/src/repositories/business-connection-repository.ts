@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { TenantTransaction } from "../tenant-context.js";
 import { businessConnections } from "../schema/saas.js";
 import { assertTenantExists, assertUserExists } from "../integrity.js";
@@ -10,7 +10,8 @@ export class BusinessConnectionRepository {
   /** 按租户列出连接；不提供跨租户查询方法。 */
   list() {
     return this.transaction.select().from(businessConnections)
-      .where(eq(businessConnections.tenantId, this.tenantId));
+      .where(eq(businessConnections.tenantId, this.tenantId))
+      .orderBy(businessConnections.createdAt);
   }
 
   /** 按租户和主键读取连接；跨租户 ID 返回空结果。 */
@@ -29,11 +30,26 @@ export class BusinessConnectionRepository {
       .returning();
   }
 
-  /** 更新连接；更新条件同时绑定租户，禁止通过猜测 ID 修改其他租户记录。 */
-  update(id: string, input: Partial<Omit<typeof businessConnections.$inferInsert, "id" | "tenantId" | "createdAt">>) {
+  /**
+   * 按配置版本执行原子更新；版本不匹配时返回空结果，供应用服务映射 409。
+   * 每次配置或状态变更均递增版本，防止并发 PATCH 覆盖较新的设置。
+   */
+  update(
+    id: string,
+    expectedVersion: number,
+    input: Partial<Omit<typeof businessConnections.$inferInsert, "id" | "tenantId" | "createdAt" | "configVersion" | "createdBy">>
+  ) {
     return this.transaction.update(businessConnections)
-      .set({ ...input, updatedAt: new Date() })
-      .where(and(eq(businessConnections.id, id), eq(businessConnections.tenantId, this.tenantId)))
+      .set({
+        ...input,
+        configVersion: sql<number>`${businessConnections.configVersion} + 1`,
+        updatedAt: new Date()
+      })
+      .where(and(
+        eq(businessConnections.id, id),
+        eq(businessConnections.tenantId, this.tenantId),
+        eq(businessConnections.configVersion, expectedVersion)
+      ))
       .returning();
   }
 }
