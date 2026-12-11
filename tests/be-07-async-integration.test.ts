@@ -250,7 +250,7 @@ test("BE-07 integration: stale pre-execution task is safely requeued once under 
       await tx.insert(tasks).values({
         id: taskId, tenantId, createdBy: randomUUID(), toolId: randomUUID(),
         toolVersionId: randomUUID(), status: "running", input: { fixture: true },
-        startedAt: staleStartedAt
+        startedAt: staleStartedAt, updatedAt: staleStartedAt
       });
       await tx.insert(taskAttempts).values({
         id: attemptId, tenantId, taskId, attemptNumber: 1,
@@ -300,7 +300,7 @@ test("BE-07 integration: stale task after execution boundary is interrupted with
       await tx.insert(tasks).values({
         id: taskId, tenantId, createdBy: randomUUID(), toolId: randomUUID(),
         toolVersionId: randomUUID(), status: "running", input: { fixture: true },
-        startedAt: staleStartedAt
+        startedAt: staleStartedAt, updatedAt: staleStartedAt
       });
       await tx.insert(taskAttempts).values({
         id: attemptId, tenantId, taskId, attemptNumber: 1,
