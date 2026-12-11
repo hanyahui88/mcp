@@ -58,7 +58,7 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
     ))[0]?.id);
 
     await connection.client.unsafe(
-      `insert into tenant_members (tenant_id, user_id, role, status) values ('${tenantA}', '${userA}', 'owner', 'active'), ('${tenantB}', '${userB}', 'owner', 'active')`
+      `insert into tenant_members (tenant_id, user_id, role, status) values ('${tenantA}', '${userA}', 'owner', 'active'), ('${tenantA}', '${userB}', 'member', 'active'), ('${tenantB}', '${userB}', 'owner', 'active')`
     );
     await connection.client.unsafe(
       `insert into tenant_invitations (tenant_id, email_normalized, token_hash, expires_at, invited_by) values ('${tenantA}', 'a@example.test', decode('0102', 'hex'), now() + interval '1 day', '${userA}'), ('${tenantB}', 'b@example.test', decode('0304', 'hex'), now() + interval '1 day', '${userB}'), ('${tenantA}', 'c@example.test', decode('aabbccdd', 'hex'), now() + interval '1 day', '${userA}')`
@@ -90,6 +90,15 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
     assert.equal(roleFlags[0]?.rolbypassrls, false);
 
     await connection.client.unsafe(`set role "${roleName}"`);
+    concurrentConnection = createDatabase({
+      DATABASE_URL: databaseUrl,
+      DB_POOL_MAX: "1",
+      DB_IDLE_TIMEOUT_SECONDS: "5",
+      DB_CONNECT_TIMEOUT_SECONDS: "5",
+      DB_MAX_LIFETIME_SECONDS: "60"
+    });
+    await concurrentConnection.client.unsafe(`set search_path to "${schemaName}"`);
+    await concurrentConnection.client.unsafe(`set role "${roleName}"`);
 
     // BE-03：应用角色可以在用户上下文中创建租户，并在同一事务自动建立首位 Owner。
     const tenantRepository = new TenantRepository(connection.db);
@@ -128,20 +137,36 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
       [tenantA, tenantCId].sort()
     );
 
-    // Owner 可提升成员并在事务中转让 Owner；转让后原 Owner 只能执行 Admin 权限。
+    // Owner 可提升成员；两个独立连接同时尝试转让给不同成员时，租户行锁保证只有一次成功。
     await tenantRepository.updateMemberRole(tenantA, acceptedMember.id, "admin", userA);
-    const newOwner = await tenantRepository.transferOwnership(tenantA, acceptedMember.id, userA);
-    assert.equal(newOwner.userId, userC);
-    assert.equal((await tenantRepository.resolveMembership(userA, tenantA))?.role, "admin");
-    assert.equal((await tenantRepository.resolveMembership(userC, tenantA))?.role, "owner");
+    const memberB = (await tenantRepository.listMembers(tenantA, userA)).find((item) => item.userId === userB);
+    assert.ok(memberB);
+    const competingTransfers = await Promise.allSettled([
+      tenantRepository.transferOwnership(tenantA, acceptedMember.id, userA),
+      new TenantRepository(concurrentConnection.db).transferOwnership(tenantA, memberB.memberId, userA)
+    ]);
+    assert.equal(competingTransfers.filter((result) => result.status === "fulfilled").length, 1);
+    const rejectedTransfer = competingTransfers.find((result) => result.status === "rejected");
+    assert.equal(rejectedTransfer?.status, "rejected");
+    if (rejectedTransfer?.status === "rejected") assert.match(String(rejectedTransfer.reason), /OWNER_REQUIRED/);
+
+    const tenantAMemberships = await Promise.all([
+      tenantRepository.resolveMembership(userA, tenantA),
+      tenantRepository.resolveMembership(userB, tenantA),
+      tenantRepository.resolveMembership(userC, tenantA)
+    ]);
+    const newOwner = tenantAMemberships.find((membership) => membership?.role === "owner");
+    assert.ok(newOwner);
+    assert.equal(tenantAMemberships.filter((membership) => membership?.role === "owner").length, 1);
+    assert.equal(tenantAMemberships.find((membership) => membership?.userId === userA)?.role, "admin");
 
     // Admin 不能移除 Owner、不能发出 Admin 邀请；最后一位 Owner 不可被移除。
     await assert.rejects(
-      tenantRepository.removeMember(tenantA, acceptedMember.id, userA),
+      tenantRepository.removeMember(tenantA, newOwner.id, userA),
       /AUTHORIZATION_DENIED/
     );
     await assert.rejects(
-      tenantRepository.removeMember(tenantA, acceptedMember.id, userC),
+      tenantRepository.removeMember(tenantA, newOwner.id, newOwner.userId),
       /LAST_OWNER_PROTECTED/
     );
     const adminInvitation = await tenantRepository.createInvitation({
@@ -228,15 +253,6 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
     assert.equal(afterRollback.length, 0);
 
     // 独立连接并发处理不同租户，确保事务级上下文互不污染。
-    concurrentConnection = createDatabase({
-      DATABASE_URL: databaseUrl,
-      DB_POOL_MAX: "1",
-      DB_IDLE_TIMEOUT_SECONDS: "5",
-      DB_CONNECT_TIMEOUT_SECONDS: "5",
-      DB_MAX_LIFETIME_SECONDS: "60"
-    });
-    await concurrentConnection.client.unsafe(`set search_path to "${schemaName}"`);
-    await concurrentConnection.client.unsafe(`set role "${roleName}"`);
     const concurrent = await Promise.all([
       withTenantContext(connection.db, tenantA, async (tx) => {
         await tx.execute(sql`select pg_sleep(0.05)`);
