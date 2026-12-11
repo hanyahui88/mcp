@@ -128,6 +128,15 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
       new ToolRepository(tx, tenantA).getPlatformTool(platformToolId)
     );
     assert.equal(hiddenPlatformDraft.length, 0);
+    await assert.rejects(
+      withTenantContext(connection.db, tenantA, async (tx) =>
+        new ToolRepository(tx, tenantA).createTenantTool({
+          id: randomUUID(), namespace: "platform-core", internalName: "draft-shadow",
+          externalName: "draft_shadow", description: "", riskLevel: "low", connectionId: null, createdBy: userA
+        })
+      ),
+      /TOOL_NAMESPACE_RESERVED/
+    );
     await withPlatformAdminContext(connection.db, userA, async (tx) => {
       await new ToolRepository(tx, "").publish(platformToolId, platformVersion.id, "platform", userA);
     });
