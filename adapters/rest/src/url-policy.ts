@@ -8,13 +8,7 @@ export interface PinnedAddress {
   readonly address: string;
   readonly family: 4 | 6;
 }
-
 export type DnsResolver = (hostname: string) => Promise<readonly PinnedAddress[]>;
-
-export interface UrlPolicy {
-  readonly allowedPorts: readonly number[];
-  readonly resolver: DnsResolver;
-}
 
 export const defaultDnsResolver: DnsResolver = async (hostname) => {
   const addresses = await lookup(hostname, { all: true, verbatim: true });
@@ -24,22 +18,8 @@ export const defaultDnsResolver: DnsResolver = async (hostname) => {
   }));
 };
 
-function parseHttpsUrl(value: string, allowedPorts: readonly number[]): URL {
-  if (typeof value !== "string" || value.length === 0 || value.length > 4096 ||
-      value.trim() !== value || /[\\u0000-\\u0020\\u007f]/.test(value)) {
-    throw new ConnectorError("INVALID_URL", "Connector URL is invalid");
-  }
-
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new ConnectorError("INVALID_URL", "Connector URL is invalid");
-  }
-
-  if (url.protocol !== "https:") {
-    throw new ConnectorError("UNSAFE_PROTOCOL", "Only HTTPS destinations are allowed");
-  }
+export function validateDestinationUrl(url: URL, allowedPorts: readonly number[]): void {
+  if (url.protocol !== "https:") throw new ConnectorError("UNSAFE_PROTOCOL", "Only HTTPS destinations are allowed");
   if (!url.hostname || url.username || url.password || url.hash) {
     throw new ConnectorError("INVALID_URL", "Connector URL is invalid");
   }
@@ -47,6 +27,17 @@ function parseHttpsUrl(value: string, allowedPorts: readonly number[]): URL {
   if (!Number.isInteger(port) || !allowedPorts.includes(port)) {
     throw new ConnectorError("UNSAFE_PORT", "Connector destination port is not allowed");
   }
+}
+
+function parseHttpsUrl(value: string, allowedPorts: readonly number[]): URL {
+  if (typeof value !== "string" || value.length === 0 || value.length > 4096 ||
+      value.trim() !== value || /[\u0000-\u0020\u007f]/.test(value)) {
+    throw new ConnectorError("INVALID_URL", "Connector URL is invalid");
+  }
+  let url: URL;
+  try { url = new URL(value); }
+  catch { throw new ConnectorError("INVALID_URL", "Connector URL is invalid"); }
+  validateDestinationUrl(url, allowedPorts);
   return url;
 }
 
@@ -58,36 +49,30 @@ export function buildTargetUrl(
   allowedPorts: readonly number[]
 ): URL {
   const base = parseHttpsUrl(baseUrl, allowedPorts);
-  if (base.search || base.hash) {
-    throw new ConnectorError("INVALID_URL", "Base URL must not contain query or fragment");
-  }
+  if (base.search || base.hash) throw new ConnectorError("INVALID_URL", "Base URL must not contain query or fragment");
   if (typeof path !== "string" || path.length > 2048 ||
       !path.startsWith("/") || path.startsWith("//") ||
-      path.includes("\\\\") || /%(?:2f|5c)/i.test(path)) {
+      path.includes("\\") || path.includes("?") || path.includes("#") ||
+      /%(?:2f|5c)/i.test(path)) {
     throw new ConnectorError("INVALID_URL", "Connector path is invalid");
   }
-
   let decodedPath: string;
-  try {
-    decodedPath = decodeURIComponent(path);
-  } catch {
-    throw new ConnectorError("INVALID_URL", "Connector path encoding is invalid");
-  }
-  if (decodedPath.includes("\\\\") ||
+  try { decodedPath = decodeURIComponent(path); }
+  catch { throw new ConnectorError("INVALID_URL", "Connector path encoding is invalid"); }
+  if (decodedPath.includes("\\") ||
       decodedPath.split("/").some((segment) => segment === "." || segment === "..")) {
     throw new ConnectorError("INVALID_URL", "Connector path traversal is not allowed");
   }
 
-  const basePath = base.pathname.endsWith("/") ? base.pathname : `${base.pathname}/`;
-  const relativePath = path.replace(/^\\//, "");
-  const target = new URL(relativePath, `${base.origin}${basePath}`);
+  const basePath = base.pathname.endsWith("/") ? base.pathname : base.pathname + "/";
+  const relativePath = path.replace(/^\//, "");
+  const target = new URL(relativePath, base.origin + basePath);
   if (target.origin !== base.origin || !target.pathname.startsWith(basePath)) {
     throw new ConnectorError("INVALID_URL", "Connector path escapes the configured Base URL");
   }
-
   if (query) {
     for (const [key, value] of Object.entries(query)) {
-      if (!key || key.length > 256 || /[\\u0000-\\u001f\\u007f]/.test(key)) {
+      if (!key || key.length > 256 || /[\u0000-\u001f\u007f]/.test(key)) {
         throw new ConnectorError("INVALID_URL", "Connector query parameter is invalid");
       }
       const values = Array.isArray(value) ? value : [value];
@@ -104,25 +89,18 @@ export function buildTargetUrl(
 
 /** 每次请求/重定向均重新解析 DNS，并将实际 socket 固定到已校验 IP。 */
 export async function resolvePinnedAddress(url: URL, resolver: DnsResolver): Promise<PinnedAddress> {
-  const hostname = url.hostname.replace(/^\\[|\\]$/g, "").toLowerCase().replace(/\.$/, "");
+  const hostname = url.hostname.replace(/^\[|\]$/g, "").toLowerCase().replace(/\.$/, "");
   if (!hostname || isLocalHostname(hostname)) {
     throw new ConnectorError("SSRF_BLOCKED", "Connector destination is not publicly routable");
   }
-
   const literalFamily = isIP(hostname);
   if (literalFamily) {
-    if (!isPublicAddress(hostname)) {
-      throw new ConnectorError("SSRF_BLOCKED", "Connector destination is not publicly routable");
-    }
+    if (!isPublicAddress(hostname)) throw new ConnectorError("SSRF_BLOCKED", "Connector destination is not publicly routable");
     return { address: hostname, family: literalFamily as 4 | 6 };
   }
-
   let addresses: readonly PinnedAddress[];
-  try {
-    addresses = await resolver(hostname);
-  } catch {
-    throw new ConnectorError("DNS_RESOLUTION_FAILED", "Connector destination DNS resolution failed");
-  }
+  try { addresses = await resolver(hostname); }
+  catch { throw new ConnectorError("DNS_RESOLUTION_FAILED", "Connector destination DNS resolution failed"); }
   if (addresses.length === 0 || addresses.some((item) =>
     (item.family !== 4 && item.family !== 6) || !isPublicAddress(item.address) ||
     isIP(item.address) !== item.family
