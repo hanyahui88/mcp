@@ -142,7 +142,7 @@ export class ProviderCredentialService {
       const [personal] = await providers.findLatestPersonalCredential(providerConfigId, actor.userId);
       const [shared] = await providers.findActiveSharedCredential(providerConfigId);
       try {
-        return chooseCredential(personal ?? null, shared ?? null, config.personalFallbackPolicy === "tenant_shared_if_personal_absent"
+        return chooseCredential(personal ? { ...personal, credentialScope: personal.credentialScope as CredentialScope } : null, shared ? { ...shared, credentialScope: shared.credentialScope as CredentialScope } : null, config.personalFallbackPolicy === "tenant_shared_if_personal_absent"
           ? "user_then_tenant_shared" : "user_only");
       } catch (error) {
         if (error && typeof error === "object" && "code" in error && typeof error.code === "string") {
@@ -153,7 +153,7 @@ export class ProviderCredentialService {
     });
     const context: CredentialKeyContext = {
       tenantId, connectionId: providerConfigId, credentialId: selected.id,
-      credentialScope: selected.credentialScope, ownerUserId: selected.ownerUserId
+      credentialScope: selected.credentialScope as CredentialScope, ownerUserId: selected.ownerUserId
     };
     const plaintext = await decryptCredential({
       secretCiphertext: selected.secretCiphertext, secretNonce: selected.secretNonce,
@@ -162,7 +162,7 @@ export class ProviderCredentialService {
       algorithmVersion: selected.algorithmVersion
     }, context, this.keyEncryption);
     try {
-      return await callback(plaintext, { credentialId: selected.id, scope: selected.credentialScope });
+      return await callback(plaintext, { credentialId: selected.id, scope: selected.credentialScope as CredentialScope });
     } finally {
       plaintext.fill(0);
     }
