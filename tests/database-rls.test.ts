@@ -193,6 +193,17 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
     );
     await tenantRepository.revokeInvitation(tenantA, adminInvitation.id, userA);
 
+    // Owner 可以移除普通成员；成员撤销后，用户级上下文不能再解析该租户。
+    const removableMembership = tenantAMemberships.find(
+      (membership) => membership && membership.userId !== userA && membership.userId !== newOwner.userId
+    );
+    assert.ok(removableMembership);
+    const removableMember = (await tenantRepository.listMembers(tenantA, newOwner.userId))
+      .find((member) => member.userId === removableMembership.userId);
+    assert.ok(removableMember);
+    await tenantRepository.removeMember(tenantA, removableMember.memberId, newOwner.userId);
+    assert.equal(await tenantRepository.resolveMembership(removableMembership.userId, tenantA), null);
+
     const missingContext = await connection.db.execute(
       sql`select count(*)::integer as count from tenants`
     );
@@ -220,7 +231,7 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
       return { tenants: tenants.map((row) => String(row.id)), members: members.length, invitations: invitations.length };
     });
     assert.deepEqual(visibleA.tenants, [tenantA]);
-    assert.equal(visibleA.members, 3);
+    assert.equal(visibleA.members, 2);
     assert.equal(visibleA.invitations, 4);
 
     await withTenantContext(connection.db, tenantA, async (tx) => {
