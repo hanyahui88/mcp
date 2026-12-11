@@ -25,6 +25,7 @@ jobs:
       BE07_TEST_DATABASE_URL: postgres://mcp_be07_test:mcp_be07_test@localhost:5432/mcp_test
       BE07_TEST_REDIS_URL: redis://localhost:6379
       BE07_TEST_OUTBOX_DATABASE_URL: postgres://mcp_be07_outbox_test:mcp_be07_outbox_test@localhost:5432/mcp_test
+      BE07_TENANT_SCHEDULER_DATABASE_URL: postgres://mcp_be07_tenant_scheduler:mcp_be07_tenant_scheduler@localhost:5432/mcp_test
     services:
       postgres:
         image: postgres:17-alpine
@@ -80,6 +81,9 @@ jobs:
           psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mcp_be07_outbox_test') THEN EXECUTE 'CREATE ROLE mcp_be07_outbox_test LOGIN PASSWORD ''mcp_be07_outbox_test'' BYPASSRLS NOSUPERUSER NOCREATEDB NOCREATEROLE'; END IF; END \$\$;"
           psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE mcp_test TO mcp_be07_outbox_test"
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "GRANT USAGE ON SCHEMA public TO mcp_be07_outbox_test; GRANT SELECT (id, tenant_id, aggregate_type, aggregate_id, event_type, payload, status, attempts, available_at, published_at, last_error, created_at) ON TABLE public.outbox_events TO mcp_be07_outbox_test; GRANT UPDATE (status, attempts, available_at, published_at, last_error) ON TABLE public.outbox_events TO mcp_be07_outbox_test"
+          psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mcp_be07_tenant_scheduler') THEN EXECUTE 'CREATE ROLE mcp_be07_tenant_scheduler LOGIN PASSWORD ''mcp_be07_tenant_scheduler'' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT'; END IF; END \$\$;"
+          psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE mcp_test TO mcp_be07_tenant_scheduler"
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "GRANT USAGE ON SCHEMA public TO mcp_be07_tenant_scheduler; DROP POLICY IF EXISTS tenants_scheduler_directory_read ON public.tenants; CREATE POLICY tenants_scheduler_directory_read ON public.tenants FOR SELECT TO mcp_be07_tenant_scheduler USING (true); GRANT SELECT (id, status) ON TABLE public.tenants TO mcp_be07_tenant_scheduler"
       - name: Build all Workspaces and run regression tests
         run: bun run test
       - name: Verify lint gate rejects invalid source
