@@ -50,6 +50,8 @@ test("BE-02 creates authorization request with state, nonce and PKCE S256", asyn
   assert.ok(result.transaction.state.length >= 32);
   assert.ok(result.transaction.nonce.length >= 32);
   assert.equal(result.transaction.returnTo, "/settings");
+  assert.equal((await provider().createAuthorizationRequest("//evil.example").then(x => x.transaction.returnTo)), "/");
+  assert.equal((await provider().createAuthorizationRequest("/\\\\evil.example").then(x => x.transaction.returnTo)), "/");
 });
 
 test("BE-02 signs and validates short-lived OIDC transaction cookie", () => {
