@@ -132,7 +132,7 @@ jobs:
       - name: Build shared packages
         run: bun run build:shared
       - name: Build core package for Web Workspace
-        if: matrix.workspace == 'apps/web'
+        if: matrix.workspace == 'apps/web' || matrix.workspace == 'workers'
         run: bun run --cwd packages/core build
       - name: Build database package for Web Workspace
         if: matrix.workspace == 'apps/web'
