@@ -98,6 +98,7 @@ export async function withToolExecutionRuntime<T>(
     tenants: TenantRepository;
     toolExecution: ToolExecutionService;
     confirmations: ToolExecutionConfirmationService;
+    mcpPrincipals: McpPrincipalRepository;
   }) => Promise<T>
 ): Promise<T> {
   const { config } = getOidcRuntime();
@@ -122,6 +123,7 @@ export async function withToolExecutionRuntime<T>(
     identity: new IdentityService(new IdentityRepository(db), new UserSessionRepository(db), config),
     tenants,
     toolExecution: toolExecutionService,
-    confirmations: toolConfirmationService
+    confirmations: toolConfirmationService,
+    mcpPrincipals: new McpPrincipalRepository(db)
   });
 }
