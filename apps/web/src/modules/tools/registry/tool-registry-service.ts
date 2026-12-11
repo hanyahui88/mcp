@@ -7,8 +7,8 @@ import {
 import type { Database, PlatformAdminRepository, TenantRepository } from "@mcp/database";
 import type { PlatformSession } from "../../identity/identity-service.js";
 import { TenantAccessError, TenantService } from "../../tenant/tenant-service.js";
-import { PlatformAdminAuthorizer, requireTenantToolManager } from "./tool-registry-authorizer.js";
-import { validateToolDefinition, type ToolDefinitionInput } from "./tool-registry-contracts.js";
+import { PlatformAdminAuthorizer, ToolRegistryAuthorizationError, requireTenantToolManager } from "./tool-registry-authorizer.js";
+import { ToolRegistryValidationError, validateToolDefinition, type ToolDefinitionInput } from "./tool-registry-contracts.js";
 
 export class ToolRegistryServiceError extends Error {
   constructor(readonly code: string, readonly status = 400) {
@@ -20,17 +20,27 @@ export class ToolRegistryServiceError extends Error {
 function mapRegistryError(error: unknown): never {
   if (error instanceof ToolRegistryServiceError) throw error;
   if (error instanceof TenantAccessError) throw new ToolRegistryServiceError(error.code, error.status);
+  if (error instanceof ToolRegistryAuthorizationError) throw new ToolRegistryServiceError(error.code, error.status);
+  if (error instanceof ToolRegistryValidationError) throw new ToolRegistryServiceError(error.code, 400);
   if (error && typeof error === "object" && "code" in error && error.code === "23505") {
     throw new ToolRegistryServiceError("TOOL_NAME_CONFLICT", 409);
   }
   if (error instanceof Error) {
-    const status = error.message === "TOOL_NAMESPACE_RESERVED" ? 409
-      : error.message === "TOOL_DRAFT_REQUIRED" || error.message === "TOOL_DEPRECATED" ? 409
-      : error.message === "AUTHORIZATION_DENIED" ? 403
-      : 400;
-    throw new ToolRegistryServiceError(error.message, status);
+    const code = error.message === "TOOL_NAMESPACE_RESERVED" ? "TOOL_NAMESPACE_RESERVED"
+      : error.message === "TOOL_DRAFT_REQUIRED" ? "TOOL_DRAFT_REQUIRED"
+      : error.message === "TOOL_DEPRECATED" ? "TOOL_DEPRECATED"
+      : error.message === "AUTHORIZATION_DENIED" ? "AUTHORIZATION_DENIED"
+      : error.message.startsWith("Logical reference does not exist") ? "TOOL_RESOURCE_NOT_FOUND"
+      : error.message === "PLATFORM_TOOL_CONNECTION_FORBIDDEN" ? "PLATFORM_TOOL_CONNECTION_FORBIDDEN"
+      : "TOOL_REGISTRY_INTERNAL_ERROR";
+    const status = code === "TOOL_NAMESPACE_RESERVED" || code === "TOOL_DRAFT_REQUIRED" ||
+      code === "TOOL_DEPRECATED" ? 409
+      : code === "AUTHORIZATION_DENIED" ? 403
+      : code === "TOOL_RESOURCE_NOT_FOUND" ? 404
+      : code === "TOOL_REGISTRY_INTERNAL_ERROR" ? 500 : 400;
+    throw new ToolRegistryServiceError(code, status);
   }
-  throw error;
+  throw new ToolRegistryServiceError("TOOL_REGISTRY_INTERNAL_ERROR", 500);
 }
 
 function snapshot(input: ToolDefinitionInput) {
