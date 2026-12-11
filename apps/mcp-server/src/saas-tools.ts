@@ -1,3 +1,4 @@
+import { acceptedContent, inputRequired, inputResponse } from "@modelcontextprotocol/server";
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { getMcpTenantContext } from "./auth/tenant-context.js";
@@ -64,9 +65,42 @@ export function registerSaasMcpTools(server: McpServer, callWeb: ToolActionClien
     description: "只有用户在 MCP 客户端明确批准待确认挑战后才调用。返回一次性 confirmationToken；必须原样传给 saas_tool_execute。",
     inputSchema: z.strictObject({ challengeId: z.string().uuid() }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
-  }, async ({ challengeId }) => {
+  }, async ({ challengeId }, ctx) => {
     const context = getMcpTenantContext();
     if (!context) return result({ error: "MCP_TENANT_CONTEXT_REQUIRED" });
+
+    // 不能因为模型调用了 approve Tool 就视为用户同意；必须由 MCP Client 展示 Elicitation 并收到明确 true。
+    const response = inputResponse(ctx.mcpReq.inputResponses, "approveSaasTool");
+    if (response.kind === "elicit" && response.action !== "accept") {
+      return result({ error: "TOOL_CONFIRMATION_CANCELLED" });
+    }
+    const accepted = acceptedContent(ctx.mcpReq.inputResponses, "approveSaasTool", z.object({
+      confirm: z.boolean()
+    }));
+    if (accepted?.confirm !== true) {
+      if (response.kind === "elicit" && response.action === "accept") {
+        return result({ error: "TOOL_CONFIRMATION_NOT_APPROVED" });
+      }
+      return inputRequired({
+        inputRequests: {
+          approveSaasTool: inputRequired.elicit({
+            message: "请核对此前展示的工具名称、参数和确认挑战 " + challengeId + "。只有你本人明确同意后，才会签发一次性执行 Token。",
+            requestedSchema: {
+              type: "object",
+              properties: {
+                confirm: {
+                  type: "boolean",
+                  title: "我已核对工具和参数，并明确批准执行",
+                  default: false
+                }
+              },
+              required: ["confirm"]
+            }
+          })
+        }
+      });
+    }
+
     try {
       return result(await callWeb(context, { action: "approve_confirmation", challengeId }));
     } catch (error) {
