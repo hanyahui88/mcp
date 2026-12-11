@@ -146,6 +146,7 @@ export class TenantRepository {
 
   async createInvitation(input: { tenantId: string; email: string; role: "admin" | "member"; tokenHash: Buffer; invitedBy: string; expiresAt: Date }) {
     return withTenantContext(this.db, input.tenantId, async (tx) => {
+      await tx.execute(sql`select id from tenants where id = ${input.tenantId} for update`);
       const role = await actorRole(tx, input.tenantId, input.invitedBy);
       if (role !== "owner" && !(role === "admin" && input.role === "member")) throw new Error("AUTHORIZATION_DENIED");
       const [row] = await tx.insert(tenantInvitations).values({
@@ -159,6 +160,7 @@ export class TenantRepository {
 
   async revokeInvitation(tenantId: string, invitationId: string, actorUserId: string) {
     return withTenantContext(this.db, tenantId, async (tx) => {
+      await tx.execute(sql`select id from tenants where id = ${tenantId} for update`);
       const role = await actorRole(tx, tenantId, actorUserId);
       if (role !== "owner" && role !== "admin") throw new Error("AUTHORIZATION_DENIED");
       const [row] = await tx.update(tenantInvitations).set({ revokedAt: new Date() })
