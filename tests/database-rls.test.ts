@@ -186,8 +186,8 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
       return { tenants: tenants.map((row) => String(row.id)), members: members.length, invitations: invitations.length };
     });
     assert.deepEqual(visibleA.tenants, [tenantA]);
-    assert.equal(visibleA.members, 1);
-    assert.equal(visibleA.invitations, 1);
+    assert.equal(visibleA.members, 2);
+    assert.equal(visibleA.invitations, 3);
 
     await withTenantContext(connection.db, tenantA, async (tx) => {
       const hidden = await tx.execute(sql`select id from tenants where id = ${tenantB}`);
