@@ -169,10 +169,14 @@ async function processToolExecutionJob(
       await delay(500);
       if (monitorStopped || controller.signal.aborted) break;
       try {
-        const [current] = await withTenantContext(runtime.database.db, tenantId, async (transaction) =>
-          new TaskRepository(transaction, tenantId).getById(taskId));
-        if (!current || current.status === "cancelled") {
-          controller.abort(new Error("TASK_CANCELLED"));
+        const state = await withTenantContext(runtime.database.db, tenantId, async (transaction) => {
+          const repository = new TaskRepository(transaction, tenantId);
+          const [heartbeat] = await repository.touchRunning(taskId);
+          const [current] = await repository.getById(taskId);
+          return { alive: Boolean(heartbeat), status: current?.status ?? null };
+        });
+        if (!state.alive) {
+          controller.abort(new Error(state.status === "cancelled" ? "TASK_CANCELLED" : "TASK_NO_LONGER_RUNNING"));
           break;
         }
       } catch {
