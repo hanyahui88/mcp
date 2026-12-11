@@ -17,12 +17,12 @@ export class CredentialResolutionError extends Error {
 }
 
 /** 只允许在个人凭证完全不存在时回退；存在但不可用的个人凭证必须 fail-closed。 */
-export function chooseCredential(
-  personal: CredentialCandidate | null,
-  shared: CredentialCandidate | null,
+export function chooseCredential<T extends CredentialCandidate>(
+  personal: T | null,
+  shared: T | null,
   policy: CredentialFallbackPolicy,
   now = Date.now()
-): CredentialCandidate {
+): T {
   if (personal) {
     if (personal.status !== "active") throw new CredentialResolutionError("PERSONAL_CREDENTIAL_UNAVAILABLE");
     if (personal.expiresAt && personal.expiresAt.getTime() <= now) {
