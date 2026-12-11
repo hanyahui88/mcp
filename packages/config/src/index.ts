@@ -146,7 +146,7 @@ export function parseMcpServerConfig(env: NodeJS.ProcessEnv = process.env, cwd =
       : null,
     internalGateway: value.MCP_INTERNAL_WEB_API_URL && value.MCP_INTERNAL_API_HMAC_SECRET
       ? {
-        webApiUrl: new URL(value.MCP_INTERNAL_WEB_API_URL).toString().replace(/\\/$/, ""),
+        webApiUrl: new URL(value.MCP_INTERNAL_WEB_API_URL).toString().replace(/\/$/, ""),
         hmacSecret: value.MCP_INTERNAL_API_HMAC_SECRET
       }
       : null,
