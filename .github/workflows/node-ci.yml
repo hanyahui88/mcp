@@ -22,6 +22,8 @@ jobs:
       DATABASE_URL_TEST: postgres://postgres:postgres@localhost:5432/mcp_test
       DATABASE_ADMIN_URL: postgres://postgres:postgres@localhost:5432/postgres
       DATABASE_NAME_TEST: mcp_test
+      BE07_TEST_DATABASE_URL: postgres://mcp_be07_test:mcp_be07_test@localhost:5432/mcp_test
+      BE07_TEST_REDIS_URL: redis://localhost:6379
     services:
       postgres:
         image: postgres:17-alpine
@@ -33,6 +35,15 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd "pg_isready -U postgres -d mcp_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -60,6 +71,13 @@ jobs:
         run: bun run db:test:create
       - name: Apply Drizzle migrations to the empty PostgreSQL test database
         run: bun run db:migrate
+      - name: Create least-privilege PostgreSQL role for BE-07 RLS integration tests
+        env:
+          DATABASE_ADMIN_URL: ${{ env.DATABASE_ADMIN_URL }}
+        run: |
+          psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mcp_be07_test') THEN EXECUTE 'CREATE ROLE mcp_be07_test LOGIN PASSWORD ''mcp_be07_test'' NOSUPERUSER NOBYPASSRLS'; END IF; END \$\$;"
+          psql "$DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE mcp_test TO mcp_be07_test"
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "GRANT USAGE ON SCHEMA public TO mcp_be07_test; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO mcp_be07_test; GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO mcp_be07_test"
       - name: Build all Workspaces and run regression tests
         run: bun run test
       - name: Verify lint gate rejects invalid source
