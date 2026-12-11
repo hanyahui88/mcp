@@ -42,6 +42,37 @@ export class ToolRepository {
       .orderBy(tools.createdAt);
   }
 
+  /**
+   * 执行时重新读取工具当前有效发布及其不可变版本快照。
+   * 平台工具对租户只暴露当前 active publication；租户工具必须归属当前租户。
+   */
+  getPublishedExecutionDefinition(namespace: string, externalName: string) {
+    return this.transaction.select({ tool: tools, version: toolVersions })
+      .from(tools)
+      .innerJoin(toolPublications, and(
+        eq(toolPublications.toolId, tools.id),
+        isNull(toolPublications.revokedAt)
+      ))
+      .innerJoin(toolVersions, and(
+        eq(toolVersions.id, toolPublications.toolVersionId),
+        eq(toolVersions.toolId, tools.id)
+      ))
+      .where(and(
+        eq(tools.namespace, namespace),
+        eq(tools.externalName, externalName),
+        eq(tools.status, "published"),
+        or(
+          eq(tools.ownerScope, "platform"),
+          and(
+            eq(tools.ownerScope, "tenant"),
+            eq(tools.tenantId, this.tenantId),
+            sql`NOT EXISTS (SELECT 1 FROM platform_tool_namespaces reserved WHERE reserved.namespace = ${tools.namespace})`
+          )
+        )
+      ))
+      .limit(1);
+  }
+
   /** MCP tools/list 使用：只返回当前租户及平台范围内有有效发布记录的工具。 */
   listDiscoverable() {
     return this.transaction.select({
