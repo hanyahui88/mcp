@@ -29,11 +29,11 @@ test("BE-07 Adapter Registry rejects invalid, duplicate and unknown keys", async
   assert.throws(() => registry.register("Invalid_Key", adapter), /KEY_INVALID/);
   registry.register("rest-http", adapter);
   assert.throws(() => registry.register("rest-http", adapter), /ALREADY_REGISTERED/);
-  await assert.rejects(registry.execute("missing", {
+  assert.throws(() => registry.execute("missing", {
     context, baseUrl: "https://api.example.test",
     config: { method: "GET", path: "/v1/items/1" },
     arguments: {}, connectionTimeoutMs: 5000
-  }), /NOT_REGISTERED/);
+  }), /TOOL_ADAPTER_NOT_REGISTERED/);
 });
 
 test("BE-07 registered rest-http Adapter forwards cancellation signal to SEC-01 Connector", async () => {
