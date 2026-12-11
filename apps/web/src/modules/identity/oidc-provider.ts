@@ -21,7 +21,7 @@ export function parseOidcConfig(env:NodeJS.ProcessEnv=process.env):OidcConfig {
  return {issuerUrl:issuer.toString(),clientId,clientSecret,redirectUri:redirect.toString(),transactionSecret:secret,sessionTtlSeconds:ttl,secureCookies:prod};
 }
 export function createOidcTransactionCookie(tx:OidcTransaction,secret:string):string {
- const payload=b64(JSON.stringify(tx));return payload+"."+createHmac("sha256",secret).update(payload).digest("base64url");
+ const payload=b64(JSON.stringify(tx));return `${payload}.${createHmac("sha256",secret).update(payload).digest("base64url")}`;
 }
 export function assertOidcStateMatches(received:string,expected:string):void { if(!equal(received,expected))throw new OidcProtocolError("OIDC state mismatch") }
 export function readOidcTransactionCookie(value:string,secret:string,now=Date.now()):OidcTransaction {
@@ -43,7 +43,7 @@ export class OidcProviderAdapter {
  }
  async exchangeAuthorizationCode(code:string,tx:OidcTransaction):Promise<VerifiedIdentityClaims>{
   if(!code||code.length>4096)throw new OidcProtocolError("Invalid authorization code");const m=await this.getDiscovery();
-  const basic=Buffer.from(encodeURIComponent(this.config.clientId)+":"+encodeURIComponent(this.config.clientSecret)).toString("base64");
+  const basic=Buffer.from(`${encodeURIComponent(this.config.clientId)}:${encodeURIComponent(this.config.clientSecret)}`).toString("base64");
   const response=await this.fetcher(m.token_endpoint,{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded",authorization:"Basic "+basic},body:new URLSearchParams({grant_type:"authorization_code",code,redirect_uri:this.config.redirectUri,code_verifier:tx.codeVerifier}),signal:AbortSignal.timeout(10000),redirect:"error"});
   if(!response.ok)throw new OidcProtocolError("OIDC token endpoint rejected the authorization code");const body=await response.json() as {id_token?:unknown};if(typeof body.id_token!=="string")throw new OidcProtocolError("OIDC token response has no ID Token");return this.verifyIdToken(body.id_token,tx.nonce);
  }
@@ -52,7 +52,7 @@ export class OidcProviderAdapter {
   try{h=JSON.parse(Buffer.from(p[0]!,"base64url").toString());c=JSON.parse(Buffer.from(p[1]!,"base64url").toString())}catch{throw new OidcProtocolError("Malformed ID Token JSON")}
   if(h.alg!=="RS256"||typeof h.kid!=="string"||h.kid.length>256||h.crit!==undefined||(h.typ!==undefined&&h.typ!=="JWT"))throw new OidcProtocolError("Unsupported ID Token signing algorithm or header");
   let keys=await this.getJwks();let jwk=keys.keys.find(k=>k.kid===h.kid&&k.kty==="RSA"&&(k.use===undefined||k.use==="sig")&&(k.alg===undefined||k.alg==="RS256"));if(!jwk){this.jwksExpiry=0;keys=await this.getJwks();jwk=keys.keys.find(k=>k.kid===h.kid&&k.kty==="RSA"&&(k.use===undefined||k.use==="sig")&&(k.alg===undefined||k.alg==="RS256"))}if(!jwk)throw new OidcProtocolError("ID Token signing key was not found");
-  let key;try{key=createPublicKey({key:jwk as JsonWebKey,format:"jwk"})}catch{throw new OidcProtocolError("Invalid OIDC signing key")}
+  let key;try{key=createPublicKey({key:jwk as import("node:crypto").JsonWebKey,format:"jwk"})}catch{throw new OidcProtocolError("Invalid OIDC signing key")}
   if(!verifySignature("RSA-SHA256",Buffer.from(p[0]+"."+p[1]),key,Buffer.from(p[2]!,"base64url")))throw new OidcProtocolError("Invalid ID Token signature");
   const m=await this.getDiscovery();const aud=typeof c.aud==="string"?[c.aud]:Array.isArray(c.aud)&&c.aud.every(x=>typeof x==="string")?c.aud as string[]:[];
   if(c.iss!==m.issuer||!aud.includes(this.config.clientId))throw new OidcProtocolError("ID Token issuer or audience mismatch");

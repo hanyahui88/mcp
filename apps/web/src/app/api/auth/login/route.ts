@@ -1,4 +1,4 @@
-import { NextRequest,NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 import { createOidcTransactionCookie } from "@/modules/identity/oidc-provider";
 import { withOidcProvider } from "@/server/identity";
 export const runtime="nodejs";
