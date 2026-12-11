@@ -1,5 +1,6 @@
 export type {
   Connector,
+  ConnectorAuthContext,
   ConnectorHttpMethod,
   ConnectorRequest,
   ConnectorResponse
