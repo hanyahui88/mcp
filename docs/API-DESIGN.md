@@ -596,7 +596,7 @@ HTTP 422：
 { "items": [{ "tenantId": "uuid", "tenantName": "Acme", "tenantSlug": "acme", "tenantStatus": "active", "userId": "uuid", "role": "owner", "membershipStatus": "active" }] }
 ~~~
 
-**POST /api/v1/tenants**：仅允许 `name`（string，1–160 字符）和 `slug`（string，规范化小写，匹配 `[a-z0-9][a-z0-9-]{0,78}[a-z0-9]`；最短 3 字符）两个字段。服务端生成 UUID，并在同一数据库事务中创建 Tenant 与首位 active Owner。成功 201：
+**POST /api/v1/tenants**：仅允许 `name`（string，1–160 字符）和 `slug`（string，规范化小写，匹配 `[a-z0-9][a-z0-9-]{1,78}[a-z0-9]`；最短 3 字符）两个字段。服务端生成 UUID，并在同一数据库事务中创建 Tenant 与首位 active Owner。成功 201：
 
 ~~~json
 { "tenant": { "id": "uuid", "name": "Acme", "slug": "acme", "status": "active" } }
