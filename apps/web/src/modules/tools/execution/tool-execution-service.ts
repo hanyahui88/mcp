@@ -9,9 +9,10 @@ import {
   ToolRepository, type Database, TenantRepository, withTenantContext
 } from "@mcp/database";
 import { RestToolAdapter, RestToolAdapterError } from "../../../../../../adapters/rest/dist/rest-tool-adapter.js";
-import { buildCredentialAuthContext, CredentialService, CredentialServiceError } from "../../credentials/index.js";
-import { ToolExecutionAuthorizer, ToolExecutionAuthorizationError } from "./tool-execution-authorizer.js";
-import { hashToolArguments, validateToolArguments, ToolInputValidationError } from "./tool-input-validator.js";
+import { CredentialService, CredentialServiceError } from "../../credentials/credential-service";
+import { buildCredentialAuthContext } from "../../credentials/connector-credential-validator";
+import { ToolExecutionAuthorizer, ToolExecutionAuthorizationError } from "./tool-execution-authorizer";
+import { hashToolArguments, validateToolArguments, ToolInputValidationError } from "./tool-input-validator";
 
 interface PublishedTool {
   tool: {
