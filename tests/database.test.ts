@@ -26,8 +26,8 @@ test("database config validates PostgreSQL URL and pool bounds without exposing 
 });
 
 const testDatabaseUrl = process.env.DATABASE_URL_TEST;
-const coreTables = ["users","external_identities","tenants","tenant_members","tenant_invitations","business_connections","connection_credentials","user_credential_bindings","model_provider_configs","model_provider_credentials","tools","tool_versions","tool_publications","mcp_clients","oauth_authorizations","tasks","task_attempts","stored_files","idempotency_records","outbox_events","audit_logs","usage_records","quota_policies"];
-const tenantScopedTables = coreTables.filter((name) => name !== "users" && name !== "external_identities");
+const coreTables = ["users","external_identities","user_sessions","tenants","tenant_members","tenant_invitations","business_connections","connection_credentials","user_credential_bindings","model_provider_configs","model_provider_credentials","tools","tool_versions","tool_publications","mcp_clients","oauth_authorizations","tasks","task_attempts","stored_files","idempotency_records","outbox_events","audit_logs","usage_records","quota_policies"];
+const tenantScopedTables = coreTables.filter((name) => name !== "users" && name !== "external_identities" && name !== "user_sessions");
 
 test("PostgreSQL connection, transaction rollback and failed migration rollback", {
   skip: !testDatabaseUrl

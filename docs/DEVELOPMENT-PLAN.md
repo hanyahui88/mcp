@@ -190,7 +190,7 @@
 - **验收标准：** 登录、回调、登出、会话过期和身份冲突行为符合 OIDC 契约；未登录无法访问受保护资源。
 - **测试要求：** Mock OIDC 集成测试、错误 Issuer/签名/Audience/Nonce、过期会话、身份映射冲突。
 - **前置依赖任务：** BE-01、DB-02。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 已实现通用 OIDC Authorization Code + PKCE 登录入口、Discovery/JWKS RS256 ID Token 验证、state/nonce/issuer/audience/azp/exp/iat/nbf 校验、issuer+subject 用户映射、随机不透明 Session（数据库仅存 SHA-256 哈希）、服务端会话查询/撤销和 Next.js 登录/回调/登出/Session API。新增 user_sessions 迁移。仍需 CI/本地构建与 PostgreSQL 集成测试验证；生产 Provider 选型和真实租户 E2E 不在本任务自动假定，Mock 结果不代表生产联通。
 
 #### BE-03：租户、成员、角色与 TenantContext
 
