@@ -76,6 +76,14 @@ export async function POST(request: NextRequest) {
 
   try {
     return await withTenantRuntime(async ({ identity, tenants, mcpPrincipals }) => {
+      const nonce = request.headers.get("x-mcp-internal-nonce")!;
+      const issuedAt = Number(request.headers.get("x-mcp-internal-timestamp"));
+      const nonceAccepted = await mcpPrincipals.consumeInternalNonce(
+        createHash("sha256").update(nonce, "utf8").digest(),
+        new Date((issuedAt + MAX_CLOCK_SKEW_SECONDS) * 1000)
+      );
+      if (!nonceAccepted) return unauthorized();
+
       // 只接受此前通过 OIDC 登录建立的 issuer+subject 映射，不自动开户或按邮箱合并。
       const user = await identity.findExistingPlatformIdentity(assertion.issuer, assertion.subject);
       if (!user) return NextResponse.json({ error: "PLATFORM_IDENTITY_NOT_LINKED" }, {
