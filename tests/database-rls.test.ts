@@ -128,6 +128,36 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
       await new ToolRepository(tx, "").publish(platformToolId, platformVersion.id, "platform", userA);
     });
 
+    // 已发布版本快照和发布历史不可被覆盖或删除。
+    await assert.rejects(
+      withPlatformAdminContext(connection.db, userA, async (tx) =>
+        tx.execute(sql`update tool_versions set input_schema = '{}'::jsonb where id = ${platformVersion.id}`)
+      ),
+      (error: unknown) => {
+        const postgresError = error as { code?: string; cause?: { code?: string } };
+        return postgresError.code === "55000" || postgresError.cause?.code === "55000";
+      }
+    );
+    await assert.rejects(
+      withPlatformAdminContext(connection.db, userA, async (tx) =>
+        tx.execute(sql`delete from tool_publications where tool_id = ${platformToolId}`)
+      ),
+      (error: unknown) => {
+        const postgresError = error as { code?: string; cause?: { code?: string } };
+        return postgresError.code === "55000" || postgresError.cause?.code === "55000";
+      }
+    );
+
+    await assert.rejects(
+      withTenantContext(connection.db, tenantA, async (tx) =>
+        new ToolRepository(tx, tenantA).createTenantTool({
+          id: randomUUID(), namespace: "platform-core", internalName: "shadow",
+          externalName: "shadow", description: "", riskLevel: "low", connectionId: null, createdBy: userA
+        })
+      ),
+      /TOOL_NAMESPACE_RESERVED/
+    );
+
     // 非管理员即使调用平台上下文 helper，也无法绕过 platform_admins RLS 授权。
     await assert.rejects(
       withPlatformAdminContext(connection.db, userB, async (tx) =>
