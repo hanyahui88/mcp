@@ -196,3 +196,15 @@ OpenBao Transit 需预先启用，并创建专用 aes256-gcm96 Key。Key 必须�
 轮换步骤：运维身份执行 Transit Key Rotate；随后通过受控凭证轮换任务对历史 DEK 包装执行 Transit Rewrap；新加密自动使用最新 Key Version，旧版本在迁移完成前必须可解密。所有记录迁移并验证恢复前，不得提高最小解密版本或删除旧版本。未来切换 AWS KMS 通过新增 KeyEncryptionPort Adapter 完成，不改变 CredentialService。
 
 生产配置缺失、Token 权限不足、OpenBao 不可用/封存、TLS 校验失败、Key 元数据不符合要求或密文版本不一致时，凭证读写必须 fail-closed。生产禁止使用 CREDENTIAL_MASTER_KEY_BASE64 或 LocalDevelopmentKeyEncryption 作为回退。
+
+
+OpenBao 初始化示例（由运维身份执行，应用启动不会自动创建或修改 Key）：
+
+~~~bash
+bao secrets enable -path=transit transit
+bao write -f transit/keys/mcp-credentials type=aes256-gcm96 derived=false exportable=false allow_plaintext_backup=false deletion_allowed=false
+bao policy write mcp-credentials-app deploy/openbao/mcp-credentials-app-policy.hcl
+bao policy write mcp-credentials-operator deploy/openbao/mcp-credentials-operator-policy.hcl
+~~~
+
+Web/Worker 使用应用策略签发的独立 Token；Rotate 权限仅分配给受控运维身份。若 Transit mount 或 key 名称不同，需同步调整 HCL policy 路径和运行时环境变量。生产部署还应配置 OpenBao TLS、HA/存储备份、Seal/Unseal 恢复、Token TTL/续期与告警。
