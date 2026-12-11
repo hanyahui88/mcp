@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { Queue, Worker } from "bullmq";
 import { and, eq } from "drizzle-orm";
-import { createDatabase, outboxEvents, withTenantContext } from "../packages/database/src/index.js";
+import { createDatabase, idempotencyRecords, outboxEvents, withTenantContext } from "../packages/database/src/index.js";
 import { createTenantContext } from "../packages/core/src/tenant-context.js";
 import { SecureHttpConnector } from "../adapters/rest/dist/index.js";
 
@@ -27,6 +27,9 @@ test("BE-07 PostgreSQL integration: Outbox rows obey tenant RLS", { skip: !datab
   const tenantA = randomUUID();
   const tenantB = randomUUID();
   const eventId = randomUUID();
+  const idempotencyId = randomUUID();
+  const idempotencyScope = `be07-test:${randomUUID()}`;
+  const idempotencyKey = `key-${randomUUID()}`;
   try {
     await withTenantContext(database.db, tenantA, async (tx) => {
       await tx.insert(outboxEvents).values({
@@ -47,9 +50,35 @@ test("BE-07 PostgreSQL integration: Outbox rows obey tenant RLS", { skip: !datab
       tx.select().from(outboxEvents).where(eq(outboxEvents.id, eventId)));
     assert.equal(visibleToOwner.length, 1);
     assert.equal(visibleToOtherTenant.length, 0);
+
+    await withTenantContext(database.db, tenantA, async (tx) => {
+      await tx.insert(idempotencyRecords).values({
+        id: idempotencyId, tenantId: tenantA, scope: idempotencyScope,
+        idempotencyKey, requestHash: "a".repeat(64), status: "completed",
+        response: { taskId: randomUUID() }, expiresAt: new Date(Date.now() + 60_000)
+      });
+    });
+    const rolledBackOutboxId = randomUUID();
+    await assert.rejects(withTenantContext(database.db, tenantA, async (tx) => {
+      await tx.insert(outboxEvents).values({
+        id: rolledBackOutboxId, tenantId: tenantA, aggregateType: "integration-test",
+        aggregateId: randomUUID(), eventType: "tool.execute", payload: { taskId: randomUUID() },
+        status: "pending", attempts: 0, availableAt: new Date()
+      });
+      // Unique (tenant, scope, idempotencyKey) constraint must roll back the Outbox insert too.
+      await tx.insert(idempotencyRecords).values({
+        id: randomUUID(), tenantId: tenantA, scope: idempotencyScope,
+        idempotencyKey, requestHash: "b".repeat(64), status: "completed",
+        response: {}, expiresAt: new Date(Date.now() + 60_000)
+      });
+    }));
+    const rolledBackRows = await withTenantContext(database.db, tenantA, (tx) =>
+      tx.select().from(outboxEvents).where(eq(outboxEvents.id, rolledBackOutboxId)));
+    assert.equal(rolledBackRows.length, 0);
   } finally {
     await withTenantContext(database.db, tenantA, async (tx) => {
       await tx.delete(outboxEvents).where(and(eq(outboxEvents.id, eventId), eq(outboxEvents.tenantId, tenantA)));
+      await tx.delete(idempotencyRecords).where(and(eq(idempotencyRecords.id, idempotencyId), eq(idempotencyRecords.tenantId, tenantA)));
     });
     await database.close();
   }
@@ -129,5 +158,12 @@ test("BE-07 real upstream integration: SecureHttpConnector reaches configured te
       baseUrl: upstreamBaseUrl!, path: rateLimitPath, method: "GET", timeoutMs: 10_000
     });
     assert.equal(limited.status, 429);
+  }
+  const timeoutPath = process.env.BE07_UPSTREAM_TIMEOUT_PATH;
+  if (timeoutPath) {
+    await assert.rejects(connector.request(context, {
+      baseUrl: upstreamBaseUrl!, path: timeoutPath, method: "GET", timeoutMs: 250
+    }), (error: unknown) => error instanceof Error && error.name === "ConnectorError" &&
+      "code" in error && error.code === "TIMEOUT");
   }
 });
