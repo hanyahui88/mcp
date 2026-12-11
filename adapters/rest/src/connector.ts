@@ -48,11 +48,19 @@ const ALWAYS_BLOCKED_HEADERS = new Set([
   "transfer-encoding", "connection", "upgrade", "proxy-connection", "keep-alive", "te", "trailer"
 ]);
 
+function hasHeaderControlCharacter(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if ((code < 0x20 && code !== 0x09) || code === 0x7f) return true;
+  }
+  return false;
+}
+
 function validateHeader(name: string, value: string): [string, string] {
   const normalized = name.toLowerCase();
-  if (!/^[!#$%&'*+.^_\`|~0-9a-z-]+$/.test(normalized) ||
+  if (!/^[!#$%&'*+.^_`|~0-9a-z-]+$/.test(normalized) ||
       typeof value !== "string" || value.length > 8192 ||
-      /[\u0000-\u0008\u000a-\u001f\u007f]/.test(value)) {
+      hasHeaderControlCharacter(value)) {
     throw new ConnectorError("HEADER_BLOCKED", "Connector request contains an invalid header");
   }
   return [normalized, value];
