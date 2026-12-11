@@ -14,7 +14,7 @@
     "build:mcp-server": "bun run build:shared && bun run --cwd apps/mcp-server build",
     "dev": "bun run --cwd apps/mcp-server dev",
     "start": "bun run --cwd apps/mcp-server start",
-    "auth01:sdk-client": "node --import tsx scripts/auth01/standard-sdk-client.ts",
+    "auth01:sdk-client": "node --env-file-if-exists=.env --import tsx scripts/auth01/standard-sdk-client.ts",
     "runtime:cli": "node dist/runtime/cli.js",
     "runtime:http": "node dist/runtime/http.js",
     "lint": "bunx @biomejs/biome@2.3.8 lint apps packages workers src tests scripts/auth01/standard-sdk-client.ts",
