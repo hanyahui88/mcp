@@ -90,6 +90,15 @@ export class TaskRepository {
     if (!task.length) throw new LogicalReferenceNotFoundError("task_attempts.task_id");
     return this.tx.insert(taskAttempts).values({ ...input, tenantId: this.tenantId }).returning();
   }
+  /** 在调用统一工具执行服务前记录副作用边界；写入后崩溃必须按结果不确定处理。 */
+  markAttemptExecutionStarted(id: string) {
+    return this.tx.update(taskAttempts).set({ executionStartedAt: new Date() })
+      .where(and(
+        eq(taskAttempts.id, id),
+        eq(taskAttempts.tenantId, this.tenantId),
+        eq(taskAttempts.status, "running")
+      )).returning();
+  }
   async finishAttempt(id: string, status: "succeeded" | "failed" | "cancelled", error?: { code: string; message: string }) {
     return this.tx.update(taskAttempts).set({
       status, finishedAt: new Date(), errorCode: error?.code ?? null, errorMessage: error?.message ?? null
