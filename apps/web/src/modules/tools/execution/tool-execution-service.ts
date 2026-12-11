@@ -111,7 +111,6 @@ export class ToolExecutionService implements ToolExecutionServicePort {
     let idempotencyId: string | null = null;
     let idempotencyScope = "";
     let requestHash = "";
-    let idempotencyEnabled = false;
     let argumentsValue: Record<string, unknown> = {};
 
     try {
@@ -130,7 +129,6 @@ export class ToolExecutionService implements ToolExecutionServicePort {
       const confirmationRequired = selected.tool.riskLevel === "high" ||
         selected.version.confirmationPolicy.required === true;
       const policyEnabled = selected.version.idempotencyPolicy.enabled === true;
-      idempotencyEnabled = policyEnabled;
 
       if (policyEnabled) {
         if (!command.idempotencyKey) fail("IDEMPOTENCY_KEY_REQUIRED", 400);
@@ -176,6 +174,7 @@ export class ToolExecutionService implements ToolExecutionServicePort {
         fail("TOOL_CONNECTION_TYPE_UNSUPPORTED", 409);
       }
 
+      await this.authorizer.authorize(context);
       const config = selected.version.executionConfig;
       if (typeof config.method !== "string" || typeof config.path !== "string") {
         fail("TOOL_EXECUTION_CONFIG_INVALID", 409);
