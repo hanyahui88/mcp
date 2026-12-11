@@ -85,7 +85,8 @@ function connectorFailure(error: unknown): ToolExecutionServiceError {
       code === "HEADER_BLOCKED" || code === "REQUEST_TOO_LARGE") {
     return new ToolExecutionServiceError("CONNECTOR_SECURITY_BLOCKED", 400);
   }
-  return new ToolExecutionServiceError("CONNECTOR_REQUEST_FAILED", 502);
+  return code ? new ToolExecutionServiceError("CONNECTOR_REQUEST_FAILED", 502)
+    : new ToolExecutionServiceError("TOOL_EXECUTION_INTERNAL_ERROR", 500);
 }
 
 /** MCP、Runtime、Worker 共用的执行应用服务；所有外部 HTTP 请求经 SEC-01 Connector。 */
@@ -208,7 +209,7 @@ export class ToolExecutionService implements ToolExecutionServicePort {
             }
           };
 
-      await this.writeAudit(context, selected, "success", Date.now() - startedAt,
+      await this.writeAudit(context, selected, output.isError ? "failure" : "success", Date.now() - startedAt,
         response.status, output.isError ? "UPSTREAM_HTTP_ERROR" : null);
       if (idempotencyId) await this.completeIdempotency(context, idempotencyId, output);
       return output;
