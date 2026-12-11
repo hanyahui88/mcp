@@ -29,7 +29,7 @@ function taskReferenceFromPayload(payload: unknown): { taskId: string; attemptNu
   const taskId = value.taskId;
   const attemptNumber = value.attemptNumber ?? 1;
   return typeof taskId === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(taskId) &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(taskId) &&
     Number.isSafeInteger(attemptNumber) && Number(attemptNumber) > 0
     ? { taskId, attemptNumber: Number(attemptNumber) } : null;
 }
