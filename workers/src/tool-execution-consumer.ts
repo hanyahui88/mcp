@@ -182,6 +182,10 @@ async function processToolExecutionJob(
   });
 
   try {
+    // 持久化执行边界后才允许触达上游；崩溃恢复据此区分可安全重入与结果不确定。
+    const [executionStarted] = await withTenantContext(runtime.database.db, tenantId, async (transaction) =>
+      new TaskRepository(transaction, tenantId).markAttemptExecutionStarted(attempt.id));
+    if (!executionStarted) throw new Error("TASK_ATTEMPT_START_MARKER_FAILED");
     const result = await runtime.toolExecution.execute(context, parsed, { signal: controller.signal });
     monitorStopped = true;
     await cancellationMonitor;
