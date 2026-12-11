@@ -34,13 +34,21 @@ function rejectReservedKeys(value: unknown, path: Array<string | number>, contex
   }
 }
 
+const safeToolArgumentsSchema = z.record(z.string(), z.unknown()).superRefine((value, context) => {
+  rejectReservedKeys(value, [], context);
+});
+
 export const ToolExecutionCommandSchema = z.object({
   toolName: z.string().trim().min(1).max(160),
-  arguments: z.record(z.string(), z.unknown()).superRefine((value, context) => {
-    rejectReservedKeys(value, [], context);
-  }),
+  arguments: safeToolArgumentsSchema,
   idempotencyKey: z.string().trim().min(1).max(200).optional(),
   confirmationToken: z.string().trim().min(32).max(4096).optional()
+}).strict();
+
+/** 仅申请待确认挑战；不接受任何可伪造的用户确认布尔值或 Token。 */
+export const ToolConfirmationRequestSchema = z.object({
+  toolName: z.string().trim().min(1).max(160),
+  arguments: safeToolArgumentsSchema
 }).strict();
 
 export const ToolExecutionResultSchema = z.object({
@@ -50,3 +58,4 @@ export const ToolExecutionResultSchema = z.object({
 
 export type ToolExecutionCommandContract = z.infer<typeof ToolExecutionCommandSchema>;
 export type ToolExecutionResultContract = z.infer<typeof ToolExecutionResultSchema>;
+export type ToolConfirmationRequestContract = z.infer<typeof ToolConfirmationRequestSchema>;
