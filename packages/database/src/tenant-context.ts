@@ -42,7 +42,27 @@ export async function withTenantContext<T>(
   });
 }
 
-/** 用户上下文格式错误。 */
+/**
+ * 在已由 PlatformAdminAuthorizer 校验的管理员事务中设置平台管理上下文。
+ * 此函数本身不授予权限；调用方必须先通过数据库中的 active platform_admins 记录校验。
+ */
+export async function withPlatformAdminContext<T>(
+  database: Database,
+  userId: string,
+  callback: (transaction: TenantTransaction) => Promise<T>
+): Promise<T> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) {
+    throw new InvalidUserContextError();
+  }
+  return database.transaction(async (transaction) => {
+    await transaction.execute(sql`select set_config('app.current_user_id', ${userId.toLowerCase()}, true)`);
+    await transaction.execute(sql`select set_config('app.current_platform_admin_id', ${userId.toLowerCase()}, true)`);
+    await transaction.execute(sql`select set_config('app.current_tenant_id', '', true)`);
+    return callback(transaction);
+  });
+}
+
+
 export class InvalidUserContextError extends Error {
   constructor() {
     super("User context must be a canonical UUID");
