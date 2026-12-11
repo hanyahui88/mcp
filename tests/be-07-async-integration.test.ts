@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
-import { Queue, Worker } from "bullmq";
+import { Queue, Worker } from "../workers/node_modules/bullmq/dist/esm/index.js";
 import { startOutboxDispatcher } from "../workers/src/outbox-dispatcher.js";
 import { TOOL_EXECUTION_QUEUE } from "../workers/src/tool-execution-consumer.js";
 import { and, eq } from "drizzle-orm";
