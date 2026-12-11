@@ -607,3 +607,16 @@ Worker 新增 BullMQ consumer，任务恢复时要求 context 包含 authorizati
 
 
 安全补充：MCP 的 saas_tool_approve_confirmation Handler 必须使用 MCP Elicitation 获取用户明确的 confirm=true；模型单独调用批准工具不能被视为用户确认。客户端不支持 Elicitation、用户取消或未勾选确认时，Handler 不调用 Web 批准接口。Worker 消费任务前也必须在 tenant RLS 下重新读取 OAuth authorizationId，校验 clientId、Issuer、撤销/过期和 tools:call scope；成员关系由 ToolExecutionService Authorizer 再次校验。
+
+
+## 26. BE-07 异步执行、Outbox、取消与 Adapter Registry
+
+异步工具 API 在同一个 `withTenantContext` PostgreSQL 事务内创建 tasks、idempotency_records 和 outbox_events。PostgreSQL 是任务权威状态，Redis/BullMQ 仅作为可重建的投递与调度层。Outbox Relay 通过 `FOR UPDATE SKIP LOCKED` 领取事件，`available_at` 作为 processing 租约；BullMQ jobId 固定为 taskId，保证重复投递不生成第二个逻辑任务。Outbox Relay 必须使用独立数据库身份：仅授予 outbox_events 的 SELECT/UPDATE 并配置 BYPASSRLS；不授予任何业务表权限。该数据库角色由部署 IaC/DBA 创建，不在应用迁移中自动创建超级权限角色。
+
+Worker job payload 只包含 taskId/tenantId。Worker 在租户 RLS 事务中读取任务行，校验服务端保存的 context/command，重新验证 MCP OAuth 授权（若任务源为 MCP OAuth），原子领取 queued 任务并创建 task_attempt。凭证、业务参数、身份快照不进入 Redis。高风险 confirmationToken 在入队前拒绝。
+
+取消 API 将 tasks 状态切换为 cancelled；Worker 对 running 任务周期性读取 PostgreSQL 状态，检测取消后 AbortController.abort()，并把 signal 贯穿 ToolExecutionService → Adapter → Connector。取消是 best-effort，不能回滚已经提交给上游的副作用。终态任务不可逆。
+
+ToolAdapterRegistry 使用已发布版本的可信 adapterKey 查找 Handler；首个实际 Handler `rest-http` 复用 SEC-01 SecureHttpConnector 和 RestToolAdapter。未知 Adapter Key fail-closed，不能回退到任意 HTTP fetch。未来 Adapter 必须实现统一 ToolAdapterHandler，并通过契约测试后注册。
+
+当前仍需真实 Bun 生成并提交 bun.lock，验证 `bun install --frozen-lockfile`；配置 Outbox 专用数据库账号；执行 PostgreSQL/Redis/真实上游集成测试。上述代码提交不等同于这些验收已通过。
