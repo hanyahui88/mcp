@@ -48,8 +48,8 @@ export class OidcProviderAdapter {
   if(!response.ok)throw new OidcProtocolError("OIDC token endpoint rejected the authorization code");const body=await response.json() as {id_token?:unknown};if(typeof body.id_token!=="string")throw new OidcProtocolError("OIDC token response has no ID Token");return this.verifyIdToken(body.id_token,tx.nonce);
  }
  async verifyIdToken(token:string,nonce:string,now=Math.floor(Date.now()/1000)):Promise<VerifiedIdentityClaims>{
-  const p=token.split(".");if(p.length!==3||p.some(x=>!x))throw new OidcProtocolError("Malformed ID Token");let h:Record<string,unknown>,c:Record<string,unknown>;
-  try{h=JSON.parse(Buffer.from(p[0]!,"base64url").toString());c=JSON.parse(Buffer.from(p[1]!,"base64url").toString())}catch{throw new OidcProtocolError("Malformed ID Token JSON")}
+  const p=token.split(".");if(p.length!==3||p.some(x=>!x))throw new OidcProtocolError("Malformed ID Token");const [encodedHeader,encodedClaims,encodedSignature]=p;if(!encodedHeader||!encodedClaims||!encodedSignature)throw new OidcProtocolError("Malformed ID Token");let h:Record<string,unknown>,c:Record<string,unknown>;
+  try{h=JSON.parse(Buffer.from(encodedHeader,"base64url").toString());c=JSON.parse(Buffer.from(encodedClaims,"base64url").toString())}catch{throw new OidcProtocolError("Malformed ID Token JSON")}
   if(h.alg!=="RS256"||typeof h.kid!=="string"||h.kid.length>256||h.crit!==undefined||(h.typ!==undefined&&h.typ!=="JWT"))throw new OidcProtocolError("Unsupported ID Token signing algorithm or header");
   let keys=await this.getJwks();let jwk=keys.keys.find(k=>k.kid===h.kid&&k.kty==="RSA"&&(k.use===undefined||k.use==="sig")&&(k.alg===undefined||k.alg==="RS256"));if(!jwk){this.jwksExpiry=0;keys=await this.getJwks();jwk=keys.keys.find(k=>k.kid===h.kid&&k.kty==="RSA"&&(k.use===undefined||k.use==="sig")&&(k.alg===undefined||k.alg==="RS256"))}if(!jwk)throw new OidcProtocolError("ID Token signing key was not found");
   let key:KeyObject;try{key=createPublicKey({key:jwk as import("node:crypto").JsonWebKey,format:"jwk"})}catch{throw new OidcProtocolError("Invalid OIDC signing key")}
