@@ -3,7 +3,8 @@ import { IdentityService } from "@/modules/identity/identity-service";
 import { OidcProviderAdapter, parseOidcConfig } from "@/modules/identity/oidc-provider";
 import { ConnectionService } from "@/modules/connections/connection-service";
 import { SecureHttpConnector } from "../../../../adapters/rest/dist/index.js";
-import { CredentialEncryptionError, LocalDevelopmentKeyEncryption, type KeyEncryptionPort } from "@/modules/credentials/credential-crypto";
+import type { KeyEncryptionPort } from "@/modules/credentials/credential-crypto";
+import { createConfiguredKeyEncryption } from "@/modules/credentials/openbao-transit-adapter";
 import { CredentialService } from "@/modules/credentials/credential-service";
 import { ConnectorCredentialValidator } from "@/modules/credentials/connector-credential-validator";
 import { ToolExecutionService } from "@/modules/tools/execution/tool-execution-service";
@@ -19,7 +20,7 @@ let databaseConnection: ReturnType<typeof createDatabase> | undefined;
 let secureConnector: SecureHttpConnector | undefined;
 let toolExecutionService: ToolExecutionService | undefined;
 let toolConfirmationService: ToolExecutionConfirmationService | undefined;
-let credentialKeyEncryption: KeyEncryptionPort | undefined;
+let credentialKeyEncryption: Promise<KeyEncryptionPort> | undefined;
 
 function getOidcRuntime(): OidcRuntime {
   // 延迟初始化：构建阶段不读取密钥或发起外部请求；同一 Web 进程复用 Discovery/JWKS 缓存。
@@ -80,23 +81,12 @@ export async function withConnectionRuntime<T>(
   });
 }
 
-function getCredentialKeyEncryption(): KeyEncryptionPort {
-  if (credentialKeyEncryption) return credentialKeyEncryption;
-  const encoded = process.env.CREDENTIAL_MASTER_KEY_BASE64;
-  if (process.env.NODE_ENV !== "production" && encoded) {
-    const key = Buffer.from(encoded, "base64");
-    try {
-      credentialKeyEncryption = new LocalDevelopmentKeyEncryption(key);
-    } finally {
-      key.fill(0);
-    }
-    return credentialKeyEncryption;
-  }
-  // BE-05 生产 KMS Adapter 尚未验收；凭证型工具 fail-closed，绝不回退本地/环境明文密钥。
-  credentialKeyEncryption = {
-    async wrapKey() { throw new CredentialEncryptionError("KEY_UNAVAILABLE"); },
-    async unwrapKey() { throw new CredentialEncryptionError("KEY_UNAVAILABLE"); }
-  };
+function getCredentialKeyEncryption(): Promise<KeyEncryptionPort> {
+  // 复用同一 Web 进程的 Provider 实例；配置错误或 OpenBao 不可用时拒绝装配，不降级到本地密钥。
+  credentialKeyEncryption ??= createConfiguredKeyEncryption().catch((error: unknown) => {
+    credentialKeyEncryption = undefined;
+    throw error;
+  });
   return credentialKeyEncryption;
 }
 
@@ -114,13 +104,14 @@ export async function withToolExecutionRuntime<T>(
   const tenants = new TenantRepository(db);
   secureConnector ??= new SecureHttpConnector();
   toolConfirmationService ??= new ToolExecutionConfirmationService(db, tenants);
+  const keyEncryption = await getCredentialKeyEncryption();
   toolExecutionService ??= new ToolExecutionService(
     db,
     tenants,
     new CredentialService(
       db,
       tenants,
-      getCredentialKeyEncryption(),
+      keyEncryption,
       new ConnectorCredentialValidator(secureConnector)
     ),
     secureConnector,
