@@ -227,3 +227,16 @@ export const oauthAuthorizations = pgTable("oauth_authorizations", {
   index("oauth_authorizations_tenant_user_revoked_idx").on(t.tenantId, t.userId, t.revokedAt),
   index("oauth_authorizations_client_expires_idx").on(t.mcpClientId, t.expiresAt)
 ]);
+
+/** MCP 内部 HMAC 请求随机数；唯一摘要防止有效时间窗内重放内部身份断言。 */
+export const mcpInternalRequestNonces = pgTable("mcp_internal_request_nonces", {
+  /** 随机数 SHA-256 摘要；BYTEA 主键；不保存原始随机数。 */
+  nonceHash: bytea("nonce_hash").primaryKey(),
+  /** 随机数过期时间；超过有效时间窗后可清理。 */
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  /** 随机数首次消费时间；带时区时间戳。 */
+  consumedAt: timestamp("consumed_at", { withTimezone: true }).notNull().defaultNow()
+}, (t) => [
+  index("mcp_internal_request_nonces_expires_idx").on(t.expiresAt),
+  check("mcp_internal_request_nonces_hash_length_check", sql`octet_length(${t.nonceHash}) = 32`)
+]);
