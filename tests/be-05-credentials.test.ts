@@ -4,9 +4,8 @@ import {
   CredentialEncryptionError, LocalDevelopmentKeyEncryption,
   decryptCredential, encryptCredential
 } from "../apps/web/src/modules/credentials/credential-crypto.js";
-import {
-  chooseCredential, CredentialResolutionError
-} from "../apps/web/src/modules/credentials/credential-resolver.js";
+import { chooseCredential, CredentialResolutionError } from "../apps/web/src/modules/credentials/credential-resolver.js";
+import { buildCredentialAuthContext } from "../apps/web/src/modules/credentials/connector-credential-validator.js";
 
 const context = {
   tenantId: "00000000-0000-4000-8000-000000000001",
@@ -77,4 +76,23 @@ test("BE-05 never falls back when a personal credential is invalid, expired or r
 test("BE-05 rejects an expired shared credential rather than using it", () => {
   assert.throws(() => chooseCredential(null, shared("active", new Date(1)), "user_then_tenant_shared"),
     (error: unknown) => error instanceof CredentialResolutionError && error.code === "SHARED_CREDENTIAL_EXPIRED");
+});
+
+test("BE-05 creates only trusted authentication headers for supported auth types", () => {
+  assert.deepEqual(buildCredentialAuthContext("bearer", Buffer.from("abc")), {
+    headers: { authorization: "Bearer abc" }
+  });
+  assert.deepEqual(buildCredentialAuthContext("api_key", Buffer.from("abc")), {
+    headers: { "x-api-key": "abc" }
+  });
+  assert.deepEqual(buildCredentialAuthContext("basic", Buffer.from("user:pass")), {
+    headers: { authorization: `Basic ${Buffer.from("user:pass").toString("base64")}` }
+  });
+  assert.deepEqual(buildCredentialAuthContext("custom", Buffer.from(JSON.stringify({
+    "x-api-key": "abc"
+  }))), { headers: { "x-api-key": "abc" } });
+  assert.throws(() => buildCredentialAuthContext("custom", Buffer.from(JSON.stringify({
+    host: "attacker.example"
+  }))));
+  assert.throws(() => buildCredentialAuthContext("none", Buffer.from("abc")));
 });
