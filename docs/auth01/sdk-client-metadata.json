@@ -1,0 +1,16 @@
+{
+  "client_id": "https://raw.githubusercontent.com/hanyahui88/mcp/main/docs/auth01/sdk-client-metadata.json",
+  "client_name": "MCP AUTH-01 Standard SDK PoC",
+  "application_type": "native",
+  "redirect_uris": [
+    "http://localhost:8090/callback"
+  ],
+  "grant_types": [
+    "authorization_code"
+  ],
+  "response_types": [
+    "code"
+  ],
+  "token_endpoint_auth_method": "none",
+  "scope": "tools:read tools:call"
+}

@@ -1,0 +1,291 @@
+#!/usr/bin/env node
+import "dotenv/config";
+
+import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import { spawn } from "node:child_process";
+import {
+  Client,
+  StreamableHTTPClientTransport,
+  UnauthorizedError
+} from "@modelcontextprotocol/client";
+import type {
+  OAuthClientProvider,
+  OAuthDiscoveryState
+} from "@modelcontextprotocol/client";
+
+const DEFAULT_CLIENT_METADATA_URL =
+  "https://raw.githubusercontent.com/hanyahui88/mcp/main/docs/auth01/sdk-client-metadata.json";
+const REDIRECT_URL = "http://localhost:8090/callback";
+const CALLBACK_HOST = "127.0.0.1";
+const CALLBACK_PORT = 8090;
+const CALLBACK_PATH = "/callback";
+const DEFAULT_SCOPE = "tools:read tools:call";
+
+type StoredClientInformation = NonNullable<
+  Awaited<ReturnType<OAuthClientProvider["clientInformation"]>>
+>;
+type StoredTokens = NonNullable<
+  Awaited<ReturnType<OAuthClientProvider["tokens"]>>
+>;
+
+class InMemoryOAuthProvider implements OAuthClientProvider {
+  readonly clientMetadataUrl = DEFAULT_CLIENT_METADATA_URL;
+  readonly lastState?: string;
+  private stateValue?: string;
+  private verifier?: string;
+  private tokenSet?: StoredTokens;
+  private clientInfo?: StoredClientInformation;
+  private discovery?: OAuthDiscoveryState;
+
+  constructor(
+    private readonly issuer: string,
+    private readonly scope: string
+  ) {}
+
+  get redirectUrl(): string {
+    return REDIRECT_URL;
+  }
+
+  get clientMetadata() {
+    return {
+      client_name: "MCP AUTH-01 Standard SDK PoC",
+      application_type: "native",
+      redirect_uris: [REDIRECT_URL],
+      grant_types: ["authorization_code"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+      scope: this.scope
+    };
+  }
+
+  state(): string {
+    this.stateValue = randomUUID();
+    return this.stateValue;
+  }
+
+  expectedState(): string | undefined {
+    return this.stateValue;
+  }
+
+  clientInformation(ctx?: { issuer: string }) {
+    if (ctx && ctx.issuer !== this.issuer) return undefined;
+    return this.clientInfo;
+  }
+
+  saveClientInformation(info: StoredClientInformation, ctx?: { issuer: string }): void {
+    if (ctx && ctx.issuer !== this.issuer) {
+      throw new Error("Authorization server issuer mismatch while saving client metadata.");
+    }
+    this.clientInfo = info;
+  }
+
+  tokens(ctx?: { issuer: string }) {
+    if (ctx && ctx.issuer !== this.issuer) return undefined;
+    return this.tokenSet;
+  }
+
+  saveTokens(tokens: StoredTokens, ctx?: { issuer: string }): void {
+    if (ctx && ctx.issuer !== this.issuer) {
+      throw new Error("Authorization server issuer mismatch while saving OAuth tokens.");
+    }
+    this.tokenSet = tokens;
+  }
+
+  saveCodeVerifier(verifier: string): void {
+    this.verifier = verifier;
+  }
+
+  codeVerifier(): string {
+    if (!this.verifier) throw new Error("PKCE verifier is unavailable.");
+    return this.verifier;
+  }
+
+  saveDiscoveryState(state: OAuthDiscoveryState): void {
+    this.discovery = state;
+  }
+
+  discoveryState(): OAuthDiscoveryState | undefined {
+    return this.discovery;
+  }
+
+  redirectToAuthorization(authorizationUrl: URL): void {
+    const command =
+      process.platform === "darwin"
+        ? "open"
+        : process.platform === "win32"
+          ? "cmd"
+          : "xdg-open";
+    const args =
+      process.platform === "win32"
+        ? ["/c", "start", "", authorizationUrl.toString()]
+        : [authorizationUrl.toString()];
+
+    const child = spawn(command, args, { detached: true, stdio: "ignore" });
+    child.once("error", () => {
+      // The URL is shown only as a one-time interactive hand-off, never written to a file or log.
+      process.stdout.write(
+        "\n无法自动打开浏览器，请手动打开以下一次性授权地址：\n" +
+        authorizationUrl.toString() +
+        "\n"
+      );
+    });
+    child.unref();
+  }
+}
+
+async function startCallbackServer(provider: InMemoryOAuthProvider) {
+  let resolveCallback!: (params: URLSearchParams) => void;
+  let rejectCallback!: (error: Error) => void;
+  let settled = false;
+
+  const callbackResult = new Promise<URLSearchParams>((resolve, reject) => {
+    resolveCallback = resolve;
+    rejectCallback = reject;
+  });
+
+  const server = createServer((request, response) => {
+    // Never log request.url: the callback query contains a short-lived authorization code.
+    const requestUrl = new URL(request.url ?? "/", REDIRECT_URL);
+    if (request.method !== "GET" || requestUrl.pathname !== CALLBACK_PATH) {
+      response.writeHead(404, { "cache-control": "no-store" }).end("Not found.");
+      return;
+    }
+
+    const params = requestUrl.searchParams;
+    if (params.get("state") !== provider.expectedState()) {
+      response.writeHead(400, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" })
+        .end("OAuth state validation failed. You may close this tab.");
+      if (!settled) {
+        settled = true;
+        rejectCallback(new Error("OAuth state validation failed."));
+      }
+      return;
+    }
+
+    if (params.has("error") || !params.has("code")) {
+      response.writeHead(400, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" })
+        .end("Authorization was not completed. You may close this tab.");
+      if (!settled) {
+        settled = true;
+        rejectCallback(new Error("Authorization server returned an OAuth error."));
+      }
+      return;
+    }
+
+    response.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer"
+    }).end("<!doctype html><meta charset=\"utf-8\"><title>授权完成</title><p>授权回调已接收，可以关闭此页面并返回终端。</p>");
+
+    if (!settled) {
+      settled = true;
+      resolveCallback(params);
+    }
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(CALLBACK_PORT, CALLBACK_HOST, resolve);
+  });
+
+  const timeout = setTimeout(() => {
+    if (!settled) {
+      settled = true;
+      rejectCallback(new Error("OAuth callback timed out."));
+    }
+  }, 5 * 60 * 1000);
+  timeout.unref();
+
+  return {
+    callbackResult,
+    close: async () => {
+      clearTimeout(timeout);
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+      });
+    }
+  };
+}
+
+async function main(): Promise<void> {
+  const issuer = process.env.MCP_AUTH_ISSUER_URL;
+  const resourceUrl = process.env.MCP_AUTH_RESOURCE_URL;
+
+  if (!issuer || !resourceUrl || issuer.includes("YOUR_AUTH0_DOMAIN")) {
+    throw new Error("Set MCP_AUTH_ISSUER_URL and MCP_AUTH_RESOURCE_URL in the project root .env first.");
+  }
+
+  const issuerUrl = new URL(issuer).toString();
+  const serverUrl = new URL(resourceUrl);
+  const scope = process.env.MCP_SDK_SCOPE?.trim() || DEFAULT_SCOPE;
+
+  const provider = new InMemoryOAuthProvider(issuerUrl, scope);
+  const callback = await startCallbackServer(provider);
+  const client = new Client({
+    name: "auth01-standard-sdk-client",
+    version: "1.0.0"
+  });
+
+  const createTransport = () =>
+    new StreamableHTTPClientTransport(serverUrl, {
+      authProvider: provider,
+      onInsufficientScope: "throw"
+    });
+
+  let activeTransport: StreamableHTTPClientTransport | undefined;
+  try {
+    process.stdout.write("AUTH-01 标准 MCP SDK OAuth PoC\n");
+    process.stdout.write("MCP Resource: " + serverUrl.toString() + "\n");
+    process.stdout.write("Authorization Server: " + issuerUrl + "\n");
+    process.stdout.write("Requested scopes: " + scope + "\n");
+    process.stdout.write("Registration: CIMD (Client ID Metadata Document)\n");
+    process.stdout.write("正在启动 OAuth 授权，请在浏览器中使用独立测试用户登录……\n");
+
+    activeTransport = createTransport();
+    try {
+      await client.connect(activeTransport);
+      throw new Error("MCP endpoint accepted a connection before OAuth authorization.");
+    } catch (error) {
+      if (!(error instanceof UnauthorizedError)) throw error;
+    }
+
+    const callbackParams = await callback.callbackResult;
+    await activeTransport.finishAuth(callbackParams);
+
+    // A started transport cannot be restarted; reconnect using a fresh transport.
+    activeTransport = createTransport();
+    await client.connect(activeTransport);
+
+    const listed = await client.listTools();
+    const toolNames = listed.tools.map((tool) => tool.name);
+    if (!toolNames.includes("ping")) {
+      throw new Error("The authenticated MCP session did not expose the expected read-only ping tool.");
+    }
+
+    const pingResult = await client.callTool({ name: "ping", arguments: {} });
+    if (pingResult.isError) {
+      throw new Error("The authenticated ping tool call returned an MCP error.");
+    }
+
+    process.stdout.write("\n<AUTH01_SDK_RESULT>\n");
+    process.stdout.write("oauth_authorization=passed\n");
+    process.stdout.write("resource_audience=accepted_by_resource_server\n");
+    process.stdout.write("tools_list=passed\n");
+    process.stdout.write("ping_tool_call=passed\n");
+    process.stdout.write("discovered_tools=" + toolNames.join(",") + "\n");
+    process.stdout.write("</AUTH01_SDK_RESULT>\n");
+    process.stdout.write("PoC 完成。Access Token 仅保存在当前进程内存中，不会输出或写入磁盘。\n");
+  } finally {
+    await client.close().catch(() => undefined);
+    await callback.close();
+  }
+}
+
+main().catch((error: unknown) => {
+  const name = error instanceof Error ? error.name : "UnknownError";
+  process.stderr.write("AUTH-01 SDK PoC failed (" + name + ").\n");
+  process.stderr.write("请检查 Auth0 CIMD、Native Application 回调地址、API Scope 和 MCP Server 状态；不要粘贴 Token、授权码或 Secret。\n");
+  process.exitCode = 1;
+});

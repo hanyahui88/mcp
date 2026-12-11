@@ -1,8 +1,9 @@
 # AUTH-01：Auth0 MCP 客户端兼容性 PoC 方案
 
-- 状态：测试范围和 Auth0 Dashboard 基础配置已确认；资源服务器适配已通过 PR #23 Required CI Gate（Run #48562851105）；真实 Auth0 Token 和客户端联调待执行
+- 状态：资源服务器自动化验收通过；Auth0 OIDC Discovery 和 Protected Resource Metadata 已由用户本机验证；标准 SDK Client 真实 OAuth 联调待执行
 - 身份平台候选：Auth0（托管 SaaS）
 - MCP 协议基线：2026-07-28 Authorization / Client Registration
+- 标准 SDK 基线：`@modelcontextprotocol/client@2.4.0`
 - 客户端范围：Claude Code、Claude Desktop、ChatGPT、标准 MCP SDK Client
 
 ## 1. PoC 边界
@@ -18,7 +19,7 @@
 | Claude Code | OAuth 发现、授权码 + PKCE、MCP Tool List/Call、Audience 错误拒绝 | 优先 CIMD；不支持时记录预注册回退 | 待实测 |
 | Claude Desktop | OAuth 发现、授权码 + PKCE、MCP Tool List/Call、重新授权/撤销 | 优先 CIMD；不支持时记录预注册回退 | 待实测 |
 | ChatGPT | MCP Connector 授权、资源元数据发现、Audience 绑定、Tool 调用 | 按客户端实际支持路径验证 CIMD / 预注册 | 待实测 |
-| 标准 MCP SDK Client | 协议基准：Protected Resource Metadata、AS Metadata、PKCE、resource 参数、Scope、错误响应 | 可控客户端，先按规范路径验证 CIMD，再覆盖预注册 | 待实测 |
+| 标准 MCP SDK Client | 协议基准：Protected Resource Metadata、AS Metadata、PKCE、resource 参数、Scope、错误响应 | 优先 CIMD；仅在单独批准后使用预注册回退 | 待实测 |
 
 客户端的 CIMD 能力不能预设。每次执行需记录客户端名称、准确版本/构建号、操作系统、MCP 传输方式、Auth0 租户区域、测试日期和注册路径。若客户端不支持 CIMD，必须记录是客户端未发送、AS 未声明、还是 Auth0 未开放该能力，不得归因为泛化的 OAuth 不兼容。
 
@@ -33,11 +34,11 @@
 7. 正常调用一个无副作用的测试 Tool。
 8. 执行负向测试：错误 Audience、错误 Issuer、过期 Token、Scope 不足、撤销授权后再次调用，均必须被拒绝。
 9. 验证 Refresh Token Rotation / 重用检测（仅在客户端和 Auth0 配置实际支持时）；记录客户端是否能完成重新授权。
-10. 对每个客户端重复执行，分别归档结果，不共享通过结论。
+10. 对每个客户端重复执行，分别归档结果。
 
 ## 4. Auth0 专项检查
 
-- CIMD Early Access 是否对测试租户开放；Auth0 AS Metadata 是否如实声明相关能力。
+- CIMD 是否对测试租户开放；Auth0 AS Metadata 是否如实声明相关能力。
 - CIMD 文档 URL、client_id 一致性、HTTPS、Redirect URI 校验与元数据缓存行为。
 - RFC 8707 Resource Parameter Compatibility Profile 是否启用；resource 是否进入授权请求和 Token 请求。
 - Access Token 的 Audience 是否绑定 MCP Resource，而非仅为 UserInfo / 默认 API Audience。
@@ -54,7 +55,7 @@
 - Authorization Request 与 Token Request 的 resource 一致，Access Token Audience 严格绑定 MCP Resource。
 - 错误 Issuer、错误 Audience、过期 Token、Scope 不足、撤销授权后调用必须被拒绝。
 - 不接受以 ID Token 替代 Access Token。
-- CIMD Early Access / 预注册限制、客户端能力差异、未通过项和生产风险均明确记录。
+- CIMD / 预注册限制、客户端能力差异、未通过项和生产风险均明确记录。
 - 未完成真实客户端联调前，AUTH-01 不得标记为整体完成；不得声称生产就绪。
 
 ## 6. 测试结果记录模板
@@ -62,9 +63,9 @@
 | 字段 | 记录 |
 |---|---|
 | 客户端 / 版本 / OS | 待填写 |
-| MCP 传输方式 | 待填写 |
+| MCP 传输方式 | Streamable HTTP |
 | Auth0 区域 / 租户类型 | 只记录非敏感标识 |
-| 注册方式 | CIMD / 预注册 / DCR（如经批准） |
+| 注册方式 | CIMD / 预注册 |
 | Resource 参数 | Authorization / Token 请求分别记录是否存在及是否一致 |
 | Audience 校验 | 通过 / 失败 |
 | PKCE S256 / State / Nonce | 通过 / 失败 |
@@ -80,7 +81,7 @@
 - 不采集或保存完整 Authorization Header、完整 Token、Token 前缀/长度/哈希等派生信息。
 - 如需协作排障，只提供脱敏错误码、请求阶段、非敏感配置名称和是否满足字段断言。
 - 测试账户与生产账户隔离；PoC 结束后撤销测试授权并按 Auth0 规则删除临时应用/测试数据。
-
+- 标准 SDK 测试脚本只在进程内存保存临时 OAuth 状态和 Access Token；不写入文件、不输出 Token，不将完整回调 URL 写入日志。
 
 ## 8. 当前代码接入与本地启动
 
@@ -108,3 +109,68 @@ GET http://127.0.0.1:8081/.well-known/oauth-protected-resource/mcp
 - 尚未接入在线 Introspection / 即时撤销状态复核；JWT 自包含令牌的撤销行为需要在真实 Auth0 PoC 中验证。
 - 当前 Scope 校验覆盖 MCP `tools/list` 与 `tools/call`；后续 AUTH-02 / MCP-01 需进一步统一资源、提示词和其他协议方法的授权矩阵。
 - 真实客户端的 CIMD 支持不能由 Auth0 Dashboard 开关推断，必须检查 AS Metadata 声明并逐个客户端执行。
+
+## 10. 标准 MCP SDK Client 第一轮联调
+
+### 10.1 测试客户端
+
+仓库已锁定 `@modelcontextprotocol/client@2.4.0`。第一轮使用 SDK 自带的 `StreamableHTTPClientTransport`、`OAuthClientProvider` 和 `Client`，不使用手工拼接 HTTP 请求来代替 MCP 客户端。
+
+PoC 默认使用 CIMD。客户端元数据文档位于：
+
+```text
+https://raw.githubusercontent.com/hanyahui88/mcp/main/docs/auth01/sdk-client-metadata.json
+```
+
+该文件是公开的测试客户端元数据，不包含任何 Secret。其 `client_id` 必须与文档 URL 完全一致。测试回调固定为：
+
+```text
+http://localhost:8090/callback
+```
+
+### 10.2 Auth0 测试应用配置
+
+使用独立的 Auth0 测试租户和虚构测试用户。确认：
+1. Auth0 Tenant 的 OIDC Discovery 中 `client_id_metadata_document_supported` 为 `true`。
+2. Resource Parameter Compatibility Profile 已启用。
+3. CIMD 已启用，Dynamic Client Registration 保持关闭。
+4. API Identifier 为 `http://127.0.0.1:8081/mcp`，并允许 `tools:read`、`tools:call`。
+5. 测试用户有权访问该 API。
+6. 本轮优先走 CIMD：不需要创建或复用 Dashboard 中的常规 Application，也不需要 Client Secret；Auth0 应从公开元数据文档读取客户端注册信息，并按其中的 `redirect_uris` 校验回调地址。
+7. 如果后续需要测试预注册回退，必须另建独立 Native Application，并单独记录回退结果；不得把该结果标记为 CIMD 通过。
+
+测试脚本会通过本机浏览器打开 Auth0 授权页。CIMD 元数据文档中的回调地址固定为：
+
+```text
+http://localhost:8090/callback
+```
+
+### 10.3 启动与执行
+
+先确保 MCP Server 已在本机运行，并且项目根目录 `.env` 中的 `MCP_AUTH_ISSUER_URL`、`MCP_AUTH_RESOURCE_URL` 指向上述独立测试租户和 MCP Resource。然后在项目根目录执行：
+
+```bash
+bun run auth01:sdk-client
+```
+
+脚本流程：
+1. 启动只监听 `127.0.0.1:8090` 的一次性 OAuth 回调服务。
+2. 使用 SDK 发现 MCP Resource Metadata 和 Auth0 AS Metadata。
+3. Auth0 声明 CIMD 支持时，以公开 CIMD URL 作为 client_id，不执行 DCR。
+4. 使用授权码 + PKCE 发起授权，浏览器中由测试人员登录虚构测试用户。
+5. 校验回调 state，并由 SDK 的 `finishAuth(URLSearchParams)` 校验授权服务器 `iss`、交换授权码。
+6. 使用新建的 Streamable HTTP transport 重新连接，执行 `tools/list` 和只读 `ping`。
+7. 只输出成功/失败断言和工具名称；不输出 Access Token、授权码、Authorization Header 或任何 Token 派生信息。
+
+本脚本只在当前进程内存保存 OAuth 临时状态和 Token，进程退出后即丢失。若 CIMD 未被 Auth0 声明或被拒绝，脚本应失败并记录错误类别；不得自动启用 DCR，也不得将失败静默切换为未经确认的注册路径。
+
+### 10.4 第一轮通过标准
+
+- SDK 成功读取 Protected Resource Metadata 和 Auth0 OIDC Discovery。
+- SDK 使用 CIMD，不触发 DCR。
+- Authorization Request 和 Token Request 均携带与 MCP Resource 一致的 `resource`。
+- 使用 PKCE S256 完成授权码交换；回调 state 与 issuer 校验通过。
+- MCP Server 接受 Auth0 签发、Audience 绑定当前 MCP Resource 的 Access Token。
+- `tools/list` 成功，且只读 `ping` Tool Call 成功。
+
+脚本成功只代表标准 SDK Client 的正向 OAuth 基准通过；错误 Audience、Scope 不足、过期/撤销 Token 等负向测试，以及 Claude Code、Claude Desktop、ChatGPT 的兼容性仍需单独执行。
