@@ -122,19 +122,22 @@ async function processToolExecutionJob(
     }
   }
 
-  const [claimed] = await withTenantContext(runtime.database.db, tenantId, async (transaction) =>
-    new TaskRepository(transaction, tenantId).markRunning(taskId));
-  if (!claimed) return { isError: true, output: { code: "TASK_ALREADY_CLAIMED_OR_CANCELLED" } };
-
   const attemptNumber = Math.max(1, job.attemptsMade + 1);
-  const [attempt] = await withTenantContext(runtime.database.db, tenantId, async (transaction) =>
-    new TaskRepository(transaction, tenantId).createAttempt({
+  const claimedAttempt = await withTenantContext(runtime.database.db, tenantId, async (transaction) => {
+    const repository = new TaskRepository(transaction, tenantId);
+    const [claimed] = await repository.markRunning(taskId);
+    if (!claimed) return null;
+    const [attempt] = await repository.createAttempt({
       id: randomUUID(),
       taskId,
       attemptNumber,
       workerId: process.env.HOSTNAME ?? "tool-execution-worker",
       status: "running"
-    }));
+    });
+    return attempt ?? null;
+  });
+  if (!claimedAttempt) return { isError: true, output: { code: "TASK_ALREADY_CLAIMED_OR_CANCELLED" } };
+  const attempt = claimedAttempt;
 
   const controller = new AbortController();
   let monitorStopped = false;
