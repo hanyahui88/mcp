@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { TenantContext } from "@mcp/core";
 import {
   AuditLogRepository, BusinessConnectionRepository, ConnectionCredentialRepository,
   type Database, TenantRepository, withTenantContext
@@ -19,6 +20,7 @@ export type CredentialScope = "personal" | "tenant_shared";
 export interface CredentialValidationPort {
   /** 必须通过 SEC-01 Connector 执行无副作用认证探测；不得记录或回显 secret。 */
   validate(input: {
+    context: TenantContext;
     baseUrl: string;
     authType: string;
     timeoutMs: number;
@@ -91,7 +93,7 @@ export class CredentialService {
     if (!UUID.test(connectionId) || !input || !["personal", "tenant_shared"].includes(input.scope) ||
         typeof input.secret !== "string" || !input.secret.length ||
         Buffer.byteLength(input.secret, "utf8") > MAX_SECRET_BYTES) fail("VALIDATION_FAILED", 400);
-    const { actor } = await this.authorize(session, tenantId, requestId, input.scope === "tenant_shared");
+    const { actor, context } = await this.authorize(session, tenantId, requestId, input.scope === "tenant_shared");
     const expiresAt = input.expiresAt === undefined ? null : new Date(input.expiresAt);
     if (expiresAt && (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() <= Date.now())) {
       fail("VALIDATION_FAILED", 400);
@@ -108,7 +110,7 @@ export class CredentialService {
     const secret = Buffer.from(input.secret, "utf8");
     try {
       const validation = await this.validator.validate({
-        baseUrl: connection.baseUrl, authType: connection.authType,
+        context, baseUrl: connection.baseUrl, authType: connection.authType,
         timeoutMs: connection.timeoutMs, secret
       });
       if (!validation.valid) {
