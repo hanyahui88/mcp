@@ -3,8 +3,8 @@ import type { TenantContext, ToolExecutionConfirmationPort } from "@mcp/core";
 import {
   AuditLogRepository, ToolConfirmationRepository, ToolRepository, type Database, type TenantRepository, withTenantContext
 } from "@mcp/database";
-import { ToolExecutionAuthorizer } from "./tool-execution-authorizer";
-import { hashToolArguments, validateToolArguments } from "./tool-input-validator";
+import { ToolExecutionAuthorizer, ToolExecutionAuthorizationError } from "./tool-execution-authorizer";
+import { hashToolArguments, validateToolArguments, ToolInputValidationError } from "./tool-input-validator";
 
 const CONFIRMATION_TTL_MS = 5 * 60 * 1000;
 
@@ -44,7 +44,7 @@ export class ToolExecutionConfirmationService implements ToolExecutionConfirmati
 
   /** 创建待确认挑战，不签发 Token；调用方必须展示返回的工具和参数并等待用户操作。 */
   async requestConfirmation(context: TenantContext, command: ConfirmationCommand) {
-    await this.authorizer.authorize(context);
+    await this.authorize(context);
     const name = parseToolName(command.toolName);
     const prepared = await withTenantContext(this.database, context.tenantId, async (tx) => {
       const [definition] = await new ToolRepository(tx, context.tenantId)
@@ -52,7 +52,7 @@ export class ToolExecutionConfirmationService implements ToolExecutionConfirmati
       if (!definition || definition.tool.status !== "published") fail("TOOL_NOT_FOUND_OR_NOT_PUBLISHED", 404);
       const inputSchema = definition.version.inputSchema as Record<string, unknown>;
       const confirmationPolicy = definition.version.confirmationPolicy as Record<string, unknown>;
-      const argumentsValue = validateToolArguments(inputSchema, command.arguments);
+      const argumentsValue = this.validateArguments(inputSchema, command.arguments);
       const required = definition.tool.riskLevel === "high" || confirmationPolicy.required === true;
       if (!required) fail("TOOL_CONFIRMATION_NOT_REQUIRED", 409);
       return {
@@ -95,7 +95,7 @@ export class ToolExecutionConfirmationService implements ToolExecutionConfirmati
 
   /** 用户明确点击批准后才签发 Token；Token 仅在本次响应中返回一次。 */
   async approveConfirmation(context: TenantContext, challengeId: string) {
-    await this.authorizer.authorize(context);
+    await this.authorize(context);
     const token = randomBytes(32).toString("base64url");
     const tokenHash = tokenDigest(token);
     const issued = await withTenantContext(this.database, context.tenantId, async (tx) => {
@@ -124,6 +124,24 @@ export class ToolExecutionConfirmationService implements ToolExecutionConfirmati
     return { confirmationToken: token, expiresInSeconds: Math.floor(CONFIRMATION_TTL_MS / 1000) };
   }
 
+  private async authorize(context: TenantContext): Promise<void> {
+    try {
+      await this.authorizer.authorize(context);
+    } catch (error) {
+      if (error instanceof ToolExecutionAuthorizationError) fail(error.code, error.status);
+      throw error;
+    }
+  }
+
+  private validateArguments(schema: Record<string, unknown>, value: unknown): Record<string, unknown> {
+    try {
+      return validateToolArguments(schema, value);
+    } catch (error) {
+      if (error instanceof ToolInputValidationError) fail(error.code, 400);
+      throw error;
+    }
+  }
+
   /** 执行入口消费：Token、用户、租户、工具、版本和参数摘要必须全部匹配。 */
   async verifyAndConsume(input: {
     context: TenantContext;
@@ -132,7 +150,7 @@ export class ToolExecutionConfirmationService implements ToolExecutionConfirmati
     toolVersionId: string;
     argumentsHash: string;
   }): Promise<boolean> {
-    await this.authorizer.authorize(input.context);
+    await this.authorize(input.context);
     if (!/^[A-Za-z0-9_-]{40,128}$/.test(input.confirmationToken)) return false;
     const tokenHash = tokenDigest(input.confirmationToken);
     return withTenantContext(this.database, input.context.tenantId, async (tx) => {
