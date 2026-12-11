@@ -5,6 +5,7 @@ import type { Connector, ConnectorRequest, ConnectorResponse, TenantContext } fr
 import { RestToolAdapter, RestToolAdapterError } from "../adapters/rest/src/rest-tool-adapter.js";
 import { hashToolArguments, validateToolArguments, ToolInputValidationError } from "../apps/web/src/modules/tools/execution/tool-input-validator.js";
 import { ToolExecutionAuthorizer } from "../apps/web/src/modules/tools/execution/tool-execution-authorizer.js";
+import { redactToolOutput } from "../apps/web/src/modules/tools/execution/tool-execution-service.js";
 
 const context: TenantContext = {
   tenantId: "00000000-0000-4000-8000-000000000001",
@@ -119,4 +120,18 @@ test("BE-07 rechecks active tenant membership and context expiry before executio
     new ToolExecutionAuthorizer(repository as never).authorize({ ...context, expiresAt: 1 }),
     /expired|unauthorized/i
   );
+});
+
+ 
+test("BE-07 redacts secret-shaped fields and bearer values recursively", () => {
+  const value = redactToolOutput({
+    access_token: "access-secret",
+    nested: { apiKey: "api-secret", password: "pw" },
+    message: "Authorization: Bearer upstream-secret"
+  });
+  assert.deepEqual(value, {
+    access_token: "[REDACTED]",
+    nested: { apiKey: "[REDACTED]", password: "[REDACTED]" },
+    message: "Authorization: Bearer [REDACTED]"
+  });
 });
