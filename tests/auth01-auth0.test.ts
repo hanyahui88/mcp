@@ -5,7 +5,7 @@ import {
   createAuth0TokenVerifier,
   createProtectedResourceMetadata
 } from "../apps/mcp-server/src/auth/auth0.js";
-import { requiredScopesForMcpBody } from "../apps/mcp-server/src/auth/middleware.js";
+import { createMcpOAuthMiddleware, requiredScopesForMcpBody } from "../apps/mcp-server/src/auth/middleware.js";
 import { ConfigurationError, parseMcpServerConfig } from "../packages/config/src/index.js";
 
 const issuer = "https://example-test.us.auth0.com/";
@@ -23,8 +23,12 @@ const jwks = {
   }]
 };
 
-function makeToken(claimOverrides: Record<string, unknown> = {}, key = privateKey): string {
-  const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT", kid: "test-key" })).toString("base64url");
+function makeToken(
+  claimOverrides: Record<string, unknown> = {},
+  key = privateKey,
+  headerOverrides: Record<string, unknown> = {}
+): string {
+  const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT", kid: "test-key", ...headerOverrides })).toString("base64url");
   const claims = Buffer.from(JSON.stringify({
     iss: issuer,
     sub: "test-user",
@@ -126,4 +130,154 @@ test("parses complete Auth0 resource configuration", () => {
   assert.equal(config.mcpOAuth?.issuerUrl, issuer);
   assert.equal(config.mcpOAuth?.resourceUrl, resource);
   assert.deepEqual(config.mcpOAuth?.requiredScopes, ["tools:read", "tools:call"]);
+});
+
+
+test("rejects a token whose not-before time is in the future", async () => {
+  await assert.rejects(
+    createVerifier()(makeToken({ nbf: Math.floor(Date.now() / 1000) + 300 }))
+  );
+});
+
+test("rejects an unsupported JWT signing algorithm", async () => {
+  await assert.rejects(createVerifier()(makeToken({}, privateKey, { alg: "HS256" })));
+});
+
+test("rejects a malformed token without exposing parser details", async () => {
+  await assert.rejects(createVerifier()("not-a-jwt"), {
+    name: "OAuthTokenValidationError",
+    message: "OAuth access token validation failed."
+  });
+});
+
+test("rejects discovery metadata whose issuer does not exactly match configuration", async () => {
+  const fetchMock: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.endsWith("/.well-known/openid-configuration")) {
+      return Response.json({ issuer: "https://attacker.example/", jwks_uri: issuer + "test-keys" });
+    }
+    if (url === issuer + "test-keys") return Response.json(jwks);
+    return new Response(null, { status: 404 });
+  };
+  const verifier = createAuth0TokenVerifier({
+    issuerUrl: issuer,
+    resourceUrl: resource,
+    requiredScopes: ["tools:read", "tools:call"]
+  }, fetchMock);
+  await assert.rejects(verifier(makeToken()), {
+    name: "OAuthTokenValidationError",
+    message: "OAuth access token validation failed."
+  });
+});
+
+test("rejects a token with no scopes at the MCP tool authorization boundary", async () => {
+  const token = makeToken({ scope: "" });
+  const verified = await createVerifier()(token);
+  const handler = createMcpOAuthMiddleware({
+    verifyAccessToken: async () => verified,
+    resourceMetadataUrl: "http://127.0.0.1:8081/.well-known/oauth-protected-resource/mcp"
+  });
+  const responseState: { statusCode?: number; body?: unknown; headers: Record<string, string> } = { headers: {} };
+  const response = {
+    setHeader(name: string, value: string) { responseState.headers[name] = value; return this; },
+    status(code: number) { responseState.statusCode = code; return this; },
+    json(body: unknown) { responseState.body = body; return this; }
+  };
+  let nextCalled = false;
+  await handler(
+    { get: (name: string) => name.toLowerCase() === "authorization" ? "Bearer " + token : undefined, body: { method: "tools/list" } } as never,
+    response as never,
+    (() => { nextCalled = true; }) as never
+  );
+  assert.equal(responseState.statusCode, 403);
+  assert.deepEqual(responseState.body, {
+    error: "insufficient_scope",
+    message: "当前 Access Token 缺少所需权限。"
+  });
+  assert.match(responseState.headers["WWW-Authenticate"] ?? "", /error="insufficient_scope"/);
+  assert.match(responseState.headers["WWW-Authenticate"] ?? "", /scope="tools:read"/);
+  assert.equal(JSON.stringify(responseState.body).includes(token), false);
+  assert.equal(nextCalled, false);
+});
+
+test("rejects a token missing tools:call even when tools:read is present", async () => {
+  const token = makeToken({ scope: "tools:read" });
+  const verified = await createVerifier()(token);
+  const handler = createMcpOAuthMiddleware({
+    verifyAccessToken: async () => verified,
+    resourceMetadataUrl: "http://127.0.0.1:8081/.well-known/oauth-protected-resource/mcp"
+  });
+  const state: { statusCode?: number; body?: unknown; challenge?: string } = {};
+  const response = {
+    setHeader(_name: string, value: string) { state.challenge = value; return this; },
+    status(code: number) { state.statusCode = code; return this; },
+    json(body: unknown) { state.body = body; return this; }
+  };
+  let nextCalled = false;
+  await handler(
+    { get: () => "Bearer " + token, body: { method: "tools/call" } } as never,
+    response as never,
+    (() => { nextCalled = true; }) as never
+  );
+  assert.equal(state.statusCode, 403);
+  assert.deepEqual(state.body, {
+    error: "insufficient_scope",
+    message: "当前 Access Token 缺少所需权限。"
+  });
+  assert.match(state.challenge ?? "", /scope="tools:call"/);
+  assert.equal(nextCalled, false);
+});
+
+test("rejects a missing bearer token with a metadata discovery challenge", async () => {
+  const handler = createMcpOAuthMiddleware({
+    verifyAccessToken: async () => { throw new Error("must not be called"); },
+    resourceMetadataUrl: "http://127.0.0.1:8081/.well-known/oauth-protected-resource/mcp"
+  });
+  const state: { statusCode?: number; body?: unknown; challenge?: string } = {};
+  const response = {
+    setHeader(_name: string, value: string) { state.challenge = value; return this; },
+    status(code: number) { state.statusCode = code; return this; },
+    json(body: unknown) { state.body = body; return this; }
+  };
+  let nextCalled = false;
+  await handler(
+    { get: () => undefined, body: { method: "tools/list" } } as never,
+    response as never,
+    (() => { nextCalled = true; }) as never
+  );
+  assert.equal(state.statusCode, 401);
+  assert.deepEqual(state.body, {
+    error: "unauthorized",
+    message: "需要有效的 OAuth Access Token。"
+  });
+  assert.match(state.challenge ?? "", /resource_metadata=/);
+  assert.equal(nextCalled, false);
+});
+
+test("returns a generic invalid-token response when token verification fails", async () => {
+  const secretLikeValue = "test-only-sensitive-value";
+  const handler = createMcpOAuthMiddleware({
+    verifyAccessToken: async () => { throw new Error(secretLikeValue); },
+    resourceMetadataUrl: "http://127.0.0.1:8081/.well-known/oauth-protected-resource/mcp"
+  });
+  const state: { statusCode?: number; body?: unknown; challenge?: string } = {};
+  const response = {
+    setHeader(_name: string, value: string) { state.challenge = value; return this; },
+    status(code: number) { state.statusCode = code; return this; },
+    json(body: unknown) { state.body = body; return this; }
+  };
+  let nextCalled = false;
+  await handler(
+    { get: () => "Bearer deliberately-invalid-token", body: { method: "tools/list" } } as never,
+    response as never,
+    (() => { nextCalled = true; }) as never
+  );
+  assert.equal(state.statusCode, 401);
+  assert.deepEqual(state.body, {
+    error: "invalid_token",
+    message: "OAuth Access Token 无效或已过期。"
+  });
+  assert.equal(JSON.stringify(state.body).includes(secretLikeValue), false);
+  assert.equal(state.challenge?.includes("deliberately-invalid-token"), false);
+  assert.equal(nextCalled, false);
 });
