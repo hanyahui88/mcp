@@ -247,6 +247,6 @@ test("BE-07 real upstream integration: SecureHttpConnector reaches configured te
     const raw = JSON.parse(new TextDecoder().decode(redactionResponse.body));
     const redacted = redactToolOutput(raw);
     assert.doesNotMatch(JSON.stringify(redacted), /upstream-secret-value/i);
-    assert.match(JSON.stringify(redacted), /\\[REDACTED\\]/);
+    assert.match(JSON.stringify(redacted), /\[REDACTED\]/);
   }
 });
