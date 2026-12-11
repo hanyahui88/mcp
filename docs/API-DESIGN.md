@@ -602,6 +602,8 @@ HTTP 422：
 { "tenant": { "id": "uuid", "name": "Acme", "slug": "acme", "status": "active" } }
 ~~~
 
+**GET /api/v1/tenant-context**：无 Body。读取 `mcp_tenant_id` Cookie 并重新验证当前 Session 与 active membership；返回 `{ tenantId, role, expiresAt }`，不向浏览器暴露完整内部 TenantContext。未选择租户返回 404 `TENANT_NOT_SELECTED`。
+
 **POST /api/v1/tenants/{tenantId}/switch**：无 Body。必须重新查询当前用户的 active membership 和 active tenant；成功 200 并设置 HttpOnly、SameSite=Lax、生产环境 Secure 的 `mcp_tenant_id` Cookie。该 Cookie 仅是 UI 选择状态，不是授权凭证；后续请求仍必须重验成员关系。
 
 **GET /api/v1/tenants/{tenantId}/members**：Owner/Admin/Member 均可读取当前租户 active 成员；返回 `memberId,userId,displayName,role,status,joinedAt,createdAt`。
