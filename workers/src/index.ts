@@ -3,3 +3,5 @@ export { createWorkerToolExecutionRuntime } from "./tool-execution-runtime.js";
 export { startToolExecutionWorker, TOOL_EXECUTION_QUEUE } from "./tool-execution-consumer.js";
 export type { ToolExecutionJobData } from "./tool-execution-consumer.js";
 export { startOutboxDispatcher } from "./outbox-dispatcher.js";
+
+export { reclaimStaleToolExecutionTasks } from "./stale-task-reclaimer.js";
