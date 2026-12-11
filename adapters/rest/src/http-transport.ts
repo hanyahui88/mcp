@@ -87,7 +87,7 @@ export function requestHttps(input: TransportRequest): Promise<TransportResponse
         });
       });
       response.on("aborted", () => finishError(new ConnectorError("UPSTREAM_ERROR", "Connector response was interrupted")));
-      response.on("error", (error) => finishError(new ConnectorError("UPSTREAM_ERROR", "Connector response was interrupted")));
+      response.on("error", () => finishError(new ConnectorError("UPSTREAM_ERROR", "Connector response was interrupted")));
     });
     absoluteTimeout = setTimeout(() => {
       request.destroy();
@@ -97,7 +97,7 @@ export function requestHttps(input: TransportRequest): Promise<TransportResponse
       request.destroy();
       finishError(new ConnectorError("TIMEOUT", "Connector request timed out"));
     });
-    request.on("error", (error) => {
+    request.on("error", () => {
       if (input.signal?.aborted) finishError(new ConnectorError("REQUEST_ABORTED", "Connector request was aborted"));
       else finishError(new ConnectorError("UPSTREAM_ERROR", "Connector upstream request failed"));
     });
