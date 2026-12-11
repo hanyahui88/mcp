@@ -2,61 +2,14 @@
   "version": "7",
   "dialect": "postgresql",
   "entries": [
-    {
-      "idx": 0,
-      "version": "7",
-      "when": 1796860800000,
-      "tag": "0000_baseline",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1796860800001,
-      "tag": "0001_identity_tenant",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "7",
-      "when": 1796860800002,
-      "tag": "0002_tenant_rls",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1796860800003,
-      "tag": "0003_saas_core",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "7",
-      "when": 1796860800004,
-      "tag": "0004_operations",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "7",
-      "when": 1796960000000,
-      "tag": "0005_user_sessions",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "7",
-      "when": 1796960000001,
-      "tag": "0006_tenant_bootstrap_invites",
-      "breakpoints": true
-    },
-    {
-      "idx": 7,
-      "version": "7",
-      "when": 1796960000002,
-      "tag": "0007_business_connection_version",
-      "breakpoints": true
-    }
+    { "idx": 0, "version": "7", "when": 1796860800000, "tag": "0000_baseline", "breakpoints": true },
+    { "idx": 1, "version": "7", "when": 1796860800001, "tag": "0001_identity_tenant", "breakpoints": true },
+    { "idx": 2, "version": "7", "when": 1796860800002, "tag": "0002_tenant_rls", "breakpoints": true },
+    { "idx": 3, "version": "7", "when": 1796860800003, "tag": "0003_saas_core", "breakpoints": true },
+    { "idx": 4, "version": "7", "when": 1796860800004, "tag": "0004_operations", "breakpoints": true },
+    { "idx": 5, "version": "7", "when": 1796960000000, "tag": "0005_user_sessions", "breakpoints": true },
+    { "idx": 6, "version": "7", "when": 1796960000001, "tag": "0006_tenant_bootstrap_invites", "breakpoints": true },
+    { "idx": 7, "version": "7", "when": 1796960000002, "tag": "0007_business_connection_version", "breakpoints": true },
+    { "idx": 8, "version": "7", "when": 1796960000003, "tag": "0008_be06_tool_registry", "breakpoints": true }
   ]
 }
