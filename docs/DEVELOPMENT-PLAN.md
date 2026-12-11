@@ -228,7 +228,7 @@
 - **验收标准：** 凭证创建/替换/验证/撤销状态正确；加密上下文绑定租户和凭证身份；密钥轮换有版本和恢复策略。
 - **测试要求：** 加解密、篡改检测、KMS 不可用、权限矩阵、回退矩阵、日志/响应不泄密、凭证替换并发。
 - **前置依赖任务：** BE-03、DB-04。
-- **当前状态：** [进行中] 已实现 ToolExecutionService、当前发布版本读取、租户成员二次授权、JSON Schema 参数校验、可信连接/凭证解析、REST Connector 执行、结果脱敏、审计、幂等记录和 Web Session API。高风险确认 Token 的签发/消费实现、MCP Server OAuth principal 到 TenantContext 的网关接入、Worker/独立 Runtime 生产注入、Adapter handler 注册、生产 KMS（BE-05）及 PostgreSQL 集成验收仍待完成。
+- **当前状态：** [ ] 待开始
 
 #### SEC-01：Connector 网络安全与 SSRF 防护
 
@@ -267,7 +267,7 @@
 - **验收标准：** 一个工具可按已发布定义执行；MCP 与 Runtime 复用同一应用服务；工具执行不绕过平台授权、租户隔离和业务系统最终授权。
 - **测试要求：** 正常/非法参数/越权/凭证缺失/失效/上游错误/超时/限流/幂等/敏感字段不回显。
 - **前置依赖任务：** BE-05、BE-06、SEC-01。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 已实现 ToolExecutionService、当前发布版本读取、租户成员二次授权、JSON Schema 参数校验、可信连接/凭证解析、REST Connector 执行、结果脱敏、审计、幂等记录和 Web Session API。高风险确认 Token 的签发/消费实现、MCP Server OAuth principal 到 TenantContext 的网关接入、Worker/独立 Runtime 生产注入、Adapter handler 注册、生产 KMS（BE-05）及 PostgreSQL 集成验收仍待完成。
 
 #### BE-08：模型 Provider 与 BYOK Runtime 适配
 
