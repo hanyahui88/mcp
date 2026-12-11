@@ -48,16 +48,92 @@ Outbox Relay 使用独立连接池（最大 2 个连接）。Redis Job payload �
 - 取消是 best-effort。上游已提交的写操作无法通过取消任务回滚。
 - 定期轮换 OUTBOX_DATABASE_URL 凭证；轮换后确认旧角色会话被终止。
 
-## 4. Worker 崩溃与 stale task 回收
 
-Worker 进程异常退出后，任务可能保持 `running`。由具备该租户 TenantContext 的调度器按租户调用 `reclaimStaleToolExecutionTasks`；建议周期为 1 分钟，默认只回收 `updated_at`（Worker 心跳）早于 5 分钟的任务。Worker 执行期间每 500ms 刷新心跳，避免长耗时上游请求被误判为崩溃。调用方应从受信任的租户调度上下文提供 tenantId，不得让客户端传入任意 tenantId，也不得给该回收器使用 BYPASSRLS 数据库账号。
+## 4. 独立租户级 stale task 调度器
 
-回收规则：
+部署一个独立进程，不要把租户目录权限加到业务 Worker 或 Web 服务：
 
-- 当前 running attempt 的 `execution_started_at IS NULL`：证明尚未越过上游执行边界。将旧 attempt 标记为 `interrupted`，任务恢复为 `queued`，并在同一租户事务内写入新的 Outbox 事件。新事件携带递增的 `attemptNumber`，Relay 使用新的稳定 BullMQ jobId（例如 `task-<id>-attempt-2`）；同一代重复投递仍只对应一个逻辑 Job。
+```bash
+bun run --cwd workers start:stale-task-reclaimer
+```
+
+该进程启动后立即执行一轮扫描，之后按固定间隔执行；收到 SIGTERM/SIGINT 时停止等待并关闭两个数据库连接池。它不连接 Redis、不执行工具、不解密业务凭证，也不需要 OpenBao 权限。
+
+必需环境变量：
+
+- `DATABASE_URL`：普通业务数据库账号，受 Tenant RLS 保护；只用于每个租户的任务回收事务。
+- `TENANT_SCHEDULER_DATABASE_URL`：第 5 节的租户目录只读账号；只用于发现活跃租户。
+
+可选环境变量（默认值）：
+
+| 变量 | 默认值 | 允许范围 | 说明 |
+|---|---:|---:|---|
+| `STALE_TASK_RECLAIMER_POLL_INTERVAL_MS` | 60000 | 5000–300000 | 两轮扫描之间的间隔 |
+| `STALE_TASK_RECLAIMER_STALE_AFTER_MS` | 300000 | 60000–3600000 | 心跳失联阈值 |
+| `STALE_TASK_TENANT_PAGE_SIZE` | 250 | 1–1000 | 每页发现的租户数 |
+| `STALE_TASK_TENANT_CONCURRENCY` | 5 | 1–50 | 并行回收租户数 |
+| `STALE_TASK_LIMIT_PER_TENANT` | 100 | 1–500 | 每轮每租户最多处理的任务数 |
+
+调度器按租户 UUID 游标分页，只发现 `tenants.status = active` 的租户；每个租户使用普通业务连接调用 `reclaimStaleToolExecutionTasks`，该函数在同一事务内设置 TenantContext。某个租户失败会记录错误并继续处理其他租户。可运行多个调度器副本；任务行锁与 `SKIP LOCKED` 防止重复回收。
+
+## 5. 租户目录账号（最小权限）
+
+由 DBA 执行以下 SQL。密码通过 Secret Manager 注入，不要提交到仓库。该角色必须与 Outbox Relay 角色分离：
+
+```sql
+CREATE ROLE mcp_tenant_scheduler
+  LOGIN
+  BYPASSRLS
+  NOSUPERUSER
+  NOCREATEDB
+  NOCREATEROLE
+  NOINHERIT
+  NOREPLICATION;
+
+GRANT CONNECT ON DATABASE mcp TO mcp_tenant_scheduler;
+GRANT USAGE ON SCHEMA public TO mcp_tenant_scheduler;
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM mcp_tenant_scheduler;
+GRANT SELECT (id, status) ON TABLE public.tenants TO mcp_tenant_scheduler;
+```
+
+将 `mcp` 替换为实际数据库名。BYPASSRLS 仅用于跨租户发现租户 ID；该角色只有 `tenants.id`、`tenants.status` 两列的 SELECT 权限，不能读取租户名称、成员、任务、连接、凭证、OAuth 授权或 Outbox。不要授予 schema-wide 默认权限；新增表权限时必须重新审计该角色。
+
+上线前用该账号验证：
+
+```sql
+SELECT id, status FROM public.tenants LIMIT 1; -- 应成功
+SELECT name FROM public.tenants LIMIT 1;      -- 应因列权限失败
+SELECT * FROM public.tasks LIMIT 1;           -- 应因表权限失败
+```
+
+还应确认普通 `DATABASE_URL` 账号不能在缺少 TenantContext 时读取其他租户任务；目录账号不得被传给任务回收函数。
+
+## 6. Worker 崩溃与 stale task 回收规则
+
+Worker 执行期间每 500ms 更新任务 `updated_at` 心跳。默认每 60 秒扫描一次，将心跳早于 5 分钟的 `running` 任务视为候选：
+
+- 当前 running attempt 的 `execution_started_at IS NULL`：证明尚未越过上游执行边界。将旧 attempt 标记为 `interrupted`，任务恢复为 `queued`，并在同一租户事务内写入新的 Outbox 事件。新事件携带递增的 `attemptNumber`，Relay 使用新的稳定 BullMQ jobId（例如 `task-<id>-attempt-2`）。
 - `execution_started_at IS NOT NULL`：上游调用可能已产生副作用，任务和 attempt 均标记为 `interrupted`，错误码为 `TOOL_EXECUTION_OUTCOME_UNKNOWN`，不创建 Outbox 事件、不自动重放。必须先向上游核对业务结果，再由具备权限的人工流程决定后续动作。
 - 找不到 running attempt 时按不确定状态处理，不自动重放。
 
-并发回收通过任务行 `FOR UPDATE SKIP LOCKED` 与状态条件更新实现；任务状态变更、attempt 关闭和 Outbox 写入在同一 PostgreSQL 事务内提交。安全重排队与 Outbox 发布仍是至少一次投递，Worker 依靠 PostgreSQL 原子领取和 attemptNumber 保持执行代数可审计。
+任务行 `FOR UPDATE SKIP LOCKED`、状态条件更新以及同一事务中的 attempt 更新/Outbox 插入共同保证并发安全。安全重排队与 Outbox 发布仍是至少一次投递；不要把 `interrupted` 任务直接批量改回 `queued`。
 
-监控 `interrupted` 任务数量及最老任务年龄，并对持续未核对的 `TOOL_EXECUTION_OUTCOME_UNKNOWN` 告警。不要将 `interrupted` 任务直接批量改回 `queued`。
+## 7. 监控、告警与故障处理
+
+- 监控调度器心跳日志（`stale task reclaimer sweep completed`）、每轮租户数、扫描任务数、`requeued`、`interrupted`、`failedTenants`；连续两轮无完成日志应告警。
+- 对 `failedTenants > 0`、`interrupted` 数量持续增长、最老未核对任务年龄超 SLA 告警。日志包含租户 ID，错误只记录错误类型，不记录任务输入、凭证或上游响应正文。
+- 每个租户的任务指标查询必须在已授权的 TenantContext 内执行。示例：
+
+```sql
+BEGIN;
+SET LOCAL app.current_tenant_id = '替换为已授权租户 UUID';
+SELECT status, count(*) AS task_count, min(updated_at) AS oldest_updated_at
+FROM public.tasks
+WHERE status IN ('running', 'interrupted')
+GROUP BY status;
+COMMIT;
+```
+
+- 对 `TOOL_EXECUTION_OUTCOME_UNKNOWN`，先核对上游业务状态与幂等记录；没有完成核对前禁止自动重放。
+- 定期轮换 `TENANT_SCHEDULER_DATABASE_URL` 凭证；轮换后终止旧连接并重新执行第 5 节权限验证。
+- 调度器停止时任务不会丢失；恢复进程后会从头扫描活跃租户。任务状态与 Outbox 事件仍以 PostgreSQL 为准。
