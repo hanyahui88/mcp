@@ -27,9 +27,7 @@ export class TenantContextFactory {
   constructor(private readonly tenants: TenantRepository) {}
 
   async resolve(session: PlatformSession, tenantId: string, requestId: string) {
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(tenantId)) {
-      throw new TenantAccessError("VALIDATION_FAILED", 400);
-    }
+    requireUuid(tenantId);
     const membership = await this.tenants.resolveMembership(session.userId, tenantId);
     if (!membership) throw new TenantAccessError("TENANT_MEMBERSHIP_REQUIRED", 403);
     if (membership.tenantStatus !== "active" || membership.membershipStatus !== "active") {
