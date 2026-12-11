@@ -55,7 +55,7 @@ export async function withIdentityRuntime<T>(
 
 /** 身份与租户应用服务共享已初始化的数据库，不向 Route Handler 暴露裸数据库连接。 */
 export async function withTenantRuntime<T>(
-  fn: (runtime: OidcRuntime & { identity: IdentityService; tenants: TenantRepository; mcpPrincipals: McpPrincipalRepository }) => Promise<T>
+  fn: (runtime: OidcRuntime & { identity: IdentityService; tenants: TenantRepository; mcpPrincipals: McpPrincipalRepository; database: ReturnType<typeof createDatabase>["db"] }) => Promise<T>
 ): Promise<T> {
   const { oidc, config } = getOidcRuntime();
   const db = getDatabase();
@@ -64,7 +64,8 @@ export async function withTenantRuntime<T>(
     config,
     identity: new IdentityService(new IdentityRepository(db), new UserSessionRepository(db), config),
     tenants: new TenantRepository(db),
-    mcpPrincipals: new McpPrincipalRepository(databaseConnection!.db)
+    mcpPrincipals: new McpPrincipalRepository(databaseConnection!.db),
+    database: db
   });
 }
 
