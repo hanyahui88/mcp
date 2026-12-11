@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, lt } from "drizzle-orm";
-import { createDatabase, outboxEvents, taskAttempts, tasks, withTenantContext } from "@mcp/database";
+import { createDatabase, outboxEvents, taskAttempts, tasks, withTenantContext, type DatabaseConnection } from "@mcp/database";
 import { logger } from "@mcp/observability";
 
 /**
@@ -13,6 +13,8 @@ export async function reclaimStaleToolExecutionTasks(options: {
   staleBefore?: Date;
   limit?: number;
   databaseUrl?: string;
+  /** 调度器可复用业务连接池；不得传入跨租户 BYPASSRLS 连接。 */
+  database?: DatabaseConnection;
 }) {
   const tenantId = options.tenantId;
   const staleBefore = options.staleBefore ?? new Date(Date.now() - 5 * 60_000);
@@ -21,7 +23,8 @@ export async function reclaimStaleToolExecutionTasks(options: {
     throw new Error("STALE_TASK_RECLAIMER_LIMIT_INVALID");
   }
 
-  const database = createDatabase({
+  const ownsDatabase = !options.database;
+  const database = options.database ?? createDatabase({
     ...process.env,
     ...(options.databaseUrl ? { DATABASE_URL: options.databaseUrl } : {})
   });
@@ -117,6 +120,6 @@ export async function reclaimStaleToolExecutionTasks(options: {
       return { scanned: candidates.length, requeued, interrupted };
     });
   } finally {
-    await database.close();
+    if (ownsDatabase) await database.close();
   }
 }
