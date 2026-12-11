@@ -2,7 +2,7 @@ import { createDatabase, IdentityRepository, TenantRepository, UserSessionReposi
 import { IdentityService } from "@/modules/identity/identity-service";
 import { OidcProviderAdapter, parseOidcConfig } from "@/modules/identity/oidc-provider";
 import { ConnectionService } from "@/modules/connections/connection-service";
-import { SecureHttpConnector } from "../../../../adapters/rest/src/index.js";
+import { SecureHttpConnector } from "../../../../adapters/rest/dist/index.js";
 
 type OidcRuntime = {
   oidc: OidcProviderAdapter;
