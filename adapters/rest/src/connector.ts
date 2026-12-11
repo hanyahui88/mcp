@@ -1,6 +1,7 @@
 import {
   assertTenantContextActive,
   type Connector,
+  type ConnectorAuthContext,
   type ConnectorRequest,
   type ConnectorResponse,
   type TenantContext
@@ -139,14 +140,14 @@ export class SecureHttpConnector implements Connector {
     this.rateLimiter = new TenantRateLimiter(options.requestsPerMinute ?? 120, options.now);
   }
 
-  async request(context: TenantContext, request: ConnectorRequest): Promise<ConnectorResponse> {
+  async request(context: TenantContext, request: ConnectorRequest, auth?: ConnectorAuthContext): Promise<ConnectorResponse> {
     assertTenantContextActive(context);
     if (!ALLOWED_METHODS.has(request.method)) {
       throw new ConnectorError("INVALID_URL", "Connector HTTP method is invalid");
     }
     const headers = buildHeaders(
       request.headers,
-      request.trustedHeaders,
+      auth?.headers,
       this.allowedRequestHeaders,
       this.trustedHeaderNames
     );
