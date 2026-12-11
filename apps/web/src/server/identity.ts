@@ -15,7 +15,9 @@ type OidcRuntime = {
 
 let oidcRuntime: OidcRuntime | undefined;
 let databaseConnection: ReturnType<typeof createDatabase> | undefined;
-let secureConnector: SecureHttpConnector | undefined;\nlet toolExecutionService: ToolExecutionService | undefined;\nlet credentialKeyEncryption: KeyEncryptionPort | undefined;
+let secureConnector: SecureHttpConnector | undefined;
+let toolExecutionService: ToolExecutionService | undefined;
+let credentialKeyEncryption: KeyEncryptionPort | undefined;
 
 function getOidcRuntime(): OidcRuntime {
   // 延迟初始化：构建阶段不读取密钥或发起外部请求；同一 Web 进程复用 Discovery/JWKS 缓存。
