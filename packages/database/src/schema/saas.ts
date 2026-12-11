@@ -14,6 +14,7 @@ export const businessConnections = pgTable("business_connections", {
   authType: varchar("auth_type", { length: 32 }).notNull(),
   fallbackPolicy: varchar("fallback_policy", { length: 40 }).notNull().default("user_only"),
   timeoutMs: integer("timeout_ms").notNull().default(15000),
+  configVersion: integer("config_version").notNull().default(1),
   status: varchar("status", { length: 24 }).notNull().default("active"),
   createdBy: uuid("created_by").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -25,6 +26,7 @@ export const businessConnections = pgTable("business_connections", {
   check("business_connections_environment_check", sql`${t.environment} in ('production','staging','development')`),
   check("business_connections_fallback_check", sql`${t.fallbackPolicy} in ('user_only','user_then_tenant_shared')`),
   check("business_connections_timeout_check", sql`${t.timeoutMs} between 100 and 120000`),
+  check("business_connections_config_version_check", sql`${t.configVersion} > 0`),
   check("business_connections_status_check", sql`${t.status} in ('active','disabled','unhealthy')`)
 ]);
 

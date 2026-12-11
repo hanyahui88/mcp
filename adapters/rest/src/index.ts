@@ -10,3 +10,5 @@ export {
 } from "./url-policy.js";
 export type { DnsResolver, PinnedAddress } from "./url-policy.js";
 export type { TransportRequest, TransportResponse } from "./http-transport.js";
+
+export { validateConnectorBaseUrl } from "./url-policy.js";

@@ -131,3 +131,17 @@ export async function resolvePinnedAddress(url: URL, resolver: DnsResolver, time
   if (!first) throw new ConnectorError("DNS_RESOLUTION_FAILED", "Connector destination DNS resolution failed");
   return first;
 }
+
+
+/**
+ * 保存连接时执行与 Connector 相同的 HTTPS/端口/DNS 公网地址校验，但不发起业务请求。
+ * 执行请求时 Connector 仍会重新解析并 pin DNS，不能把保存时的检查当作执行时授权。
+ */
+export async function validateConnectorBaseUrl(value: string, allowedPorts: readonly number[] = [443]): Promise<string> {
+  const url = parseHttpsUrl(value, allowedPorts);
+  if (url.search || url.hash) {
+    throw new ConnectorError("INVALID_URL", "Base URL must not contain query or fragment");
+  }
+  await resolvePinnedAddress(url, defaultDnsResolver);
+  return url.toString().replace(/\/$/, "");
+}

@@ -119,6 +119,38 @@ URL 中 tenantId 仅用于资源定位，必须与当前成员权限匹配。
 
 凭证写入只在创建/替换时接收一次明文，通过 TLS 进入受控加密流程；成功响应不回显 Token。普通 GET 只返回 scope、脱敏摘要、状态、到期时间和最近验证时间。
 
+#### 业务连接管理接口字段与行为（BE-04）
+
+连接接口以服务端 `mcp_tenant_id` Cookie 选择当前租户；Cookie 仅是选择器，每次请求仍须通过 OIDC Session 和数据库成员关系重新授权。请求体禁止传入 `tenantId`、`userId`、凭证明文、Header、任意 Path 或 HTTP Method。
+
+**创建：** `POST /api/v1/connections`
+
+请求 JSON：
+| 字段 | 类型 | 必填 | 约束 |
+|---|---|---:|---|
+| name | string | 是 | 去除首尾空白后 1–160 字符 |
+| systemType | string | 是 | `rest` / `openapi` / `adapter` |
+| environment | string | 是 | `production` / `staging` / `development` |
+| baseUrl | string | 是 | HTTPS 绝对 URL；无 userinfo/query/fragment；默认仅 443；保存时执行 DNS 公网地址检查 |
+| authType | string | 是 | `none` / `bearer` / `api_key` / `basic` / `oauth2` / `custom` |
+| fallbackPolicy | string | 否 | 默认 `user_only`；或 `user_then_tenant_shared` |
+| timeoutMs | integer | 否 | 默认 10000；250–60000 |
+
+成功响应 `201`：连接对象包含 `id`、`name`、`systemType`、`environment`、`baseUrl`、`authType`、`fallbackPolicy`、`timeoutMs`、`status`、`configVersion`、`createdAt` 和 `updatedAt`，不包含任何凭证字段。
+
+**读取：** `GET /api/v1/connections` 返回 `{ "items": [...] }`；`GET /api/v1/connections/{connectionId}` 返回 `{ "connection": {...} }`。租户 Owner/Admin/Member 可读取当前租户连接；跨租户 ID 返回 404。
+
+**修改：** `PATCH /api/v1/connections/{connectionId}`。请求体包含至少一个可修改字段，并必须携带当前 `configVersion`（正整数）。成功响应返回新版本；版本已变化返回 `409 CONNECTION_VERSION_CONFLICT`。每次配置修改或启停都会递增版本。
+
+**启停：** `POST /api/v1/connections/{connectionId}/enable` 与 `POST /api/v1/connections/{connectionId}/disable`。仅 Owner/Admin 可操作。禁用连接后连接测试被拒绝；启用后恢复可测试状态。
+
+**连接测试：** `POST /api/v1/connections/{connectionId}/test`，仅 Owner/Admin 可调用。服务端使用保存的 Base URL 通过 SEC-01 Connector 发起无副作用 `HEAD /` 探测，不接受请求体中的 URL、Path、Method 或 Header。响应 `{ "result": { "connectionId", "reachable", "authenticationTested", "outcome", "statusCode", "durationMs" } }`。BE-04 只验证 DNS/TLS/HTTP 可达性，`authenticationTested` 固定为 false；凭证绑定与认证验证属于 BE-05。禁用连接返回 `409 CONNECTION_DISABLED`。
+
+**权限矩阵：** Member 可列出/读取；Owner/Admin 可创建、修改、启停和测试。所有写入同时执行 TenantContext RLS 和 Repository tenant_id 条件。
+
+**错误码：** `VALIDATION_FAILED`（400）、`AUTHENTICATION_REQUIRED`（401）、`AUTHORIZATION_DENIED`（403）、`CONNECTION_NOT_FOUND`（404）、`CONNECTION_DISABLED`（409）、`CONNECTION_VERSION_CONFLICT`（409）、`INVALID_URL` / `UNSAFE_PROTOCOL` / `UNSAFE_PORT` / `SSRF_BLOCKED`（400）、`TIMEOUT`（504）、`DNS_RESOLUTION_FAILED` / `UPSTREAM_ERROR`（502）、`RATE_LIMITED` / `CONCURRENCY_LIMIT`（429）。响应不包含完整 URL、DNS 地址、凭证、请求 Header 或上游正文。
+
+
 ### 4.3 Provider 与 BYOK
 
 | Method | Path | 用途 |
