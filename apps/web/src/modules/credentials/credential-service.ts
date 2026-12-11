@@ -4,13 +4,13 @@ import {
   AuditLogRepository, BusinessConnectionRepository, ConnectionCredentialRepository,
   type Database, TenantRepository, withTenantContext
 } from "@mcp/database";
-import type { PlatformSession } from "../identity/identity-service.js";
-import { TenantAccessError, TenantService } from "../tenant/tenant-service.js";
-import { chooseCredential } from "./credential-resolver.js";
+import type { PlatformSession } from "../identity/identity-service";
+import { TenantAccessError, TenantService } from "../tenant/tenant-service";
+import { chooseCredential } from "./credential-resolver";
 import {
   decryptCredential, encryptCredential, rewrapCredentialDataKey, type CredentialKeyContext,
   type KeyEncryptionPort
-} from "./credential-crypto.js";
+} from "./credential-crypto";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_SECRET_BYTES = 64 * 1024;
