@@ -5,9 +5,9 @@ import {
   TenantRepository,
   withTenantContext
 } from "@mcp/database";
-import { ConnectorError, validateConnectorBaseUrl } from "../../../../../adapters/rest/dist/index.js";
+import { ConnectorError, validateConnectorBaseUrl } from "../../../../../adapters/rest/src/index.js";
 import type { PlatformSession } from "../identity/identity-service.js";
-import { TenantAccessError, TenantService } from "../tenant/tenant-service.js";
+import { TenantAccessError, TenantService } from "../tenant/tenant-service";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SYSTEM_TYPES = new Set(["rest", "openapi", "adapter"]);
