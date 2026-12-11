@@ -82,7 +82,7 @@ function buildHeaders(
   }
   for (const [name, value] of Object.entries(trustedHeaders ?? {})) {
     const [normalized, safeValue] = validateHeader(name, value);
-    if (!trustedHeaderNames.has(normalized) || ALWAYS_BLOCKED_HEADERS.has(normalized) ||
+    if (!trustedHeaderNames.has(normalized) || normalized === "host" ||
         Object.hasOwn(result, normalized)) {
       throw new ConnectorError("HEADER_BLOCKED", "Connector trusted header is not allowed");
     }
