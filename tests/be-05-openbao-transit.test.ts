@@ -113,6 +113,7 @@ test("BE-05 rotates the Transit key and rewraps ciphertext server-side", async (
     throw new Error("unexpected endpoint");
   });
   const before = await adapter.getKeyInfo();
+  await assert.rejects(adapter.rotateKey("test-token"), CredentialEncryptionError);
   const after = await adapter.rotateKey("operator-token");
   assert.equal(after.latestVersion, before.latestVersion + 1);
   const wrapped = await rewrapCredentialDataKey(
@@ -154,4 +155,11 @@ test("BE-05 full envelope encryption remains compatible with OpenBao Transit", a
   });
   const encrypted = await encryptCredential(Buffer.from("business-token"), context, adapter);
   assert.equal((await decryptCredential(encrypted, context, adapter)).toString(), "business-token");
+});
+
+test("BE-05 rejects a Transit key policy that disables historical decryption", async () => {
+  const adapter = new OpenBaoTransitAdapter(config(), async () => Response.json({
+    data: { ...keyData(), min_decryption_version: 2 }
+  }));
+  await assert.rejects(adapter.assertReady(), CredentialEncryptionError);
 });
