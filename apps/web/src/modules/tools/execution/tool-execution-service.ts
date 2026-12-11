@@ -13,6 +13,7 @@ import { CredentialService, CredentialServiceError } from "../../credentials/cre
 import { buildCredentialAuthContext } from "../../credentials/connector-credential-validator";
 import { ToolExecutionAuthorizer, ToolExecutionAuthorizationError } from "./tool-execution-authorizer";
 import { hashToolArguments, validateToolArguments, ToolInputValidationError } from "./tool-input-validator";
+import { ToolAdapterRegistry } from "./tool-adapter-registry";
 
 interface PublishedTool {
   tool: {
@@ -94,6 +95,7 @@ function connectorFailure(error: unknown): ToolExecutionServiceError {
 export class ToolExecutionService implements ToolExecutionServicePort {
   private readonly authorizer: ToolExecutionAuthorizer;
   private readonly rest: RestToolAdapter;
+  private readonly adapters: ToolAdapterRegistry;
 
   constructor(
     private readonly database: Database,
@@ -104,9 +106,11 @@ export class ToolExecutionService implements ToolExecutionServicePort {
   ) {
     this.authorizer = new ToolExecutionAuthorizer(tenants);
     this.rest = new RestToolAdapter(connector);
+    // 首个真实 Adapter：将已发布的受信 REST 配置通过 SEC-01 Connector 执行。
+    this.adapters = new ToolAdapterRegistry().register("rest-http", this.rest);
   }
 
-  async execute(context: TenantContext, rawCommand: ToolExecutionCommand): Promise<ToolExecutionResult> {
+  async execute(context: TenantContext, rawCommand: ToolExecutionCommand, options: { signal?: AbortSignal } = {}): Promise<ToolExecutionResult> {
     const startedAt = Date.now();
     let selected: PublishedTool | null = null;
     let idempotencyId: string | null = null;
@@ -170,8 +174,7 @@ export class ToolExecutionService implements ToolExecutionServicePort {
       const [connection] = await this.repository(context, async (_tools, connections) =>
         connections.getById(connectionId));
       if (!connection || connection.status !== "active") fail("CONNECTION_DISABLED_OR_NOT_FOUND", 409);
-      if (connection.systemType === "adapter") fail("TOOL_ADAPTER_NOT_REGISTERED", 501);
-      if (connection.systemType !== "rest" && connection.systemType !== "openapi") {
+      if (connection.systemType !== "rest" && connection.systemType !== "openapi" && connection.systemType !== "adapter") {
         fail("TOOL_CONNECTION_TYPE_UNSUPPORTED", 409);
       }
 
@@ -181,21 +184,29 @@ export class ToolExecutionService implements ToolExecutionServicePort {
         fail("TOOL_EXECUTION_CONFIG_INVALID", 409);
       }
 
+      const adapterKey = connection.systemType === "adapter" ? config.adapterKey : undefined;
+      if (connection.systemType === "adapter" &&
+          (typeof adapterKey !== "string" || !this.adapters.has(adapterKey))) {
+        fail("TOOL_ADAPTER_NOT_REGISTERED", 501);
+      }
+      const executionInput = {
+        context,
+        baseUrl: connection.baseUrl,
+        config: config as { method: string; path: string; timeoutMs?: number; maxResponseBytes?: number; contentType?: string; adapterKey?: string },
+        arguments: argumentsValue,
+        connectionTimeoutMs: connection.timeoutMs,
+        ...(options.signal ? { signal: options.signal } : {})
+      };
+      const invoke = (auth?: ConnectorAuthContext) => connection.systemType === "adapter"
+        ? this.adapters.execute(adapterKey!, { ...executionInput, ...(auth ? { auth } : {}) })
+        : this.rest.execute({ ...executionInput, ...(auth ? { auth } : {}) });
       const response = connection.authType === "none"
-        ? await this.rest.execute({
-            context, baseUrl: connection.baseUrl,
-            config: config as { method: string; path: string; timeoutMs?: number; maxResponseBytes?: number; contentType?: string },
-            arguments: argumentsValue, connectionTimeoutMs: connection.timeoutMs
-          })
+        ? await invoke()
         : await this.credentials.withResolvedCredentialForContext(context, connectionId, async (secret) => {
             let auth: ConnectorAuthContext;
             try { auth = buildCredentialAuthContext(connection.authType, secret); }
             catch { fail("CREDENTIAL_AUTH_INVALID", 409); }
-            return this.rest.execute({
-              context, baseUrl: connection.baseUrl,
-              config: config as { method: string; path: string; timeoutMs?: number; maxResponseBytes?: number; contentType?: string },
-              arguments: argumentsValue, auth, connectionTimeoutMs: connection.timeoutMs
-            });
+            return invoke(auth);
           });
 
       const output: ToolExecutionResult = response.status >= 200 && response.status < 300
