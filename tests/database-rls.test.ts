@@ -124,6 +124,10 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
       });
     });
     assert.equal(platformVersion.version, 1);
+    const hiddenPlatformDraft = await withTenantContext(connection.db, tenantA, async (tx) =>
+      new ToolRepository(tx, tenantA).getPlatformTool(platformToolId)
+    );
+    assert.equal(hiddenPlatformDraft.length, 0);
     await withPlatformAdminContext(connection.db, userA, async (tx) => {
       await new ToolRepository(tx, "").publish(platformToolId, platformVersion.id, "platform", userA);
     });
@@ -223,6 +227,10 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
         executionConfig: {}, responseMapping: null, confirmationPolicy: {}, idempotencyPolicy: {}
       });
     });
+    const tenantDraftDiscovery = await withTenantContext(connection.db, tenantA, async (tx) =>
+      new ToolRepository(tx, tenantA).listDiscoverable()
+    );
+    assert.deepEqual(tenantDraftDiscovery.map((item) => item.id), [platformToolId]);
     await withTenantContext(connection.db, tenantA, async (tx) => {
       await new ToolRepository(tx, tenantA).publish(registryTenantToolId, tenantVersion.id, "tenant", userA);
     });
