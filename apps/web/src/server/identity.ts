@@ -7,6 +7,7 @@ import { CredentialEncryptionError, LocalDevelopmentKeyEncryption, type KeyEncry
 import { CredentialService } from "@/modules/credentials/credential-service";
 import { ConnectorCredentialValidator } from "@/modules/credentials/connector-credential-validator";
 import { ToolExecutionService } from "@/modules/tools/execution/tool-execution-service";
+import { ToolExecutionConfirmationService } from "@/modules/tools/execution/tool-execution-confirmation-service";
 
 type OidcRuntime = {
   oidc: OidcProviderAdapter;
@@ -17,6 +18,7 @@ let oidcRuntime: OidcRuntime | undefined;
 let databaseConnection: ReturnType<typeof createDatabase> | undefined;
 let secureConnector: SecureHttpConnector | undefined;
 let toolExecutionService: ToolExecutionService | undefined;
+let toolConfirmationService: ToolExecutionConfirmationService | undefined;
 let credentialKeyEncryption: KeyEncryptionPort | undefined;
 
 function getOidcRuntime(): OidcRuntime {
@@ -64,7 +66,6 @@ export async function withTenantRuntime<T>(
   });
 }
 
-
 /** Web 连接模块共享数据库池与安全 Connector；连接测试不得自行调用 fetch/HTTP SDK。 */
 export async function withConnectionRuntime<T>(
   fn: (runtime: { identity: IdentityService; connections: ConnectionService }) => Promise<T>
@@ -99,18 +100,20 @@ function getCredentialKeyEncryption(): KeyEncryptionPort {
   return credentialKeyEncryption;
 }
 
-/** SaaS Tool 执行与管理端共享同一数据库池、CredentialService 和 SEC-01 Connector。 */
+/** SaaS Tool 执行与确认共用同一数据库池、TenantContext 授权和一次性确认服务。 */
 export async function withToolExecutionRuntime<T>(
   fn: (runtime: {
     identity: IdentityService;
     tenants: TenantRepository;
     toolExecution: ToolExecutionService;
+    confirmations: ToolExecutionConfirmationService;
   }) => Promise<T>
 ): Promise<T> {
   const { config } = getOidcRuntime();
   const db = getDatabase();
   const tenants = new TenantRepository(db);
   secureConnector ??= new SecureHttpConnector();
+  toolConfirmationService ??= new ToolExecutionConfirmationService(db, tenants);
   toolExecutionService ??= new ToolExecutionService(
     db,
     tenants,
@@ -120,11 +123,13 @@ export async function withToolExecutionRuntime<T>(
       getCredentialKeyEncryption(),
       new ConnectorCredentialValidator(secureConnector)
     ),
-    secureConnector
+    secureConnector,
+    toolConfirmationService
   );
   return fn({
     identity: new IdentityService(new IdentityRepository(db), new UserSessionRepository(db), config),
     tenants,
-    toolExecution: toolExecutionService
+    toolExecution: toolExecutionService,
+    confirmations: toolConfirmationService
   });
 }
