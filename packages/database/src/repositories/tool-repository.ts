@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, or } from "drizzle-orm";
+import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import type { TenantTransaction } from "../tenant-context.js";
 import { businessConnections, tools, toolVersions, toolPublications } from "../schema/saas.js";
 import { assertTenantExists, assertUserExists, LogicalReferenceNotFoundError } from "../integrity.js";
@@ -58,7 +58,8 @@ export class ToolRepository {
       .where(and(
         eq(tools.status, "published"),
         or(eq(tools.ownerScope, "platform"),
-          and(eq(tools.ownerScope, "tenant"), eq(tools.tenantId, this.tenantId)))
+          and(eq(tools.ownerScope, "tenant"), eq(tools.tenantId, this.tenantId),
+            sql`NOT EXISTS (SELECT 1 FROM tools reserved WHERE reserved.owner_scope = 'platform' AND reserved.namespace = ${tools.namespace})`))
       ))
       .orderBy(tools.namespace, tools.externalName);
   }
