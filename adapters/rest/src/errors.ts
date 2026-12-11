@@ -8,6 +8,7 @@ export type ConnectorErrorCode =
   | "RATE_LIMITED"
   | "CONCURRENCY_LIMIT"
   | "TIMEOUT"
+  | "REQUEST_TOO_LARGE"
   | "RESPONSE_TOO_LARGE"
   | "REDIRECT_BLOCKED"
   | "REQUEST_ABORTED"
