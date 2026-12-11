@@ -175,3 +175,24 @@ Web 登录入口位于 `/api/auth/login`，回调为 `/api/auth/callback`，会�
 - `ConnectorCredentialValidator` 将 Bearer、API Key、Basic、受限 Custom Header 转换为可信认证上下文，并通过 SEC-01 Connector 发起无副作用 HEAD 探测；不得直接使用 fetch/axios 绕过 Connector。OAuth2 access token 按 Bearer 形式传入。模型 Provider 凭证使用 Provider 专属 `ProviderCredentialValidationPort`，由对应 Provider Adapter 验证。
 
 自动化覆盖：`tests/be-05-credentials.test.ts` 验证加解密、AAD 绑定、篡改检测、KMS 故障关闭、本地适配器生产禁用，以及个人/共享凭证回退矩阵。
+
+
+## BE-05 生产凭证加密：OpenBao Transit
+
+SaaS Web/Worker 的业务 Token 和 Provider Key 使用信封加密。生产配置必须设置：
+
+- CREDENTIAL_ENCRYPTION_PROVIDER=openbao-transit
+- OPENBAO_ADDR=https://...（生产强制 HTTPS）
+- OPENBAO_TOKEN（由部署 Secret Manager 注入，不提交仓库）
+- OPENBAO_TRANSIT_MOUNT=transit
+- OPENBAO_TRANSIT_KEY=mcp-credentials
+- OPENBAO_TIMEOUT_MS=5000
+- 可选 OPENBAO_NAMESPACE
+
+OpenBao Transit 需预先启用，并创建专用 aes256-gcm96 Key。Key 必须支持加密和解密，关闭导出、明文备份和删除；保留历史 Key Version 的解密能力。应用启动/首次装配时检查 OpenBao 未封存且 Key 配置符合安全要求。应用 Token 仅授予指定 Key 的 encrypt、decrypt、rewrap 和读取 Key 元数据权限；Rotate 权限应由单独运维身份持有，不授予普通应用 Token。
+
+应用只把每条凭证的随机 DEK 交给 Transit 包装；凭证正文始终由应用 AES-256-GCM 加密。Transit ciphertext、Key ID 和 Key Version 与凭证密文元数据一起存储。Transit ciphertext 版本前缀必须与数据库 key_version 一致；关联数据绑定 tenantId、connectionId、credentialId、scope 和 ownerUserId。
+
+轮换步骤：运维身份执行 Transit Key Rotate；随后通过受控凭证轮换任务对历史 DEK 包装执行 Transit Rewrap；新加密自动使用最新 Key Version，旧版本在迁移完成前必须可解密。所有记录迁移并验证恢复前，不得提高最小解密版本或删除旧版本。未来切换 AWS KMS 通过新增 KeyEncryptionPort Adapter 完成，不改变 CredentialService。
+
+生产配置缺失、Token 权限不足、OpenBao 不可用/封存、TLS 校验失败、Key 元数据不符合要求或密文版本不一致时，凭证读写必须 fail-closed。生产禁止使用 CREDENTIAL_MASTER_KEY_BASE64 或 LocalDevelopmentKeyEncryption 作为回退。
