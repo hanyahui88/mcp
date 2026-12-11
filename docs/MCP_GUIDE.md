@@ -192,4 +192,5 @@ Web 登录入口位于 `/api/auth/login`，回调为 `/api/auth/callback`，会�
 - 结果只返回脱敏后的成功正文或稳定上游错误码；审计记录执行人、工具版本、耗时和状态，不记录 Token、Header、请求/响应正文。
 - Web composition 已通过 `createConfiguredKeyEncryption()` 接入 BE-05 OpenBao Transit 工厂。生产只接受显式 `CREDENTIAL_ENCRYPTION_PROVIDER=openbao-transit` 配置；工厂执行 OpenBao health 与 Transit Key 策略检查，配置缺失、服务封存、权限不足或不可达时 fail-closed，不回退本地密钥。`CREDENTIAL_MASTER_KEY_BASE64` 的 LocalDevelopmentKeyEncryption 仅允许 development/test。
 - OpenBao 配置仅注入可信 Web/Worker 进程，绝不能注入 MCP Server。当前 Web ToolExecutionService 已使用配置工厂返回的 KeyEncryptionPort；生产 OpenBao 实例、应用 ACL、TLS、HA/备份和恢复演练仍需部署验收。
-- MCP Server OAuth principal 到平台用户/租户上下文的可信网关映射，以及 Worker/独立 Runtime 的生产注入仍待后续验收；当前不能把 Web API 可用等同于 MCP Server 已完成 SaaS Tool 接入。
+- Worker 已新增 `workers/src/tool-execution-runtime.ts`，通过同一 `createConfiguredKeyEncryption()`、`CredentialService`、`ToolExecutionConfirmationService`、`ToolExecutionService` 和 SEC-01 Connector 组合后台执行服务；尚未接入 BullMQ 消费循环、任务上下文恢复与任务取消，因此不能视为 Worker 端到端验收完成。
+- MCP Server OAuth principal 到平台用户/租户上下文的可信网关映射，以及 Web 内独立 Runtime 的生产注入仍待后续验收；当前不能把 Web API 可用等同于 MCP Server 已完成 SaaS Tool 接入。
