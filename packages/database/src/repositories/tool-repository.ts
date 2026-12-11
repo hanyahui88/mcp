@@ -1,6 +1,6 @@
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import type { TenantTransaction } from "../tenant-context.js";
-import { businessConnections, tools, toolVersions, toolPublications } from "../schema/saas.js";
+import { businessConnections, platformToolNamespaces, tools, toolVersions, toolPublications } from "../schema/saas.js";
 import { assertTenantExists, assertUserExists, LogicalReferenceNotFoundError } from "../integrity.js";
 
 export type ToolOwnerScope = "platform" | "tenant";
@@ -59,7 +59,7 @@ export class ToolRepository {
         eq(tools.status, "published"),
         or(eq(tools.ownerScope, "platform"),
           and(eq(tools.ownerScope, "tenant"), eq(tools.tenantId, this.tenantId),
-            sql`NOT EXISTS (SELECT 1 FROM tools reserved WHERE reserved.owner_scope = 'platform' AND reserved.namespace = ${tools.namespace})`))
+            sql`NOT EXISTS (SELECT 1 FROM platform_tool_namespaces reserved WHERE reserved.namespace = ${tools.namespace})`))
       ))
       .orderBy(tools.namespace, tools.externalName);
   }
@@ -203,8 +203,8 @@ export class ToolRepository {
   }
 
   private async assertTenantNamespaceNotReserved(namespace: string) {
-    const [reserved] = await this.transaction.select({ id: tools.id }).from(tools)
-      .where(and(eq(tools.ownerScope, "platform"), eq(tools.namespace, namespace))).limit(1);
+    const [reserved] = await this.transaction.select({ namespace: platformToolNamespaces.namespace })
+      .from(platformToolNamespaces).where(eq(platformToolNamespaces.namespace, namespace)).limit(1);
     if (reserved) throw new Error("TOOL_NAMESPACE_RESERVED");
   }
 }
