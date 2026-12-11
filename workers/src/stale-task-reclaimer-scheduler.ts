@@ -69,6 +69,7 @@ export async function runStaleTaskReclaimerSweep(options: StaleTaskReclaimerSwee
       while (next < page.length) {
         const index = next++;
         const tenantId = page[index]!.id;
+        totals.tenantsScanned += 1;
         try {
           const result = await reclaimStaleToolExecutionTasks({
             tenantId,
@@ -76,7 +77,6 @@ export async function runStaleTaskReclaimerSweep(options: StaleTaskReclaimerSwee
             limit: taskLimitPerTenant,
             database: options.businessDatabase
           });
-          totals.tenantsScanned += 1;
           totals.tasksScanned += result.scanned;
           totals.requeued += result.requeued;
           totals.interrupted += result.interrupted;
