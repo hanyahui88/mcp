@@ -104,7 +104,7 @@ export class CredentialService {
 
     const credentialId = randomUUID();
     const ownerUserId = input.scope === "personal" ? actor.userId : null;
-    const context = keyContext({
+    const credentialContext = keyContext({
       tenantId, connectionId, credentialId, credentialScope: input.scope, ownerUserId
     });
     const secret = Buffer.from(input.secret, "utf8");
@@ -118,7 +118,7 @@ export class CredentialService {
           validation.statusCode ? { upstreamStatus: validation.statusCode } : {});
         fail("CREDENTIAL_VALIDATION_FAILED", 422);
       }
-      const encrypted = await encryptCredential(secret, context, this.keyEncryption);
+      const encrypted = await encryptCredential(secret, credentialContext, this.keyEncryption);
       const [created] = await this.repository(tenantId, async (credentials, _connections, audit) => {
         const record = await credentials.replaceActive({
           id: credentialId, connectionId, ownerUserId, credentialScope: input.scope,
