@@ -7,6 +7,7 @@ export {
 export type { TenantContext, TenantContextInput } from "./tenant-context.js";
 export type {
   Connector,
+  ConnectorAuthContext,
   ConnectorHttpMethod,
   ConnectorRequest,
   ConnectorResponse,
