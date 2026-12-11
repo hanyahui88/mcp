@@ -188,7 +188,9 @@ URL 中 tenantId 仅用于资源定位，必须与当前成员权限匹配。
 | GET | /api/v1/tools/{toolId}/versions | 版本历史 |
 | POST | /api/v1/tools/{toolId}/rollback | 回滚指定版本 |
 
-平台公共工具只能由 Platform Admin 管理；租户不能覆盖平台 namespace。工具定义、可发现性和实际业务授权分离。
+平台公共工具只能由数据库 `platform_admins` 中处于 active 状态的 Platform Admin 管理；该授权清单仅由受控运维流程授予/撤销，应用角色不可自行写入。租户 Owner/Admin 可管理本租户工具，Member 只读发现。平台 namespace 在全平台保留，租户不得占用；同一工具仅允许一个有效发布版本。
+
+Tool Version 是不可变快照：修改 Draft 追加新版本，不更新历史版本；发布追加发布记录，撤销只填入 revoked_at。回滚通过重新发布历史版本追加新的发布记录。禁用或弃用会撤销当前发布，使工具立即退出发现列表。Tool List 只返回当前租户与平台范围内 status=published 且存在未撤销发布记录的工具；可发现不代表执行授权，调用时仍由 BE-07 重新授权。
 
 ### 4.5 OpenAPI 导入
 

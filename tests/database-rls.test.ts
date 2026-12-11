@@ -6,10 +6,11 @@ import { sql } from "../packages/database/src/index.js";
 import { createDatabase } from "../packages/database/src/client.js";
 import { runMigrations } from "../packages/database/src/migrations.js";
 import { assertTenantExists, assertTenantMemberExists, assertUserExists, inspectIdentityTenantIntegrity, inspectSaasIntegrity } from "../packages/database/src/integrity.js";
-import { withTenantContext, withUserContext } from "../packages/database/src/tenant-context.js";
+import { withTenantContext, withUserContext, withPlatformAdminContext } from "../packages/database/src/tenant-context.js";
 import { TenantRepository } from "../packages/database/src/repositories/tenant-repository.js";
 import { BusinessConnectionRepository } from "../packages/database/src/repositories/business-connection-repository.js";
 import { ToolRepository } from "../packages/database/src/repositories/tool-repository.js";
+import { PlatformAdminRepository } from "../packages/database/src/repositories/platform-admin-repository.js";
 import { TaskRepository, FileRepository, IdempotencyRepository, OutboxRepository, AuditLogRepository, UsageRepository, QuotaRepository } from "../packages/database/src/repositories/operations-repository.js";
 import { ConnectionCredentialRepository, ModelProviderRepository, McpAuthorizationRepository } from "../packages/database/src/repositories/security-repository.js";
 
@@ -80,6 +81,10 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
       "delete from external_identities where issuer = 'https://orphan.example.test'"
     );
 
+    await connection.client.unsafe(
+      `insert into platform_admins (user_id, granted_by, status) values ('${userA}', '${userA}', 'active')`
+    );
+
     await connection.client.unsafe(`create role "${roleName}" NOLOGIN NOSUPERUSER NOBYPASSRLS`);
     await connection.client.unsafe(`grant usage on schema "${schemaName}" to "${roleName}"`);
     await connection.client.unsafe(`grant select, insert, update, delete on all tables in schema "${schemaName}" to "${roleName}"`);
@@ -99,6 +104,168 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
     });
     await concurrentConnection.client.unsafe(`set search_path to "${schemaName}"`);
     await concurrentConnection.client.unsafe(`set role "${roleName}"`);
+
+    // BE-06：平台管理员身份必须来自受控表记录，普通租户成员不能自行提升。
+    const platformAdmins = new PlatformAdminRepository(connection.db);
+    assert.equal(await platformAdmins.isActive(userA), true);
+    assert.equal(await platformAdmins.isActive(userB), false);
+
+    const platformToolId = randomUUID();
+    const platformVersion = await withPlatformAdminContext(connection.db, userA, async (tx) => {
+      const repository = new ToolRepository(tx, "");
+      const [tool] = await repository.createPlatformTool({
+        id: platformToolId, namespace: "platform-core", internalName: "health_check",
+        externalName: "health_check", description: "Platform health check", riskLevel: "low", createdBy: userA
+      });
+      assert.ok(tool);
+      return repository.createVersion(platformToolId, "platform", userA, {
+        inputSchema: { type: "object", properties: {}, additionalProperties: false },
+        executionConfig: {}, responseMapping: null, confirmationPolicy: {}, idempotencyPolicy: {}
+      });
+    });
+    assert.equal(platformVersion.version, 1);
+    const hiddenPlatformDraft = await withTenantContext(connection.db, tenantA, async (tx) =>
+      new ToolRepository(tx, tenantA).getPlatformTool(platformToolId)
+    );
+    assert.equal(hiddenPlatformDraft.length, 0);
+    await assert.rejects(
+      withTenantContext(connection.db, tenantA, async (tx) =>
+        new ToolRepository(tx, tenantA).createTenantTool({
+          id: randomUUID(), namespace: "platform-core", internalName: "draft-shadow",
+          externalName: "draft_shadow", description: "", riskLevel: "low", connectionId: null, createdBy: userA
+        })
+      ),
+      /TOOL_NAMESPACE_RESERVED/
+    );
+    await withPlatformAdminContext(connection.db, userA, async (tx) => {
+      await new ToolRepository(tx, "").publish(platformToolId, platformVersion.id, "platform", userA);
+    });
+
+    // 发布新版本后回滚旧版本：通过新增发布记录实现，不覆盖历史快照。
+    const platformVersion2 = await withPlatformAdminContext(connection.db, userA, async (tx) => {
+      const repository = new ToolRepository(tx, "");
+      await repository.revokePublication(platformToolId, "platform");
+      return repository.createVersion(platformToolId, "platform", userA, {
+        inputSchema: { type: "object", properties: { verbose: { type: "boolean" } }, additionalProperties: false },
+        executionConfig: {}, responseMapping: null, confirmationPolicy: {}, idempotencyPolicy: {}
+      });
+    });
+    assert.equal(platformVersion2.version, 2);
+    await withPlatformAdminContext(connection.db, userA, async (tx) => {
+      const repository = new ToolRepository(tx, "");
+      await repository.publish(platformToolId, platformVersion2.id, "platform", userA);
+      await repository.publish(platformToolId, platformVersion.id, "platform", userA);
+    });
+    const publicationHistory = await withPlatformAdminContext(connection.db, userA, async (tx) =>
+      tx.execute(sql`select tool_version_id, revoked_at from tool_publications where tool_id = ${platformToolId}`)
+    );
+    assert.equal(publicationHistory.length, 3);
+    assert.equal(publicationHistory.filter((item) => item.revoked_at === null).length, 1);
+    assert.equal(String(publicationHistory.find((item) => item.revoked_at === null)?.tool_version_id), platformVersion.id);
+    const tenantVisiblePlatformHistory = await withTenantContext(connection.db, tenantA, async (tx) => ({
+      versions: await tx.execute(sql`select id, version from tool_versions where tool_id = ${platformToolId}`),
+      publications: await tx.execute(sql`select tool_version_id, revoked_at from tool_publications where tool_id = ${platformToolId}`)
+    }));
+    assert.equal(tenantVisiblePlatformHistory.versions.length, 1);
+    assert.equal(Number(tenantVisiblePlatformHistory.versions[0]?.version), 1);
+    assert.equal(tenantVisiblePlatformHistory.publications.length, 1);
+    assert.equal(tenantVisiblePlatformHistory.publications[0]?.revoked_at, null);
+
+    // 已发布版本快照和发布历史不可被覆盖或删除。
+    await assert.rejects(
+      withPlatformAdminContext(connection.db, userA, async (tx) =>
+        tx.execute(sql`update tool_versions set input_schema = '{}'::jsonb where id = ${platformVersion.id}`)
+      ),
+      (error: unknown) => {
+        const postgresError = error as { code?: string; cause?: { code?: string } };
+        return postgresError.code === "55000" || postgresError.cause?.code === "55000";
+      }
+    );
+    await assert.rejects(
+      withPlatformAdminContext(connection.db, userA, async (tx) =>
+        tx.execute(sql`delete from tool_publications where tool_id = ${platformToolId}`)
+      ),
+      (error: unknown) => {
+        const postgresError = error as { code?: string; cause?: { code?: string } };
+        return postgresError.code === "55000" || postgresError.cause?.code === "55000";
+      }
+    );
+
+    await assert.rejects(
+      withTenantContext(connection.db, tenantA, async (tx) =>
+        new ToolRepository(tx, tenantA).createTenantTool({
+          id: randomUUID(), namespace: "platform-core", internalName: "shadow",
+          externalName: "shadow", description: "", riskLevel: "low", connectionId: null, createdBy: userA
+        })
+      ),
+      /TOOL_NAMESPACE_RESERVED/
+    );
+
+    // 非管理员即使调用平台上下文 helper，也无法绕过 platform_admins RLS 授权。
+    await assert.rejects(
+      withPlatformAdminContext(connection.db, userB, async (tx) =>
+        new ToolRepository(tx, "").createPlatformTool({
+          id: randomUUID(), namespace: "forbidden-platform", internalName: "forbidden",
+          externalName: "forbidden", description: "", riskLevel: "low", createdBy: userB
+        })
+      ),
+      (error: unknown) => {
+        const postgresError = error as { code?: string; cause?: { code?: string } };
+        return postgresError.code === "42501" || postgresError.cause?.code === "42501";
+      }
+    );
+
+    // Tenant 上下文不能创建平台工具；平台工具只对租户可读，不可由租户修改。
+    await assert.rejects(
+      withTenantContext(connection.db, tenantA, async (tx) =>
+        new ToolRepository(tx, tenantA).createPlatformTool({
+          id: randomUUID(), namespace: "tenant-forbidden-platform", internalName: "forbidden",
+          externalName: "forbidden", description: "", riskLevel: "low", createdBy: userA
+        })
+      ),
+      (error: unknown) => {
+        const postgresError = error as { code?: string; cause?: { code?: string } };
+        return postgresError.code === "42501" || postgresError.cause?.code === "42501";
+      }
+    );
+
+    // 租户只能发现平台工具与本租户已发布工具；草稿、其他租户和禁用工具均不可发现。
+    const registryTenantToolId = randomUUID();
+    const tenantVersion = await withTenantContext(connection.db, tenantA, async (tx) => {
+      const repository = new ToolRepository(tx, tenantA);
+      const [tool] = await repository.createTenantTool({
+        id: registryTenantToolId, namespace: "tenant-a", internalName: "tenant_lookup",
+        externalName: "tenant_lookup", description: "Tenant A lookup", riskLevel: "low",
+        connectionId: null, createdBy: userA
+      });
+      assert.ok(tool);
+      return repository.createVersion(registryTenantToolId, "tenant", userA, {
+        inputSchema: { type: "object", properties: {}, additionalProperties: false },
+        executionConfig: {}, responseMapping: null, confirmationPolicy: {}, idempotencyPolicy: {}
+      });
+    });
+    const tenantDraftDiscovery = await withTenantContext(connection.db, tenantA, async (tx) =>
+      new ToolRepository(tx, tenantA).listDiscoverable()
+    );
+    assert.deepEqual(tenantDraftDiscovery.map((item) => item.id), [platformToolId]);
+    await withTenantContext(connection.db, tenantA, async (tx) => {
+      await new ToolRepository(tx, tenantA).publish(registryTenantToolId, tenantVersion.id, "tenant", userA);
+    });
+    const discoveredA = await withTenantContext(connection.db, tenantA, async (tx) =>
+      new ToolRepository(tx, tenantA).listDiscoverable()
+    );
+    assert.deepEqual(discoveredA.map((item) => item.id).sort(), [platformToolId, registryTenantToolId].sort());
+    const discoveredB = await withTenantContext(connection.db, tenantB, async (tx) =>
+      new ToolRepository(tx, tenantB).listDiscoverable()
+    );
+    assert.deepEqual(discoveredB.map((item) => item.id), [platformToolId]);
+    await withTenantContext(connection.db, tenantA, async (tx) => {
+      await new ToolRepository(tx, tenantA).changeStatus(registryTenantToolId, "tenant", "disabled");
+    });
+    const afterDisable = await withTenantContext(connection.db, tenantA, async (tx) =>
+      new ToolRepository(tx, tenantA).listDiscoverable()
+    );
+    assert.deepEqual(afterDisable.map((item) => item.id), [platformToolId]);
 
     // BE-03：应用角色可以在用户上下文中创建租户，并在同一事务自动建立首位 Owner。
     const tenantRepository = new TenantRepository(connection.db);
@@ -364,12 +531,13 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
     const tenantToolId = await withTenantContext(connection.db, tenantA, async (tx) => {
       const repository = new ToolRepository(tx, tenantA);
       const created = await repository.createTenantTool({
+        id: randomUUID(),
         namespace: "tenant-test",
         internalName: "db04_test_tool",
         externalName: "db04_test_tool",
         description: "DB-04 RLS repository test",
-        status: "draft",
         riskLevel: "low",
+        connectionId: null,
         createdBy: userA
       });
       assert.equal(created.length, 1);
@@ -381,11 +549,13 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
     assert.equal(hiddenTool.length, 0);
 
     const tenantToolVersionId = await withTenantContext(connection.db, tenantA, async (tx) => {
-      const version = await new ToolRepository(tx, tenantA).createVersion({
-        toolId: tenantToolId, version: 1, inputSchema: {}, executionConfig: {},
-        confirmationPolicy: {}, idempotencyPolicy: {}, createdBy: userA
-      });
-      return version[0]!.id;
+      const version = await new ToolRepository(tx, tenantA).createVersion(
+        tenantToolId, "tenant", userA, {
+          inputSchema: { type: "object", properties: {}, additionalProperties: false },
+          executionConfig: {}, responseMapping: null, confirmationPolicy: {}, idempotencyPolicy: {}
+        }
+      );
+      return version.id;
     });
 
     // DB-04 第二批：任务、文件、幂等、Outbox、审计、用量和配额 Repository。

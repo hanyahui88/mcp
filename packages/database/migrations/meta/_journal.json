@@ -57,6 +57,13 @@
       "when": 1796960000002,
       "tag": "0007_business_connection_version",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796960000003,
+      "tag": "0008_be06_tool_registry",
+      "breakpoints": true
     }
   ]
 }

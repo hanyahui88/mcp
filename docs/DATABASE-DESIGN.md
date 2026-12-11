@@ -302,10 +302,25 @@ OAuth Token 本身由身份平台管理时，本地只存授权关联和审计�
 - published_by UUID
 - published_at timestamptz
 - revoked_at timestamptz NULL
-- UNIQUE(tool_id, tool_version_id)
+- UNIQUE(tool_id) WHERE revoked_at IS NULL（每个工具仅允许一个有效发布）
 - INDEX(tool_id, published_at)
+- 发布历史不可删除；除 revoked_at 外其余字段不可更新。
 
-执行配置不得存明文凭证。JSONB Schema 必须版本化，并限制 Header、Path 模板、响应映射和超时范围。
+#### platform_admins
+- user_id UUID PK
+- granted_by UUID NULL
+- status VARCHAR(24)：active / revoked
+- granted_at, revoked_at
+- RLS 强制启用；应用角色仅能在用户上下文中读取本人授权，授予/撤销仅通过受控运维通道。
+
+#### platform_tool_namespaces
+- namespace VARCHAR(100) PK
+- created_at timestamptz
+- namespace 标识公开；仅 Platform Admin 可写入；平台 namespace 登记后不自动释放，租户不得占用。
+
+Tool Version 是不可变 JSONB 快照：数据库触发器拒绝 UPDATE/DELETE；修改 Draft 必须追加版本。发布通过追加 tool_publications 记录完成；回滚通过重新发布历史版本追加新记录，不覆盖旧发布记录。
+
+执行配置不得存明文凭证或不可信 Base URL。JSONB Schema 必须限制可用关键字、参数深度、Path 模板和超时范围。
 
 ### 3.6 OpenAPI、Skills
 
@@ -653,11 +668,11 @@ DB-03 已实现 `withTenantContext(database, tenantId, callback)`，通过参数
 
 ## DB-04 实施记录（第一批）
 
-迁移 `0003_saas_core.sql` 新增以下核心表：`business_connections`、`connection_credentials`、`user_credential_bindings`、`model_provider_configs`、`model_provider_credentials`、`tools`、`tool_versions`、`tool_publications`、`mcp_clients`、`oauth_authorizations`。
+迁移 `0003_saas_core.sql` 新增以下核心表：`business_connections`、`connection_credentials`、`user_credential_bindings`、`model_provider_configs`、`model_provider_credentials`、`tools`、`tool_versions`、`tool_publications`、`mcp_clients`、`oauth_authorizations`。迁移 `0008_be06_tool_registry.sql` 新增 `platform_admins` 与 `platform_tool_namespaces`，并强化平台工具写入 RLS、namespace 保留、Tool Version 不可变及发布历史约束。
 
 - 所有表均不创建物理外键；UUID 逻辑引用由应用服务在同一事务内校验。
 - 所有表和字段均在迁移中添加中文 COMMENT；状态、范围和策略字段使用 CHECK 约束限制合法值。
-- 租户表启用并强制 RLS；`tools`、`mcp_clients` 和其版本/发布记录允许租户读取平台公共记录，但平台记录写入必须走受控维护角色。
+- 租户表启用并强制 RLS；普通租户仅可读取已发布的平台工具及其当前有效版本/发布记录；平台 Draft 和平台工具历史版本仅 Platform Admin 可见。平台工具和 namespace 写入必须通过数据库 `platform_admins` active 记录授权。
 - 凭证表只保存 AEAD 密文、Nonce、认证标签、包装 DEK 和 KMS/算法版本元数据；不保存明文密钥。
 - `BusinessConnectionRepository` 与 `ToolRepository` 要求使用 `TenantTransaction`，并在每次查询中显式附加 tenant 条件。
 - 第一批先交付连接、凭证、Provider、Tool 和 MCP OAuth 基础模型；任务、文件、幂等、Outbox、审计、用量和配额模型在第二批迁移 `0004_operations.sql` 中补齐。

@@ -221,7 +221,8 @@ mcp/
 - TenantContextFactory：仅从已验证 OIDC/OAuth 会话或内部服务断言构造上下文。
 - AuthorizationService：验证租户成员、平台角色、Scope 和 Tool 发布范围。
 - CredentialResolver：按用户、租户、连接/Provider 配置解析凭证；只提供可信执行句柄，不暴露明文对象。
-- ToolRegistry：按授权上下文列出可发现工具并读取发布版本。
+- PlatformAdminAuthorizer：通过当前已验证 PlatformSession 的 userId 查询 platform_admins active 记录；不接受请求体角色或 isAdmin 声明。平台管理员写操作使用事务级 app.current_platform_admin_id，上下文只在授权通过后建立。
+- ToolRegistry：按授权上下文列出可发现工具并读取发布版本；Draft 修订追加不可变 Tool Version，发布历史只允许撤销标记更新。
 - ToolExecutionService：统一执行入口，完成授权、参数校验、连接解析、凭证解析、确认策略、Connector 调用和审计。
 - Connector：受控 HTTP 访问，不接受模型提供 Base URL 或受保护 Header。
 - ProviderCredentialResolver：个人 Provider Key 优先；只有个人凭证不存在且租户明确允许时，才使用共享 Key。

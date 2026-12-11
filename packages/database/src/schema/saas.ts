@@ -178,9 +178,17 @@ export const toolPublications = pgTable("tool_publications", {
   publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
   revokedAt: timestamp("revoked_at", { withTimezone: true })
 }, (t) => [
-  uniqueIndex("tool_publications_tool_version_uidx").on(t.toolId, t.toolVersionId),
+  uniqueIndex("tool_publications_one_active_per_tool_uidx").on(t.toolId).where(sql`${t.revokedAt} is null`),
   index("tool_publications_tool_published_idx").on(t.toolId, t.publishedAt)
 ]);
+
+/** 平台保留的 Tool namespace；namespace 本身公开，但只能由 Platform Admin 写入。 */
+export const platformToolNamespaces = pgTable("platform_tool_namespaces", {
+  /** 平台保留命名空间；最多 100 个字符；登记后不自动释放。 */
+  namespace: varchar("namespace", { length: 100 }).primaryKey(),
+  /** 命名空间首次保留时间；带时区时间戳；统一使用 UTC。 */
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
 
 /** MCP OAuth 客户端元数据；实际 OAuth Token 由身份平台管理。 */
 export const mcpClients = pgTable("mcp_clients", {
