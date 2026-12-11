@@ -1,6 +1,6 @@
 import { and, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "../client.js";
-import { withUserContext } from "../tenant-context.js";
+import { withTenantContext } from "../tenant-context.js";
 import { mcpClients, mcpInternalRequestNonces, oauthAuthorizations } from "../schema/saas.js";
 
 /** MCP Gateway 的最小授权查询；必须在已映射的 user-context 下读取。 */
@@ -20,6 +20,7 @@ export class McpPrincipalRepository {
   }
 
   async findActiveAuthorization(input: {
+    tenantId: string;
     userId: string;
     issuer: string;
     clientId: string;
@@ -27,7 +28,7 @@ export class McpPrincipalRepository {
     jtiHash: Buffer;
     now?: Date;
   }) {
-    return withUserContext(this.database, input.userId, async (tx) => {
+    return withTenantContext(this.database, input.tenantId, async (tx) => {
       const [row] = await tx.select({
         id: oauthAuthorizations.id,
         tenantId: oauthAuthorizations.tenantId,
@@ -38,6 +39,7 @@ export class McpPrincipalRepository {
       }).from(oauthAuthorizations)
         .innerJoin(mcpClients, eq(mcpClients.id, oauthAuthorizations.mcpClientId))
         .where(and(
+          eq(oauthAuthorizations.tenantId, input.tenantId),
           eq(oauthAuthorizations.userId, input.userId),
           eq(oauthAuthorizations.authorizationServerIssuer, input.issuer),
           eq(oauthAuthorizations.resourceAudience, input.resourceAudience),
