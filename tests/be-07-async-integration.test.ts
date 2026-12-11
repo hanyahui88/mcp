@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
 import { test } from "node:test";
-import { Queue, Worker } from "../workers/node_modules/bullmq/dist/esm/index.js";
+const workersRequire = createRequire(new URL("../workers/package.json", import.meta.url));
+const { Queue, Worker } = workersRequire("bullmq");
 import { startOutboxDispatcher } from "../workers/src/outbox-dispatcher.js";
 import { TOOL_EXECUTION_QUEUE } from "../workers/src/tool-execution-consumer.js";
-import { and, eq } from "../workers/node_modules/drizzle-orm/index.js";
+const { and, eq } = workersRequire("drizzle-orm");
 import { createDatabase, idempotencyRecords, outboxEvents, withTenantContext } from "../packages/database/src/index.js";
 import { createTenantContext } from "../packages/core/src/tenant-context.js";
 import { SecureHttpConnector } from "../adapters/rest/dist/index.js";
