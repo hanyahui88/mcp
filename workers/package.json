@@ -9,6 +9,9 @@
   },
   "dependencies": {
     "@mcp/config": "workspace:*",
-    "@mcp/observability": "workspace:*"
+    "@mcp/observability": "workspace:*",
+    "@mcp/database": "workspace:*",
+    "@mcp/core": "workspace:*",
+    "@mcp/contracts": "workspace:*"
   }
 }
