@@ -12,6 +12,8 @@ export interface ToolExecutionJobData {
   /** 只包含 Outbox 投递的任务引用；业务参数和身份快照仅从 RLS 保护的 PostgreSQL 任务行读取。 */
   taskId: string;
   tenantId: string;
+  /** 重试代数；首次投递为 1，安全回收后递增。 */
+  attemptNumber?: number;
 }
 
 interface StoredTaskInput {
@@ -139,7 +141,11 @@ async function processToolExecutionJob(
     return { isError: true, output: { code } };
   }
 
-  const attemptNumber = Math.max(1, job.attemptsMade + 1);
+  const attemptNumber = job.data.attemptNumber ?? 1;
+  if (!Number.isSafeInteger(attemptNumber) || attemptNumber < 1) {
+    await failQueuedTask(runtime, tenantId, taskId, "TOOL_TASK_ATTEMPT_NUMBER_INVALID");
+    return { isError: true, output: { code: "TOOL_TASK_ATTEMPT_NUMBER_INVALID" } };
+  }
   const claimedAttempt = await withTenantContext(runtime.database.db, tenantId, async (transaction) => {
     const repository = new TaskRepository(transaction, tenantId);
     const [claimed] = await repository.markRunning(taskId);
