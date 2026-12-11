@@ -12,6 +12,7 @@ export type {
   ConnectorRequest,
   ConnectorResponse,
   ToolExecutionCommand,
+  ToolExecutionConfirmationPort,
   ToolExecutionResult,
   ToolExecutionService
 } from "./ports/index.js";
