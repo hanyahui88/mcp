@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-import "dotenv/config";
-
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
