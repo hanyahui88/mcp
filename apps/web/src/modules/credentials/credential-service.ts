@@ -8,7 +8,7 @@ import type { PlatformSession } from "../identity/identity-service.js";
 import { TenantAccessError, TenantService } from "../tenant/tenant-service.js";
 import { chooseCredential } from "./credential-resolver.js";
 import {
-  decryptCredential, encryptCredential, type CredentialKeyContext,
+  decryptCredential, encryptCredential, rewrapCredentialDataKey, type CredentialKeyContext,
   type KeyEncryptionPort
 } from "./credential-crypto.js";
 
@@ -166,6 +166,38 @@ export class CredentialService {
     });
     if (!result) fail("CREDENTIAL_NOT_FOUND", 404);
     return { credentialId, status: "revoked" as const };
+  }
+
+  /** 只轮换 DEK 的 KMS 包装，不重写凭证密文正文；旧密钥仍需在 KMS 中保留到迁移完成。 */
+  async rotateCredentialKey(
+    session: PlatformSession, tenantId: string, connectionId: string, credentialId: string,
+    nextKeyEncryption: KeyEncryptionPort, requestId: string
+  ) {
+    if (!UUID.test(connectionId) || !UUID.test(credentialId)) fail("VALIDATION_FAILED", 400);
+    const { actor } = await this.authorize(session, tenantId, requestId, true);
+    const target = await this.repository(tenantId, async (credentials) =>
+      (await credentials.listForConnection(connectionId)).find((item) => item.id === credentialId && item.status === "active"));
+    if (!target) fail("CREDENTIAL_NOT_FOUND", 404);
+    const context = keyContext({
+      tenantId, connectionId, credentialId, credentialScope: target.credentialScope as CredentialScope,
+      ownerUserId: target.ownerUserId
+    });
+    const wrapped = await rewrapCredentialDataKey(
+      target.encryptedDek, target.kmsKeyId, target.keyVersion, context,
+      this.keyEncryption, nextKeyEncryption
+    );
+    const [updated] = await this.repository(tenantId, async (credentials, _connections, audit) => {
+      const [record] = await credentials.updateKeyEnvelope(credentialId, wrapped);
+      if (record) await audit.append({
+        actorType: "user", actorUserId: actor.userId, action: "credential.key_rotated",
+        resourceType: "connection_credential", resourceId: credentialId,
+        outcome: "success", requestId,
+        metadata: { connectionId, oldKeyVersion: target.keyVersion, newKeyVersion: wrapped.keyVersion }
+      });
+      return [record];
+    });
+    if (!updated) fail("CREDENTIAL_ROTATION_CONFLICT", 409);
+    return { credentialId, keyVersion: updated.keyVersion, status: "active" as const };
   }
 
   /**
