@@ -30,7 +30,7 @@ export async function reclaimStaleToolExecutionTasks(options: {
       const candidates = await tx.select().from(tasks).where(and(
         eq(tasks.tenantId, tenantId),
         eq(tasks.status, "running"),
-        lt(tasks.startedAt, staleBefore)
+        lt(tasks.updatedAt, staleBefore)
       )).orderBy(asc(tasks.startedAt)).limit(limit).for("update", { skipLocked: true });
 
       let requeued = 0;
