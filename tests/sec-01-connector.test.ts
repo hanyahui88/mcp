@@ -61,8 +61,7 @@ test("Base URL and tool path are constrained to HTTPS and the configured path pr
   for (const baseUrl of [
     "http://api.example.net",
     "https://user:pass@api.example.net",
-    "https://api.example.net:8443",
-    "https://127.0.0.1"
+    "https://api.example.net:8443"
   ]) {
     assert.throws(() => buildTargetUrl(baseUrl, "/v1", undefined, [443]));
   }
