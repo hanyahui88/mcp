@@ -92,6 +92,17 @@ CREATE POLICY tool_publications_platform_admin_write ON tool_publications FOR AL
 -- 同一工具仅允许一个未撤销发布；历史发布可再次发布为新的记录。
 DROP INDEX tool_publications_tool_version_uidx;
 --> statement-breakpoint
+-- 兼容历史重复发布：保留每个工具最近的一条 active 记录，其余标记为撤销。
+WITH ranked_publications AS (
+  SELECT id, row_number() OVER (PARTITION BY tool_id ORDER BY published_at DESC, id DESC) AS position
+  FROM tool_publications
+  WHERE revoked_at IS NULL
+)
+UPDATE tool_publications publication
+SET revoked_at = now()
+FROM ranked_publications ranked
+WHERE publication.id = ranked.id AND ranked.position > 1;
+--> statement-breakpoint
 CREATE UNIQUE INDEX tool_publications_one_active_per_tool_uidx
   ON tool_publications(tool_id) WHERE revoked_at IS NULL;
 --> statement-breakpoint
