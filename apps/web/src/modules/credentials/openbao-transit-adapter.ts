@@ -207,7 +207,7 @@ export class OpenBaoTransitAdapter implements KeyEncryptionPort {
   }
 
   async rotateKey(operatorToken: string): Promise<OpenBaoTransitKeyInfo> {
-    if (!operatorToken || /\\s/.test(operatorToken)) {
+    if (!operatorToken || /\s/.test(operatorToken)) {
       throw new CredentialEncryptionError("KEY_UNAVAILABLE");
     }
     const before = await this.readKeyInfo();
