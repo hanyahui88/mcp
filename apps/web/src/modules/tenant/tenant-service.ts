@@ -36,7 +36,7 @@ export class TenantContextFactory {
     const context = createTenantContext({
       tenantId: membership.tenantId, userId: session.userId,
       issuer: session.issuer, platformSubject: session.subject,
-      scopes: [], requestId, expiresAt: session.expiresAt.getTime()
+      scopes: [...(session.scopes ?? [])], requestId, expiresAt: session.expiresAt.getTime()
     });
     return { context, membership };
   }
