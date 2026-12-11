@@ -2,7 +2,7 @@
 
 - 设计版本：V2.7
 - 基线规格：docs/SPEC.md V2.7
-- 状态：架构决策已确认；设计文档待评审
+- 状态：V2.7 架构基线；实现状态与验收证据以 `docs/DEVELOPMENT-PLAN.md` 和 `main` 分支为准
 - 说明：本文定义目标设计，不代表模块已经实现。
 
 ## 1. 目标与边界
@@ -23,27 +23,24 @@
 
 ## 2. 当前仓库事实与目标架构差异
 
-INF-02 实施前 main 基线提交：585044b03a8a859c8350db263dd1089ffd35696d。
+INF-02 实施前的历史基线提交为 `585044b03a8a859c8350db263dd1089ffd35696d`。以下是历史说明，不代表当前 main 分支的目录状态。
 
-INF-02 实施前 main 基线实际包含：
+### 2.1 已落地的当前目录
 
-- 根目录 package.json、tsconfig.json、Dockerfile、.env.example、bun.lock。
-- src/index.ts、src/mcp-server.ts、src/config.ts。
-- src/runtime 下的 Agent、Provider Factory、MCP Client、HTTP/CLI Runtime。
-- src/providers 下的 Qwen、DeepSeek、Claude、OpenAI-compatible Provider。
-- src/skills/runtime.ts 和 skills/trademark-import/SKILL.md。
-- src/file-storage.ts、src/token-storage.ts、src/warehouse-client.ts。
-- tests 下的 MCP、Runtime、Provider、文件上传和文件存储测试。
+截至本设计文档修订时，`main` 已包含以下 Workspace 和模块：
 
-INF-02 实施前的 main 基线尚不存在：
+- `apps/web/src/app`、`apps/web/src/modules`：Next.js App Router，以及 identity、tenant、connections、credentials、tools 等 SaaS 模块。
+- `apps/mcp-server/src`：独立 Express 5 + 官方 MCP SDK 服务，包含协议入口、认证、文件存储、Token 存储和商标仓库客户端。
+- `packages/core`、`packages/contracts`、`packages/config`、`packages/database`、`packages/observability`：领域核心、共享契约、配置、PostgreSQL/Drizzle 和可观测性基础。
+- `adapters/rest/src`：安全 REST Connector Adapter。
+- `workers/src`：Worker 进程入口与启动骨架。
+- 根目录 `src/runtime`、`src/providers`、`src/skills` 仍保留现有模型 Runtime、Provider 和 Skills Runtime；`skills/` 下保留业务 Skill 文档。
 
-- apps/web、apps/mcp-server、workers、packages 等目标 Workspace 目录。
-- PostgreSQL Schema、Drizzle Repository 和迁移。
-- Redis/BullMQ 队列。
-- KMS/信封加密的 SaaS 凭证管理。
-- Next.js 管理端、OIDC SaaS 身份和 MCP OAuth 授权服务。
+### 2.2 尚未完成的目标能力
 
-因此本文目录和模块是目标结构，不是当前代码状态。迁移必须保留现有 MCP、Runtime、Skills、文件上传和商标导入行为。
+目录存在不等于业务能力已交付。Redis/BullMQ 任务投递、完整 ToolExecutionService 执行链路、对象存储 Provider、生产环境身份/客户端互操作及其他后续模块，必须以对应任务的代码、测试和验收记录为准。当前任务状态以 `docs/DEVELOPMENT-PLAN.md` 为准。
+
+本文后续目录结构仍描述目标模块边界；实际迁移应渐进进行，保持现有 MCP、Runtime、Skills、文件上传和商标导入行为，不得为匹配目录而机械搬迁。
 
 ## 3. 总体架构
 
@@ -194,7 +191,7 @@ mcp/
     └── ADR/
 ~~~
 
-这是渐进式目标结构。现有 src/runtime、src/providers、src/skills、src/file-storage.ts、src/token-storage.ts、src/warehouse-client.ts 和 src/mcp-server.ts 应先被适配，再按迁移步骤移动；不得机械搬迁。
+这是渐进式目标结构，不是当前文件树的逐项镜像。MCP Server 的服务代码已位于 `apps/mcp-server/src`；模型 Runtime、Provider 和 Skills Runtime 仍位于根目录 `src/runtime`、`src/providers`、`src/skills`，业务 Skill 文档位于 `skills/`。文件存储、Token 存储和商标仓库客户端由 `apps/mcp-server/src` 下的 MCP Server 模块维护。后续迁移必须按任务逐步实施，不得机械搬迁。
 
 ## 6. 核心模块职责
 
