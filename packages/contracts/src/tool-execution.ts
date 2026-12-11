@@ -5,7 +5,7 @@ export const RESERVED_TOOL_ARGUMENT_KEYS = [
   "tenantid", "tenant_id", "userid", "user_id", "clientid", "client_id",
   "authorizationid", "authorization_id", "credentialid", "credential_id",
   "providercredentialid", "connectionid", "connection_id", "toolid", "tool_id",
-  "versionid", "version_id", "baseurl", "base_url", "authorization", "cookie",
+  "versionid", "version_id", "baseurl", "base_url", "authorization", "cookie", "token", "password", "apikey", "api_key",
   "headers", "method", "url", "path", "secret", "access_token", "refresh_token"
 ] as const;
 
