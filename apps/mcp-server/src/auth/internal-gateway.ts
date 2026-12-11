@@ -67,6 +67,7 @@ export function createInternalTenantContextResolver(options: {
     if (typeof value.tenantId !== "string" || typeof value.userId !== "string" ||
         typeof value.issuer !== "string" || typeof value.platformSubject !== "string" ||
         typeof value.requestId !== "string" || typeof value.expiresAt !== "number" ||
+      typeof value.authorizationId !== "string" || typeof value.clientId !== "string" ||
         !Array.isArray(value.scopes) || !value.scopes.every((scope) => typeof scope === "string") ||
         value.expiresAt <= Date.now()) {
       throw new Error("MCP_TENANT_CONTEXT_INVALID");
