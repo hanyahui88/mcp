@@ -5,7 +5,7 @@ import {
   type ConnectorRequest,
   type ConnectorResponse,
   type TenantContext
-} from "@mcp/core";
+} from "../../../packages/core/dist/index.js";
 import { ConnectorError } from "./errors.js";
 import { requestHttps, type TransportRequest, type TransportResponse } from "./http-transport.js";
 import { Semaphore, TenantRateLimiter } from "./semaphore.js";
