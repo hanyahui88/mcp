@@ -142,7 +142,9 @@ export async function POST(request: NextRequest) {
           platformSubject: context.platformSubject,
           scopes: context.scopes,
           requestId: context.requestId,
-          expiresAt: context.expiresAt
+          expiresAt: context.expiresAt,
+          authorizationId: authorization.id,
+          clientId: authorization.clientId
         },
         membership: { role: actor.role },
         expiresAt: expiresAt.toISOString()
