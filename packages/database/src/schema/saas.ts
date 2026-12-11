@@ -182,6 +182,12 @@ export const toolPublications = pgTable("tool_publications", {
   index("tool_publications_tool_published_idx").on(t.toolId, t.publishedAt)
 ]);
 
+/** 平台保留的 Tool namespace；namespace 本身公开，但只能由 Platform Admin 写入。 */
+export const platformToolNamespaces = pgTable("platform_tool_namespaces", {
+  namespace: varchar("namespace", { length: 100 }).primaryKey(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
 /** MCP OAuth 客户端元数据；实际 OAuth Token 由身份平台管理。 */
 export const mcpClients = pgTable("mcp_clients", {
   id: uuid("id").defaultRandom().primaryKey(),
