@@ -15,8 +15,8 @@ const config = parseOidcConfig({
 const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const publicJwk = publicKey.export({ format: "jwk" });
 const metadata = {
-  issuer, authorization_endpoint: issuer + "authorize",
-  token_endpoint: issuer + "token", jwks_uri: issuer + "jwks"
+  issuer, authorization_endpoint: `${issuer}authorize`,
+  token_endpoint: `${issuer}token`, jwks_uri: `${issuer}jwks`
 };
 const mockFetch: typeof fetch = async (input) => {
   const url = String(input);
@@ -35,8 +35,8 @@ function makeToken(overrides: Record<string, unknown> = {}, signer = privateKey)
     iat: 1_900_000_000, nonce: "expected-nonce", email: "person@example.test",
     email_verified: true, name: "Mock User", ...overrides
   })).toString("base64url");
-  const input = header + "." + claims;
-  return input + "." + sign("RSA-SHA256", Buffer.from(input), signer).toString("base64url");
+  const input = `${header}.${claims}`;
+  return `${input}.${sign("RSA-SHA256", Buffer.from(input), signer).toString("base64url")}`;
 }
 const provider = () => new OidcProviderAdapter(config, mockFetch);
 
@@ -59,7 +59,7 @@ test("BE-02 signs and validates short-lived OIDC transaction cookie", () => {
   assert.deepEqual(readOidcTransactionCookie(cookie, config.transactionSecret, tx.issuedAt + 1000), tx);
   assert.doesNotThrow(() => assertOidcStateMatches(tx.state, tx.state));
   assert.throws(() => assertOidcStateMatches("wrong-state", tx.state), OidcProtocolError);
-  assert.throws(() => readOidcTransactionCookie(cookie + "tampered", config.transactionSecret, tx.issuedAt + 1000),
+  assert.throws(() => readOidcTransactionCookie(`${cookie}tampered`, config.transactionSecret, tx.issuedAt + 1000),
     OidcProtocolError);
   assert.throws(() => readOidcTransactionCookie(cookie, "wrong-secret-with-enough-length", tx.issuedAt + 1000),
     OidcProtocolError);
@@ -74,6 +74,33 @@ test("BE-02 verifies RS256 ID Token and returns only identity claims", async () 
   assert.equal(claims.email, "person@example.test");
   assert.equal(claims.emailVerified, true);
   assert.equal(claims.name, "Mock User");
+});
+
+
+test("BE-02 exchanges authorization code with PKCE verifier and validates returned ID Token", async () => {
+  const tx = {
+    state: "s".repeat(40), nonce: "expected-nonce", codeVerifier: "v".repeat(64),
+    issuedAt: Date.now(), returnTo: "/"
+  };
+  let receivedAuthorization = "";
+  let receivedVerifier = "";
+  const exchangeFetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    if (url.endsWith(".well-known/openid-configuration")) return Response.json(metadata);
+    if (url.endsWith("/jwks")) {
+      return Response.json({ keys: [{ ...publicJwk, kid: "mock-key-1", use: "sig", alg: "RS256" }] });
+    }
+    if (url.endsWith("/token")) {
+      receivedAuthorization = new Headers(init?.headers).get("authorization") ?? "";
+      receivedVerifier = new URLSearchParams(String(init?.body)).get("code_verifier") ?? "";
+      return Response.json({ id_token: makeToken() });
+    }
+    return new Response("not found", { status: 404 });
+  };
+  const claims = await new OidcProviderAdapter(config, exchangeFetch).exchangeAuthorizationCode("mock-code", tx);
+  assert.equal(claims.subject, "mock-subject-001");
+  assert.match(receivedAuthorization, /^Basic /);
+  assert.equal(receivedVerifier, tx.codeVerifier);
 });
 
 test("BE-02 rejects invalid issuer, audience, azp, nonce and token time claims", async () => {
@@ -96,9 +123,9 @@ test("BE-02 rejects invalid signatures and unsupported JWT algorithms", async ()
     modulusLength: 2048
   }).privateKey), "expected-nonce", 1_900_000_100), OidcProtocolError);
   const token = makeToken();
-  const [header, payload] = token.split(".");
+  const payload = token.split(".")[1] ?? "";
   const noneHeader = Buffer.from(JSON.stringify({ alg: "none", kid: "mock-key-1" })).toString("base64url");
-  await assert.rejects(provider().verifyIdToken(noneHeader + "." + payload + ".AA", "expected-nonce", 1_900_000_100),
+  await assert.rejects(provider().verifyIdToken(`${noneHeader}.${payload}.AA`, "expected-nonce", 1_900_000_100),
     OidcProtocolError);
 });
 
