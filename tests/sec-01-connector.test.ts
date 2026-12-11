@@ -29,7 +29,6 @@ const request = (overrides: Partial<{
   path: string;
   method: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
   headers: Readonly<Record<string, string>>;
-  trustedHeaders: Readonly<Record<string, string>>;
   body: string;
 }> = {}) => ({
   baseUrl: "https://api.example.net/root",
@@ -128,9 +127,9 @@ test("trusted credentials are injected by server boundary and are stripped on cr
       return ok();
     }
   });
-  const result = await connector.request(context, request({
-    trustedHeaders: { Authorization: "Bearer server-secret", Cookie: "session=server-secret" }
-  }));
+  const result = await connector.request(context, request(), {
+    headers: { Authorization: "Bearer server-secret", Cookie: "session=server-secret" }
+  });
   assert.equal(result.status, 200);
   assert.equal(calls.length, 2);
   assert.equal(calls[0]?.headers.authorization, "Bearer server-secret");
