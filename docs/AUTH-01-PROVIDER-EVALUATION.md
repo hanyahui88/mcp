@@ -3,7 +3,7 @@
 - 评估日期：2026-12-10
 - 基线：`docs/SPEC.md` V2.7、`docs/TECHNICAL-DESIGN.md` V2.7
 - MCP 协议参考：2026-07-28 Authorization / Client Registration
-- 状态：Auth0 测试租户与 MCP API 基础配置已由用户确认；资源服务器验证基础已通过 PR #23 CI；标准 MCP SDK Client 正向真实 OAuth 联调已通过；其他客户端兼容性与负向安全测试仍待执行
+- 状态：Auth0 测试租户与 MCP API 基础配置已由用户确认；资源服务器正向验证与负向自动化测试均已通过 CI；标准 MCP SDK Client 正向真实 OAuth 联调已通过；真实客户端负向测试、撤销语义和其他客户端兼容性仍待验证
 - 结论边界：本文件是供应商能力初筛，不代表任何供应商已通过本项目真实联调。
 
 ## 1. 重要协议更新
@@ -188,3 +188,14 @@ MCP Server 自身需要发布 Protected Resource Metadata（RFC 9728）；Author
 - PoC 脚本确认 Access Token 仅驻留进程内存，不输出、不写盘。
 
 本结果证明标准 SDK 的正向 OAuth 授权与 MCP 资源访问链路已真实跑通，不证明负向 Audience/Issuer/Scope/过期/撤销测试已通过，也不代表 Claude Code、Claude Desktop、ChatGPT 已完成兼容性验证。AUTH-01 继续保持进行中，不能标记为整体完成或生产就绪。
+
+
+## 8. 资源服务器负向自动化测试与撤销能力边界（2026-12-11）
+
+PR #29 已合并，Required CI Gate Run #316 全绿。新增本地自动化负向测试覆盖错误 Resource Audience、错误 Issuer、过期 Token、未来 `nbf`、错误签名、非 RS256 算法、格式错误 Token、OIDC Discovery Issuer 不匹配，以及 MCP Middleware 的缺失/无效 Bearer Token、缺失 `tools:read`、缺失 `tools:call`。测试断言 401/403、WWW-Authenticate Scope Challenge 和错误响应脱敏。
+
+这些是使用本地 RSA 测试密钥和虚构 Token 的自动化测试，不是 Auth0 真实 Token 的负向 E2E，也不是各 MCP 客户端的真实兼容性结果。
+
+**撤销能力限制：** 当前 Resource Server 没有在线 Introspection，也没有本地 JWT denylist / 授权撤销状态存储。已签发且未过期的自包含 JWT 在当前设计下可能持续有效至过期。即时撤销尚未实现和验证，必须单独设计撤销机制、缓存窗口及 fail-closed 策略，并在独立 Auth0 测试租户中进行真实 E2E。
+
+AUTH-01 继续保持进行中，不得标记为整体完成或生产就绪。
