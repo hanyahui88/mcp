@@ -65,7 +65,8 @@ export class TenantService {
   async changeRole(session: PlatformSession, tenantId: string, memberId: string, role: "owner" | "admin" | "member", requestId: string) {
     const { actor } = await this.authorize(session, tenantId, requestId);
     if (actor.role !== "owner") throw new TenantAccessError("AUTHORIZATION_DENIED", 403);
-    if (role === "owner") return this.tenants.transferOwnership(tenantId, memberId, session.userId);\n    return this.tenants.updateMemberRole(tenantId, memberId, role);
+    if (role === "owner") return this.tenants.transferOwnership(tenantId, memberId, session.userId);
+    return this.tenants.updateMemberRole(tenantId, memberId, role);
   }
 
   async removeMember(session: PlatformSession, tenantId: string, memberId: string, requestId: string) {
