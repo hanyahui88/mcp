@@ -95,7 +95,7 @@ export class TenantService {
       throw new TenantAccessError("VALIDATION_FAILED", 400);
     }
     const token = randomBytes(32).toString("base64url");
-    let invitation;
+    let invitation: Awaited<ReturnType<TenantRepository["createInvitation"]>>;
     try {
       invitation = await this.tenants.createInvitation({
         tenantId, email: normalizedEmail, role,
