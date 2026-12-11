@@ -129,7 +129,7 @@ export class ToolExecutionTaskService {
         await idempotency.create({
           id: randomUUID(),
           scope,
-          idempotencyKey: command.idempotencyKey,
+          idempotencyKey,
           requestHash,
           status: "completed",
           response: { taskId },
