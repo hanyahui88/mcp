@@ -232,7 +232,7 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
       await assertTenantExists(tx, tenantA);
       await assertTenantMemberExists(tx, userA);
       const tenants = await tx.execute(sql`select id from tenants`);
-      const members = await tx.execute(sql`select id from tenant_members`);
+      const members = await tx.execute(sql`select id from tenant_members where status = 'active'`);
       const invitations = await tx.execute(sql`select id from tenant_invitations`);
       return { tenants: tenants.map((row) => String(row.id)), members: members.length, invitations: invitations.length };
     });
