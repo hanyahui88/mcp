@@ -261,15 +261,21 @@ export class ToolExecutionService implements ToolExecutionServicePort {
   ): Promise<string> {
     return withTenantContext(this.database, context.tenantId, async (transaction) => {
       const repository = new IdempotencyRepository(transaction, context.tenantId);
-      const [existing] = await repository.get(scope, key);
+      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      const [existing] = await repository.getAny(scope, key);
       if (existing) {
-        if (existing.requestHash !== requestHash) fail("IDEMPOTENCY_KEY_CONFLICT", 409);
-        fail("IDEMPOTENCY_IN_PROGRESS", 409);
+        if (existing.expiresAt.getTime() > Date.now()) {
+          if (existing.requestHash !== requestHash) fail("IDEMPOTENCY_KEY_CONFLICT", 409);
+          fail("IDEMPOTENCY_IN_PROGRESS", 409);
+        }
+        const [reset] = await repository.resetExpired(scope, key, { requestHash, expiresAt });
+        if (!reset) fail("IDEMPOTENCY_IN_PROGRESS", 409);
+        return reset.id;
       }
       const [created] = await repository.create({
         id: randomUUID(), scope, idempotencyKey: key, requestHash,
         status: "processing", response: null, resourceType: "tool",
-        resourceId: null, expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000)
+        resourceId: null, expiresAt
       });
       if (!created) fail("IDEMPOTENCY_RESERVATION_FAILED", 503);
       return created.id;
