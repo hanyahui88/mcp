@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Worker, type ConnectionOptions, type Job } from "bullmq";
 import { createTenantContext, type TenantContext, type ToolExecutionCommand, type ToolExecutionResult } from "@mcp/core";
 import { ToolExecutionCommandSchema } from "@mcp/contracts";
@@ -128,7 +129,7 @@ async function processToolExecutionJob(
   const attemptNumber = Math.max(1, job.attemptsMade + 1);
   const [attempt] = await withTenantContext(runtime.database.db, tenantId, async (transaction) =>
     new TaskRepository(transaction, tenantId).createAttempt({
-      id: crypto.randomUUID(),
+      id: randomUUID(),
       taskId,
       attemptNumber,
       workerId: process.env.HOSTNAME ?? "tool-execution-worker",
