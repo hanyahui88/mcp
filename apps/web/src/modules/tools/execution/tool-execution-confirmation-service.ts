@@ -1,10 +1,10 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { TenantContext, ToolExecutionConfirmationPort } from "@mcp/core";
 import {
-  AuditLogRepository, ToolConfirmationRepository, ToolRepository, type Database, TenantRepository, withTenantContext
+  AuditLogRepository, ToolConfirmationRepository, ToolRepository, type Database, type TenantRepository, withTenantContext
 } from "@mcp/database";
-import { ToolExecutionAuthorizer } from "./tool-execution-authorizer.js";
-import { hashToolArguments, validateToolArguments } from "./tool-input-validator.js";
+import { ToolExecutionAuthorizer } from "./tool-execution-authorizer";
+import { hashToolArguments, validateToolArguments } from "./tool-input-validator";
 
 const CONFIRMATION_TTL_MS = 5 * 60 * 1000;
 
@@ -50,9 +50,10 @@ export class ToolExecutionConfirmationService implements ToolExecutionConfirmati
       const [definition] = await new ToolRepository(tx, context.tenantId)
         .getPublishedExecutionDefinition(name.namespace, name.externalName);
       if (!definition || definition.tool.status !== "published") fail("TOOL_NOT_FOUND_OR_NOT_PUBLISHED", 404);
-      const argumentsValue = validateToolArguments(definition.version.inputSchema, command.arguments);
-      const required = definition.tool.riskLevel === "high" ||
-        definition.version.confirmationPolicy.required === true;
+      const inputSchema = definition.version.inputSchema as Record<string, unknown>;
+      const confirmationPolicy = definition.version.confirmationPolicy as Record<string, unknown>;
+      const argumentsValue = validateToolArguments(inputSchema, command.arguments);
+      const required = definition.tool.riskLevel === "high" || confirmationPolicy.required === true;
       if (!required) fail("TOOL_CONFIRMATION_NOT_REQUIRED", 409);
       return {
         toolId: definition.tool.id,
