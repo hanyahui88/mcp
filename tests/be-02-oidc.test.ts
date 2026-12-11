@@ -84,6 +84,7 @@ test("BE-02 exchanges authorization code with PKCE verifier and validates return
     state: "s".repeat(40), nonce: "expected-nonce", codeVerifier: "v".repeat(64),
     issuedAt: Date.now(), returnTo: "/"
   };
+  const now = Math.floor(Date.now() / 1000);
   let receivedAuthorization = "";
   let receivedVerifier = "";
   const exchangeFetch: typeof fetch = async (input, init) => {
@@ -95,7 +96,7 @@ test("BE-02 exchanges authorization code with PKCE verifier and validates return
     if (url.endsWith("/token")) {
       receivedAuthorization = new Headers(init?.headers).get("authorization") ?? "";
       receivedVerifier = new URLSearchParams(String(init?.body)).get("code_verifier") ?? "";
-      return Response.json({ id_token: makeToken() });
+      return Response.json({ id_token: makeToken({ iat: now, exp: now + 3600 }) });
     }
     return new Response("not found", { status: 404 });
   };
