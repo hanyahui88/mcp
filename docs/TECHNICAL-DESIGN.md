@@ -582,3 +582,15 @@ Web Route Handler 只从 HttpOnly `mcp_session` Cookie 调用 IdentityService �
 请求体、Query、Header、模型参数中的 userId/tenantId/role 均不能覆盖身份上下文。租户切换 Cookie `mcp_tenant_id` 仅保存 UI 选择，不具备授权效力；每个租户资源请求仍需重新验证成员关系和角色。DB 查询必须在同一事务中调用 `withUserContext` 或 `withTenantContext`，使用 SET LOCAL 语义，禁止连接级 SET。
 
 平台角色只用于 SaaS 平台资源管理：Owner 可管理全部平台租户成员并转让 Owner；Admin 可邀请 Member、移除 Member 和撤销邀请；Member 仅有租户成员读取权限。它们不映射、不继承 ERP/CRM/OA 的业务角色。最后一位 Owner 保护依靠 Tenant 行锁和同事务计数/更新，邀请 Token 只保存哈希并要求 OIDC 已验证邮箱匹配。
+
+## BE-07 ToolExecutionService 与 REST 执行边界
+
+`ToolExecutionService` 是 MCP、Web Runtime、Worker 可复用的统一应用服务 Port。调用方必须提供服务端构造的 `TenantContext`；服务在执行时重新检查 Context 有效期、当前租户状态和成员关系，并从 PostgreSQL 读取工具当前 active publication 对应的不可变版本。工具发现结果不构成执行授权。
+
+工具调用名采用 `namespace.externalName`。模型只提交业务 `arguments`、可选幂等键和由可信确认流程签发的确认 Token。参数必须通过已发布版本的受限 JSON Schema；身份、租户、连接、凭证、URL、HTTP Method、Path、Header 等受保护字段拒绝输入。Base URL、Method、Path、连接 ID、超时和响应上限只能来自当前租户的活动连接及已发布版本快照。
+
+REST/OpenAPI 执行由 `RestToolAdapter` 组装 `ConnectorRequest`，网络 I/O 必须经过 SEC-01 `Connector`。凭证由 `CredentialService` 在服务端解析并通过 `ConnectorAuthContext` 注入；明文 Buffer 只在回调期间存在并在结束后清零。个人凭证失效、过期、撤销、绑定缺失或解密失败时 fail-closed，不回退共享凭证。上游 401/403/429/5xx 映射为稳定错误，不回显上游响应正文；成功响应执行敏感字段脱敏。
+
+高风险工具或 `confirmationPolicy.required=true` 的工具必须提供由可信确认 Port 校验并一次性消费的 Token；当前未注入确认实现时默认拒绝。启用幂等策略的工具必须提交幂等键，记录绑定 tenant + tool + version + 参数摘要，重复处理中请求拒绝、已完成请求返回已存结果。写操作不自动重试。
+
+当前 Web API 入口为 `POST /api/v1/tools/execute`，只从 HttpOnly Session Cookie 和服务端租户选择 Cookie 构造上下文；请求体不接受 tenant/user/connection/credential 等身份字段。生产 KMS Adapter、确认 Token 签发流程、MCP Server OAuth principal 到 TenantContext 的网关适配、Worker/Runtime composition 与 Adapter handler 注册仍需单独完成验收；未完成前不得宣称 MCP/Runtime/Worker 已全部接通。
