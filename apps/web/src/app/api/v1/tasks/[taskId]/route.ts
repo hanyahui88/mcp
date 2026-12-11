@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { TaskRepository, withTenantContext } from "@mcp/database";
 import { TenantService } from "@/modules/tenant/tenant-service";
-import { withToolExecutionRuntime } from "@/server/identity";
+import { withTenantRuntime } from "@/server/identity";
 import { getRequestId, requirePlatformSession, tenantErrorResponse } from "@/server/tenant-http";
 
 export const runtime = "nodejs";
@@ -20,7 +20,7 @@ export async function GET(
   if (!tenantId) return NextResponse.json({ error: "TENANT_NOT_SELECTED", requestId }, { status: 404 });
 
   try {
-    return await withToolExecutionRuntime(async ({ identity, tenants, database }) => {
+    return await withTenantRuntime(async ({ identity, tenants, database }) => {
       const session = await requirePlatformSession(request, identity);
       if (!session) return NextResponse.json({ error: "AUTHENTICATION_REQUIRED" }, { status: 401 });
       await new TenantService(tenants).authorize(session, tenantId, requestId);
