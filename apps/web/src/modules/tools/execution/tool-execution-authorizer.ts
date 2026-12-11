@@ -1,7 +1,7 @@
 import { assertTenantContextActive, type TenantContext } from "@mcp/core";
 import type { TenantRepository } from "@mcp/database";
 import type { PlatformSession } from "../../identity/identity-service.js";
-import { TenantAccessError, TenantService } from "../../tenant/tenant-service.js";
+import { TenantAccessError, TenantService } from "../../tenant/tenant-service";
 
 export class ToolExecutionAuthorizationError extends Error {
   constructor(readonly code: string, readonly status: number) {
