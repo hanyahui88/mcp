@@ -32,7 +32,10 @@ export function tenantErrorResponse(error: unknown) {
       OWNER_TRANSFER_TARGET_INVALID: { status: 400, code: "OWNER_TRANSFER_TARGET_INVALID" },
       ALREADY_OWNER: { status: 409, code: "ALREADY_OWNER" },
       TENANT_SLUG_TAKEN: { status: 409, code: "TENANT_SLUG_TAKEN" },
-      TENANT_INVITATION_INVALID: { status: 404, code: "TENANT_INVITATION_INVALID" }
+      TENANT_INVITATION_INVALID: { status: 404, code: "TENANT_INVITATION_INVALID" },
+      TENANT_MEMBERSHIP_REQUIRED: { status: 403, code: "TENANT_MEMBERSHIP_REQUIRED" },
+      AUTHORIZATION_DENIED: { status: 403, code: "AUTHORIZATION_DENIED" },
+      TENANT_INVITATION_PENDING: { status: 409, code: "TENANT_INVITATION_PENDING" }
     };
     const mapped = known[error.message];
     if (mapped) return NextResponse.json({ error: mapped.code }, { status: mapped.status, headers: { "cache-control": "no-store" } });
