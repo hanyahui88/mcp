@@ -6,10 +6,11 @@ import { sql } from "../packages/database/src/index.js";
 import { createDatabase } from "../packages/database/src/client.js";
 import { runMigrations } from "../packages/database/src/migrations.js";
 import { assertTenantExists, assertTenantMemberExists, assertUserExists, inspectIdentityTenantIntegrity, inspectSaasIntegrity } from "../packages/database/src/integrity.js";
-import { withTenantContext, withUserContext } from "../packages/database/src/tenant-context.js";
+import { withTenantContext, withUserContext, withPlatformAdminContext } from "../packages/database/src/tenant-context.js";
 import { TenantRepository } from "../packages/database/src/repositories/tenant-repository.js";
 import { BusinessConnectionRepository } from "../packages/database/src/repositories/business-connection-repository.js";
 import { ToolRepository } from "../packages/database/src/repositories/tool-repository.js";
+import { PlatformAdminRepository } from "../packages/database/src/repositories/platform-admin-repository.js";
 import { TaskRepository, FileRepository, IdempotencyRepository, OutboxRepository, AuditLogRepository, UsageRepository, QuotaRepository } from "../packages/database/src/repositories/operations-repository.js";
 import { ConnectionCredentialRepository, ModelProviderRepository, McpAuthorizationRepository } from "../packages/database/src/repositories/security-repository.js";
 
@@ -80,6 +81,10 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
       "delete from external_identities where issuer = 'https://orphan.example.test'"
     );
 
+    await connection.client.unsafe(
+      `insert into platform_admins (user_id, granted_by, status) values ('${userA}', '${userA}', 'active')`
+    );
+
     await connection.client.unsafe(`create role "${roleName}" NOLOGIN NOSUPERUSER NOBYPASSRLS`);
     await connection.client.unsafe(`grant usage on schema "${schemaName}" to "${roleName}"`);
     await connection.client.unsafe(`grant select, insert, update, delete on all tables in schema "${schemaName}" to "${roleName}"`);
@@ -99,6 +104,91 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
     });
     await concurrentConnection.client.unsafe(`set search_path to "${schemaName}"`);
     await concurrentConnection.client.unsafe(`set role "${roleName}"`);
+
+    // BE-06：平台管理员身份必须来自受控表记录，普通租户成员不能自行提升。
+    const platformAdmins = new PlatformAdminRepository(connection.db);
+    assert.equal(await platformAdmins.isActive(userA), true);
+    assert.equal(await platformAdmins.isActive(userB), false);
+
+    const platformToolId = randomUUID();
+    const platformVersion = await withPlatformAdminContext(connection.db, userA, async (tx) => {
+      const repository = new ToolRepository(tx, "");
+      const [tool] = await repository.createPlatformTool({
+        id: platformToolId, namespace: "platform-core", internalName: "health_check",
+        externalName: "health_check", description: "Platform health check", riskLevel: "low", createdBy: userA
+      });
+      assert.ok(tool);
+      return repository.createVersion(platformToolId, "platform", userA, {
+        inputSchema: { type: "object", properties: {}, additionalProperties: false },
+        executionConfig: {}, responseMapping: null, confirmationPolicy: {}, idempotencyPolicy: {}
+      });
+    });
+    assert.equal(platformVersion.version, 1);
+    await withPlatformAdminContext(connection.db, userA, async (tx) => {
+      await new ToolRepository(tx, "").publish(platformToolId, platformVersion.id, "platform", userA);
+    });
+
+    // 非管理员即使调用平台上下文 helper，也无法绕过 platform_admins RLS 授权。
+    await assert.rejects(
+      withPlatformAdminContext(connection.db, userB, async (tx) =>
+        new ToolRepository(tx, "").createPlatformTool({
+          id: randomUUID(), namespace: "forbidden-platform", internalName: "forbidden",
+          externalName: "forbidden", description: "", riskLevel: "low", createdBy: userB
+        })
+      ),
+      (error: unknown) => {
+        const postgresError = error as { code?: string; cause?: { code?: string } };
+        return postgresError.code === "42501" || postgresError.cause?.code === "42501";
+      }
+    );
+
+    // Tenant 上下文不能创建平台工具；平台工具只对租户可读，不可由租户修改。
+    await assert.rejects(
+      withTenantContext(connection.db, tenantA, async (tx) =>
+        new ToolRepository(tx, tenantA).createPlatformTool({
+          id: randomUUID(), namespace: "tenant-forbidden-platform", internalName: "forbidden",
+          externalName: "forbidden", description: "", riskLevel: "low", createdBy: userA
+        })
+      ),
+      (error: unknown) => {
+        const postgresError = error as { code?: string; cause?: { code?: string } };
+        return postgresError.code === "42501" || postgresError.cause?.code === "42501";
+      }
+    );
+
+    // 租户只能发现平台工具与本租户已发布工具；草稿、其他租户和禁用工具均不可发现。
+    const tenantToolId = randomUUID();
+    const tenantVersion = await withTenantContext(connection.db, tenantA, async (tx) => {
+      const repository = new ToolRepository(tx, tenantA);
+      const [tool] = await repository.createTenantTool({
+        id: tenantToolId, namespace: "tenant-a", internalName: "tenant_lookup",
+        externalName: "tenant_lookup", description: "Tenant A lookup", riskLevel: "low",
+        connectionId: null, createdBy: userA
+      });
+      assert.ok(tool);
+      return repository.createVersion(tenantToolId, "tenant", userA, {
+        inputSchema: { type: "object", properties: {}, additionalProperties: false },
+        executionConfig: {}, responseMapping: null, confirmationPolicy: {}, idempotencyPolicy: {}
+      });
+    });
+    await withTenantContext(connection.db, tenantA, async (tx) => {
+      await new ToolRepository(tx, tenantA).publish(tenantToolId, tenantVersion.id, "tenant", userA);
+    });
+    const discoveredA = await withTenantContext(connection.db, tenantA, async (tx) =>
+      new ToolRepository(tx, tenantA).listDiscoverable()
+    );
+    assert.deepEqual(discoveredA.map((item) => item.id).sort(), [platformToolId, tenantToolId].sort());
+    const discoveredB = await withTenantContext(connection.db, tenantB, async (tx) =>
+      new ToolRepository(tx, tenantB).listDiscoverable()
+    );
+    assert.deepEqual(discoveredB.map((item) => item.id), [platformToolId]);
+    await withTenantContext(connection.db, tenantA, async (tx) => {
+      await new ToolRepository(tx, tenantA).changeStatus(tenantToolId, "tenant", "disabled");
+    });
+    const afterDisable = await withTenantContext(connection.db, tenantA, async (tx) =>
+      new ToolRepository(tx, tenantA).listDiscoverable()
+    );
+    assert.deepEqual(afterDisable.map((item) => item.id), [platformToolId]);
 
     // BE-03：应用角色可以在用户上下文中创建租户，并在同一事务自动建立首位 Owner。
     const tenantRepository = new TenantRepository(connection.db);
