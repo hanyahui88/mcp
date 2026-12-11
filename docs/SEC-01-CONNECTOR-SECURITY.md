@@ -90,3 +90,9 @@ tests/sec-01-connector.test.ts 覆盖公网/私网 IP 分类、IPv4/IPv6 特殊�
 - BE-07 REST Tool 执行与 OpenAPI/Adapter 外部请求必须调用同一 Connector，不得绕过。
 - TASK-02 接入 Redis 后，替换或补充跨实例共享限流。
 - 生产部署需评估 egress 防火墙/DNS 策略作为额外纵深防御。
+
+## 10. BE-07 工具执行接入状态
+
+BE-07 的 `RestToolAdapter` 只构造 `ConnectorRequest` 并调用 Connector Port，不持有 HTTP Transport，不使用 fetch/axios。Base URL 从当前租户 active BusinessConnection 读取；Path 来自当前发布版本，并拒绝绝对 URL、查询/Fragment、反斜杠、dot-segment 和编码路径分隔符。模型参数只用于 Schema 校验后的路径占位符/查询/JSON Body。
+
+凭证 Header 通过 Connector 的独立可信 `ConnectorAuthContext` 传入，不与普通请求 Header 合并；Connector 继续执行 DNS/IP 检查、socket pinning、重定向复检、Header 白名单、租户限流、并发、超时和响应大小限制。当前 Adapter 类型尚无业务 handler 注册机制，未注册时拒绝执行；禁止业务 Adapter 自行使用网络 SDK 绕过 Connector。
