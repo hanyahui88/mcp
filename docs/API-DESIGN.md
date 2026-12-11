@@ -682,4 +682,10 @@ HTTP 422：
 
 执行服务消费 Token 时核对 tenant/user/tool/version/argumentsHash，并在 PostgreSQL 行锁事务内原子迁移 `issued → consumed`。重复消费、并发重放、参数或版本变化、跨租户/用户使用及过期均拒绝。挑战表启用并强制 RLS。
 
-当前端点为 Web Session 入口。MCP Server OAuth Token 到 TenantContext 的服务端映射及内部网关转发尚未完成，不能将此端点描述为已开放给 MCP Server 的 bearer-token API。
+当前 `POST /api/v1/tools/execute` 仍为 Web Session 入口。MCP Server 使用独立的 HMAC 内部网关完成 OAuth principal 到 TenantContext 的映射；不得把 OAuth Bearer Token 转发给 Web。
+
+**POST /api/internal/mcp/resolve-context**：仅供 MCP Server 调用的内部身份解析接口，不是公网用户 API。请求必须包含 `x-mcp-internal-timestamp`（Unix 秒）、`x-mcp-internal-nonce`（随机 Base64URL）和 `x-mcp-internal-signature`（HMAC-SHA256 Hex）。签名原文为 `timestamp + "\\n" + nonce + "\\nPOST\\n/api/internal/mcp/resolve-context\\nSHA256(rawBody)`；时间偏差最多 60 秒，Nonce 通过 PostgreSQL 唯一摘要原子消费并启用强制 RLS，重复请求拒绝。
+
+请求 JSON 字段：`issuer`、`subject`、`clientId`、`tokenId`（JWT jti）、`audience[]`、`scopes[]`、`expiresAt`（Unix 秒）、`requiredScopes[]`。不接受 `tenantId` 或 `userId`。Web 重新检查配置的 Issuer/Resource、已有 issuer+subject 用户映射、授权记录中的 jti SHA-256、Client ID、授权撤销/到期、授权 Scope、Client 状态，并重新查询当前租户成员关系和租户状态。租户 ID 只能从有效 OAuth 授权记录读取。
+
+成功响应返回最小化 `context`（tenantId、userId、issuer、platformSubject、scopes、requestId、expiresAt）及成员角色；所有响应 `Cache-Control: no-store`。失败返回稳定错误码，绝不回显 Token、签名或数据库细节。HMAC Secret 必须至少 32 字节；生产内部 URL 必须 HTTPS。
