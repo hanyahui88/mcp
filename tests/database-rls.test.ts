@@ -209,33 +209,33 @@ test("PostgreSQL tenant RLS denies cross-tenant access and clears pooled context
     );
 
     // 租户只能发现平台工具与本租户已发布工具；草稿、其他租户和禁用工具均不可发现。
-    const tenantToolId = randomUUID();
+    const registryTenantToolId = randomUUID();
     const tenantVersion = await withTenantContext(connection.db, tenantA, async (tx) => {
       const repository = new ToolRepository(tx, tenantA);
       const [tool] = await repository.createTenantTool({
-        id: tenantToolId, namespace: "tenant-a", internalName: "tenant_lookup",
+        id: registryTenantToolId, namespace: "tenant-a", internalName: "tenant_lookup",
         externalName: "tenant_lookup", description: "Tenant A lookup", riskLevel: "low",
         connectionId: null, createdBy: userA
       });
       assert.ok(tool);
-      return repository.createVersion(tenantToolId, "tenant", userA, {
+      return repository.createVersion(registryTenantToolId, "tenant", userA, {
         inputSchema: { type: "object", properties: {}, additionalProperties: false },
         executionConfig: {}, responseMapping: null, confirmationPolicy: {}, idempotencyPolicy: {}
       });
     });
     await withTenantContext(connection.db, tenantA, async (tx) => {
-      await new ToolRepository(tx, tenantA).publish(tenantToolId, tenantVersion.id, "tenant", userA);
+      await new ToolRepository(tx, tenantA).publish(registryTenantToolId, tenantVersion.id, "tenant", userA);
     });
     const discoveredA = await withTenantContext(connection.db, tenantA, async (tx) =>
       new ToolRepository(tx, tenantA).listDiscoverable()
     );
-    assert.deepEqual(discoveredA.map((item) => item.id).sort(), [platformToolId, tenantToolId].sort());
+    assert.deepEqual(discoveredA.map((item) => item.id).sort(), [platformToolId, registryTenantToolId].sort());
     const discoveredB = await withTenantContext(connection.db, tenantB, async (tx) =>
       new ToolRepository(tx, tenantB).listDiscoverable()
     );
     assert.deepEqual(discoveredB.map((item) => item.id), [platformToolId]);
     await withTenantContext(connection.db, tenantA, async (tx) => {
-      await new ToolRepository(tx, tenantA).changeStatus(tenantToolId, "tenant", "disabled");
+      await new ToolRepository(tx, tenantA).changeStatus(registryTenantToolId, "tenant", "disabled");
     });
     const afterDisable = await withTenantContext(connection.db, tenantA, async (tx) =>
       new ToolRepository(tx, tenantA).listDiscoverable()
