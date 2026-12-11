@@ -1,4 +1,4 @@
-import { createDatabase, IdentityRepository, TenantRepository, UserSessionRepository } from "@mcp/database";
+import { createDatabase, IdentityRepository, McpPrincipalRepository, TenantRepository, UserSessionRepository } from "@mcp/database";
 import { IdentityService } from "@/modules/identity/identity-service";
 import { OidcProviderAdapter, parseOidcConfig } from "@/modules/identity/oidc-provider";
 import { ConnectionService } from "@/modules/connections/connection-service";
@@ -55,7 +55,7 @@ export async function withIdentityRuntime<T>(
 
 /** 身份与租户应用服务共享已初始化的数据库，不向 Route Handler 暴露裸数据库连接。 */
 export async function withTenantRuntime<T>(
-  fn: (runtime: OidcRuntime & { identity: IdentityService; tenants: TenantRepository }) => Promise<T>
+  fn: (runtime: OidcRuntime & { identity: IdentityService; tenants: TenantRepository; mcpPrincipals: McpPrincipalRepository }) => Promise<T>
 ): Promise<T> {
   const { oidc, config } = getOidcRuntime();
   const db = getDatabase();
@@ -63,7 +63,8 @@ export async function withTenantRuntime<T>(
     oidc,
     config,
     identity: new IdentityService(new IdentityRepository(db), new UserSessionRepository(db), config),
-    tenants: new TenantRepository(db)
+    tenants: new TenantRepository(db),
+    mcpPrincipals: new McpPrincipalRepository(databaseConnection!.db)
   });
 }
 
