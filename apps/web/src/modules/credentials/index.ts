@@ -12,3 +12,6 @@ export type { CredentialCandidate, CredentialFallbackPolicy } from "./credential
 export { ProviderCredentialService } from "./provider-credential-service.js";
 export type { ProviderCredentialValidationPort } from "./provider-credential-service.js";
 export { ConnectorCredentialValidator, buildCredentialAuthContext } from "./connector-credential-validator.js";
+
+export { OpenBaoTransitAdapter, OpenBaoConfigurationError, parseOpenBaoTransitConfig, createConfiguredKeyEncryption } from "./openbao-transit-adapter.js";
+export type { OpenBaoTransitConfig, OpenBaoTransitKeyInfo } from "./openbao-transit-adapter.js";
