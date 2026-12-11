@@ -144,6 +144,39 @@ CREATE POLICY tool_publications_platform_admin_write ON tool_publications FOR AL
     )
   );
 --> statement-breakpoint
+-- 普通租户只读取当前已发布的平台版本与发布记录；平台管理员仍可读取完整历史。
+DROP POLICY tool_versions_visible ON tool_versions;
+--> statement-breakpoint
+CREATE POLICY tool_versions_visible ON tool_versions FOR SELECT USING (
+  EXISTS (
+    SELECT 1 FROM tools t
+    WHERE t.id=tool_versions.tool_id
+      AND (
+        (t.owner_scope='tenant' AND t.tenant_id=NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
+        OR (
+          t.owner_scope='platform' AND t.status='published'
+          AND EXISTS (
+            SELECT 1 FROM tool_publications p
+            WHERE p.tool_version_id=tool_versions.id AND p.revoked_at IS NULL
+          )
+        )
+      )
+  )
+);
+--> statement-breakpoint
+DROP POLICY tool_publications_visible ON tool_publications;
+--> statement-breakpoint
+CREATE POLICY tool_publications_visible ON tool_publications FOR SELECT USING (
+  EXISTS (
+    SELECT 1 FROM tools t
+    WHERE t.id=tool_publications.tool_id
+      AND (
+        (t.owner_scope='tenant' AND t.tenant_id=NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
+        OR (t.owner_scope='platform' AND t.status='published' AND tool_publications.revoked_at IS NULL)
+      )
+  )
+);
+--> statement-breakpoint
 -- 同一工具仅允许一个未撤销发布；历史发布可再次发布为新的记录。
 DROP INDEX tool_publications_tool_version_uidx;
 --> statement-breakpoint
