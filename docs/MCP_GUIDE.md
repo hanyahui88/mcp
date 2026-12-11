@@ -200,3 +200,12 @@ Web 登录入口位于 `/api/auth/login`，回调为 `/api/auth/callback`，会�
 - Web Tool Action 每次调用均校验 HMAC、60 秒时间窗口、一次性 PostgreSQL Nonce、OAuth 授权 ID/client 状态/撤销/过期和当前租户成员状态，然后构造新的 TenantContext 并调用共享 `ToolExecutionService` 或 `ToolExecutionConfirmationService`。
 - 高风险 Token 由独立批准工具返回一次，随后通过签名内部请求原样传给 Web 执行服务；Web 执行服务仍按 tenant/user/tool/version/argumentsHash 行锁并一次性消费。MCP 层不自行判断确认有效性。
 - BullMQ consumer 已接入 Worker runtime composition，但 lockfile 同步、任务生产端/Outbox、主动取消信号传播以及真实 Redis/PostgreSQL 并发集成仍未完成；因此本阶段仍为待验证，不得标记 BE-07 验收完成。
+
+### 异步 SaaS 工具执行
+
+- Web Session 可调用 `POST /api/v1/tasks/tool-execution` 创建异步任务，必须提供 idempotencyKey；任务、幂等记录和 Outbox 事件在同一 PostgreSQL 租户事务提交。
+- Outbox Relay 使用独立 `OUTBOX_DATABASE_URL` 账号扫描跨租户 Outbox。该账号只能访问 `outbox_events`，需要 DBA 按最小权限创建；不得复用业务数据库账号。
+- Redis/BullMQ 仅接收 taskId 和 tenantId。Worker 再从 PostgreSQL 的租户 RLS 任务行读取 command/context；凭证、Bearer Token 和确认 Token 不会进入队列。
+- GET `/api/v1/tasks/{taskId}` 查询创建者任务状态；POST `/api/v1/tasks/{taskId}/cancel` 请求取消。Worker 轮询 PostgreSQL 任务状态并把 AbortSignal 贯穿 Connector；取消无法撤销已完成的上游副作用。
+- 异步高风险工具（riskLevel=high 或 confirmationPolicy.required=true）当前 fail-closed，不允许排队；需使用在线 Elicitation/确认 Token 执行。
+- ToolAdapterRegistry 已注册 `rest-http`，Adapter 仍通过 SEC-01 Connector 进行 DNS/SSRF/重定向/超时/响应大小约束；未知 adapterKey 拒绝执行。
