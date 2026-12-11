@@ -23,12 +23,15 @@ function connection(redisUrl: string) {
   };
 }
 
-function taskIdFromPayload(payload: unknown): string | null {
+function taskReferenceFromPayload(payload: unknown): { taskId: string; attemptNumber: number } | null {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
-  const taskId = (payload as Record<string, unknown>).taskId;
+  const value = payload as Record<string, unknown>;
+  const taskId = value.taskId;
+  const attemptNumber = value.attemptNumber ?? 1;
   return typeof taskId === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(taskId)
-    ? taskId : null;
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(taskId) &&
+    Number.isSafeInteger(attemptNumber) && Number(attemptNumber) > 0
+    ? { taskId, attemptNumber: Number(attemptNumber) } : null;
 }
 
 /**
@@ -80,8 +83,8 @@ export async function startOutboxDispatcher(options: {
     });
     if (!event) return false;
 
-    const taskId = event.eventType === "tool.execute" ? taskIdFromPayload(event.payload) : null;
-    if (!taskId) {
+    const taskReference = event.eventType === "tool.execute" ? taskReferenceFromPayload(event.payload) : null;
+    if (!taskReference) {
       await outboxDatabase.db.update(outboxEvents).set({
         status: "dead", lastError: "OUTBOX_EVENT_UNSUPPORTED_OR_INVALID"
       }).where(eq(outboxEvents.id, event.id));
@@ -89,12 +92,14 @@ export async function startOutboxDispatcher(options: {
     }
 
     try {
-      // taskId 是 BullMQ jobId，重复投递不会生成第二个逻辑任务。
+      // 每次任务尝试有稳定 jobId；同一 Outbox 重复投递不会重复执行，安全恢复可创建下一代 job。
+      const { taskId, attemptNumber } = taskReference;
       await queue.add("execute", {
         taskId,
-        tenantId: event.tenantId
+        tenantId: event.tenantId,
+        attemptNumber
       }, {
-        jobId: `task-${taskId}`,
+        jobId: attemptNumber === 1 ? `task-${taskId}` : `task-${taskId}-attempt-${attemptNumber}`,
         attempts: 1,
         removeOnComplete: false,
         removeOnFail: false
