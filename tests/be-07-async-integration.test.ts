@@ -6,6 +6,7 @@ const workersRequire = createRequire(new URL("../workers/package.json", import.m
 const { Queue, Worker } = workersRequire("bullmq");
 import { startOutboxDispatcher } from "../workers/src/outbox-dispatcher.js";
 import { TOOL_EXECUTION_QUEUE } from "../workers/src/tool-execution-consumer.js";
+import { reclaimStaleToolExecutionTasks } from "../workers/src/stale-task-reclaimer.js";
 const { and, eq } = workersRequire("drizzle-orm");
 import { createDatabase, idempotencyRecords, outboxEvents, tasks, taskAttempts, TaskRepository, withTenantContext } from "../packages/database/src/index.js";
 import { createTenantContext } from "../packages/core/src/tenant-context.js";
@@ -229,6 +230,103 @@ test("BE-07 integration: worker crash after upstream boundary is durably marked 
     assert.equal(attempt?.status, "running");
   } finally {
     await withTenantContext(database.db, tenantId, async (tx) => {
+      await tx.delete(taskAttempts).where(and(eq(taskAttempts.id, attemptId), eq(taskAttempts.tenantId, tenantId)));
+      await tx.delete(tasks).where(and(eq(tasks.id, taskId), eq(tasks.tenantId, tenantId)));
+    });
+    await database.close();
+  }
+});
+
+test("BE-07 integration: stale pre-execution task is safely requeued once under concurrent reclaimers", {
+  skip: !databaseUrl
+}, async () => {
+  const database = createDatabase({ ...process.env, DATABASE_URL: databaseUrl! });
+  const tenantId = randomUUID();
+  const taskId = randomUUID();
+  const attemptId = randomUUID();
+  const staleStartedAt = new Date(Date.now() - 10 * 60_000);
+  try {
+    await withTenantContext(database.db, tenantId, async (tx) => {
+      await tx.insert(tasks).values({
+        id: taskId, tenantId, createdBy: randomUUID(), toolId: randomUUID(),
+        toolVersionId: randomUUID(), status: "running", input: { fixture: true },
+        startedAt: staleStartedAt
+      });
+      await tx.insert(taskAttempts).values({
+        id: attemptId, tenantId, taskId, attemptNumber: 1,
+        workerId: "be07-stale-worker", status: "running",
+        startedAt: staleStartedAt, executionStartedAt: null
+      });
+    });
+
+    const results = await Promise.all([
+      reclaimStaleToolExecutionTasks({ tenantId, databaseUrl: databaseUrl!, staleBefore: new Date() }),
+      reclaimStaleToolExecutionTasks({ tenantId, databaseUrl: databaseUrl!, staleBefore: new Date() })
+    ]);
+    assert.equal(results.reduce((sum, result) => sum + result.requeued, 0), 1);
+    assert.equal(results.reduce((sum, result) => sum + result.interrupted, 0), 0);
+
+    const [task] = await withTenantContext(database.db, tenantId, (tx) =>
+      tx.select().from(tasks).where(eq(tasks.id, taskId)));
+    const [attempt] = await withTenantContext(database.db, tenantId, (tx) =>
+      tx.select().from(taskAttempts).where(eq(taskAttempts.id, attemptId)));
+    const events = await withTenantContext(database.db, tenantId, (tx) =>
+      tx.select().from(outboxEvents).where(and(eq(outboxEvents.tenantId, tenantId), eq(outboxEvents.aggregateId, taskId))));
+    assert.equal(task?.status, "queued");
+    assert.equal(attempt?.status, "interrupted");
+    assert.equal(attempt?.errorCode, "WORKER_CRASH_BEFORE_EXECUTION");
+    assert.equal(events.length, 1, "reclaimers must create exactly one durable Outbox event");
+    assert.deepEqual(events[0]?.payload, { taskId, attemptNumber: 2 });
+  } finally {
+    await withTenantContext(database.db, tenantId, async (tx) => {
+      await tx.delete(outboxEvents).where(and(eq(outboxEvents.tenantId, tenantId), eq(outboxEvents.aggregateId, taskId)));
+      await tx.delete(taskAttempts).where(and(eq(taskAttempts.id, attemptId), eq(taskAttempts.tenantId, tenantId)));
+      await tx.delete(tasks).where(and(eq(tasks.id, taskId), eq(tasks.tenantId, tenantId)));
+    });
+    await database.close();
+  }
+});
+
+test("BE-07 integration: stale task after execution boundary is interrupted without replay", {
+  skip: !databaseUrl
+}, async () => {
+  const database = createDatabase({ ...process.env, DATABASE_URL: databaseUrl! });
+  const tenantId = randomUUID();
+  const taskId = randomUUID();
+  const attemptId = randomUUID();
+  const staleStartedAt = new Date(Date.now() - 10 * 60_000);
+  try {
+    await withTenantContext(database.db, tenantId, async (tx) => {
+      await tx.insert(tasks).values({
+        id: taskId, tenantId, createdBy: randomUUID(), toolId: randomUUID(),
+        toolVersionId: randomUUID(), status: "running", input: { fixture: true },
+        startedAt: staleStartedAt
+      });
+      await tx.insert(taskAttempts).values({
+        id: attemptId, tenantId, taskId, attemptNumber: 1,
+        workerId: "be07-ambiguous-worker", status: "running",
+        startedAt: staleStartedAt, executionStartedAt: staleStartedAt
+      });
+    });
+
+    const result = await reclaimStaleToolExecutionTasks({
+      tenantId, databaseUrl: databaseUrl!, staleBefore: new Date()
+    });
+    assert.deepEqual(result, { scanned: 1, requeued: 0, interrupted: 1 });
+    const [task] = await withTenantContext(database.db, tenantId, (tx) =>
+      tx.select().from(tasks).where(eq(tasks.id, taskId)));
+    const [attempt] = await withTenantContext(database.db, tenantId, (tx) =>
+      tx.select().from(taskAttempts).where(eq(taskAttempts.id, attemptId)));
+    const events = await withTenantContext(database.db, tenantId, (tx) =>
+      tx.select().from(outboxEvents).where(and(eq(outboxEvents.tenantId, tenantId), eq(outboxEvents.aggregateId, taskId))));
+    assert.equal(task?.status, "interrupted");
+    assert.equal(task?.errorCode, "TOOL_EXECUTION_OUTCOME_UNKNOWN");
+    assert.equal(attempt?.status, "interrupted");
+    assert.equal(attempt?.errorCode, "WORKER_CRASH_OUTCOME_UNKNOWN");
+    assert.equal(events.length, 0, "ambiguous upstream outcomes must never be auto-replayed");
+  } finally {
+    await withTenantContext(database.db, tenantId, async (tx) => {
+      await tx.delete(outboxEvents).where(and(eq(outboxEvents.tenantId, tenantId), eq(outboxEvents.aggregateId, taskId)));
       await tx.delete(taskAttempts).where(and(eq(taskAttempts.id, attemptId), eq(taskAttempts.tenantId, tenantId)));
       await tx.delete(tasks).where(and(eq(tasks.id, taskId), eq(tasks.tenantId, tenantId)));
     });
