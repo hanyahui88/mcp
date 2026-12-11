@@ -158,8 +158,7 @@ const mcpOAuthMiddleware: express.RequestHandler = config.mcpOAuth
     resolveTenantContext: config.internalGateway
       ? createInternalTenantContextResolver({
         webApiUrl: config.internalGateway.webApiUrl,
-        hmacSecret: config.internalGateway.hmacSecret,
-        resourceAudience: config.mcpOAuth.resourceUrl
+        hmacSecret: config.internalGateway.hmacSecret
       })
       : undefined,
     resourceMetadataUrl: new URL(
