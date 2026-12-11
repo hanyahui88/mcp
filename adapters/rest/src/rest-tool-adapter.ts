@@ -50,7 +50,7 @@ export class RestToolAdapter {
       if (!Object.hasOwn(input.arguments, key)) throw new RestToolAdapterError("TOOL_PATH_PARAMETER_MISSING");
       const value = input.arguments[key];
       if ((typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") ||
-          String(value) === "." || String(value) === ".." || String(value).includes("\\")) {
+          String(value) === "." || String(value) === ".." || String(value).includes("\\") || String(value).includes("%")) {
         throw new RestToolAdapterError("TOOL_PATH_PARAMETER_INVALID");
       }
       consumed.add(key);
