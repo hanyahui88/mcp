@@ -172,8 +172,8 @@ export class OpenBaoTransitAdapter implements KeyEncryptionPort {
         data.deletion_allowed !== false || data.exportable !== false ||
         data.allow_plaintext_backup !== false ||
         !Number.isSafeInteger(latestVersion) || !latestVersion ||
-        !versions.includes(latestVersion) ||
-        !Number.isSafeInteger(minDecryptionVersion) || minDecryptionVersion! > 1) {
+        !versions.includes(latestVersion) || !versions.includes(1) ||
+        !Number.isSafeInteger(minDecryptionVersion) || minDecryptionVersion! < 0 || minDecryptionVersion! > 1) {
       throw new CredentialEncryptionError("KEY_UNAVAILABLE");
     }
     return {
