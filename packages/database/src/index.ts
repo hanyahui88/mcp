@@ -19,3 +19,5 @@ export type { OrphanReferenceCount } from "./integrity.js";
 export { BusinessConnectionRepository, ToolRepository, TaskRepository, FileRepository, IdempotencyRepository, OutboxRepository, AuditLogRepository, UsageRepository, QuotaRepository, ToolConfirmationRepository, ConnectionCredentialRepository, ModelProviderRepository, McpAuthorizationRepository, McpPrincipalRepository, IdentityRepository, UserSessionRepository, PlatformAdminRepository, TenantRepository } from "./repositories/index.js";
 export type { VerifiedOidcIdentity, ResolvedPlatformUser } from "./repositories/identity-repository.js";
 export type { TenantMembership } from "./repositories/tenant-repository.js";
+
+export { tasks, taskAttempts, idempotencyRecords, outboxEvents } from "./schema/operations.js";
