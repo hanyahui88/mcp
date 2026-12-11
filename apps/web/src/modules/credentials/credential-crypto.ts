@@ -162,3 +162,33 @@ export class LocalDevelopmentKeyEncryption implements KeyEncryptionPort {
     }
   }
 }
+
+/** 仅重新包装 DEK，不解密业务凭证正文；用于 KMS 主密钥轮换。 */
+export async function rewrapCredentialDataKey(
+  encryptedDek: Buffer,
+  kmsKeyId: string,
+  keyVersion: string,
+  context: CredentialKeyContext,
+  currentKeyEncryption: KeyEncryptionPort,
+  nextKeyEncryption: KeyEncryptionPort
+): Promise<WrappedDataKey> {
+  let dek: Buffer;
+  try {
+    dek = await currentKeyEncryption.unwrapKey({ encryptedDek, kmsKeyId, keyVersion }, context);
+  } catch {
+    throw new CredentialEncryptionError("KEY_UNAVAILABLE");
+  }
+  try {
+    assertKey(dek);
+    const wrapped = await nextKeyEncryption.wrapKey(dek, context);
+    if (!wrapped.encryptedDek.length || !wrapped.kmsKeyId || !wrapped.keyVersion) {
+      throw new CredentialEncryptionError("KEY_UNAVAILABLE");
+    }
+    return wrapped;
+  } catch (error) {
+    if (error instanceof CredentialEncryptionError) throw error;
+    throw new CredentialEncryptionError("KEY_UNAVAILABLE");
+  } finally {
+    dek.fill(0);
+  }
+}
