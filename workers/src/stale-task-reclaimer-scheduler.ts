@@ -26,6 +26,13 @@ export interface StaleTaskReclaimerSweepOptions {
   tenantPageSize?: number;
   tenantConcurrency?: number;
   taskLimitPerTenant?: number;
+  /** 仅用于确定性测试；生产默认调用正式的 TenantContext 回收器。 */
+  reclaimTenant?: (input: {
+    tenantId: string;
+    staleBefore: Date;
+    limit: number;
+    database: DatabaseConnection;
+  }) => Promise<{ scanned: number; requeued: number; interrupted: number }>;
 }
 
 /** 扫描活跃租户并在每个租户独立建立 TenantContext；目录账号不触碰任务表。 */
@@ -51,6 +58,7 @@ export async function runStaleTaskReclaimerSweep(options: StaleTaskReclaimerSwee
     failedTenants: 0
   };
   let cursor: string | undefined;
+  const reclaimTenant = options.reclaimTenant ?? reclaimStaleToolExecutionTasks;
 
   while (true) {
     const predicates = [eq(tenants.status, "active")];
@@ -71,7 +79,7 @@ export async function runStaleTaskReclaimerSweep(options: StaleTaskReclaimerSwee
         const tenantId = page[index]!.id;
         totals.tenantsScanned += 1;
         try {
-          const result = await reclaimStaleToolExecutionTasks({
+          const result = await reclaimTenant({
             tenantId,
             staleBefore: options.staleBefore,
             limit: taskLimitPerTenant,
