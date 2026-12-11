@@ -178,11 +178,11 @@ async function processToolExecutionJob(
   })();
 
   logger.info("tool execution task started", {
-    taskId, jobId: job.id, tenantId, userId: context.userId, toolName: parsed.data.toolName
+    taskId, jobId: job.id, tenantId, userId: context.userId, toolName: parsed.toolName
   });
 
   try {
-    const result = await runtime.toolExecution.execute(context, parsed.data, { signal: controller.signal });
+    const result = await runtime.toolExecution.execute(context, parsed, { signal: controller.signal });
     monitorStopped = true;
     await cancellationMonitor;
     const cancellationReason = controller.signal.reason;
