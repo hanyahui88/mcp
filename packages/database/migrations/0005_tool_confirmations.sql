@@ -37,7 +37,7 @@ COMMENT ON COLUMN tool_confirmation_challenges.arguments_hash IS '规范化工�
 --> statement-breakpoint
 COMMENT ON COLUMN tool_confirmation_challenges.token_hash IS '一次性确认 Token 的 SHA-256 摘要；绝不保存 Token 明文。';
 --> statement-breakpoint
-COMMENT ON COLUMN tool_confirmation_challenges.status IS '挑战状态；pending / issued / consumed / expired；仅允许单向迁移。';
+COMMENT ON COLUMN tool_confirmation_challenges.status IS '挑战状态；pending / issued / consumed；过期由 expires_at 判定，状态只允许单向迁移。';
 --> statement-breakpoint
 COMMENT ON COLUMN tool_confirmation_challenges.expires_at IS '确认挑战过期时间；带时区时间戳；默认五分钟有效。';
 --> statement-breakpoint
