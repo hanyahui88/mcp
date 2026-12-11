@@ -555,3 +555,12 @@ Auth0 仅作为托管 SaaS PoC 候选，不等于生产身份平台最终批准�
 MCP Server 在启用 `MCP_AUTH_ISSUER_URL` 与 `MCP_AUTH_RESOURCE_URL` 两项配置后强制验证 Bearer Access Token，并发布 RFC 9728 Protected Resource Metadata。两项配置必须同时存在；均未配置时保留本地旧开发行为。工具发现要求 `tools:read`，工具执行要求 `tools:call`。认证层不得记录 Token、Authorization Header、Claims 或 Token 派生信息。
 
 当前适配仅覆盖 JWT 签名、Issuer、Audience、exp/nbf、JWKS 缓存/轮换和工具 Scope；在线 Introspection/即时撤销、Refresh Token Rotation、CIMD 实际声明及客户端真实互操作仍需 PoC 验证。MCP-01 负责后续完整网关/内部 API 转发，不得把本阶段的资源认证中间件误认为完整 MCP SaaS 网关。
+
+
+## BE-03 TenantContext 构造与租户成员授权
+
+Web Route Handler 只从 HttpOnly `mcp_session` Cookie 调用 IdentityService 取得当前平台用户；`TenantContextFactory` 再以该 userId 和路径中的 tenantId 调用 TenantRepository，实时确认租户 active、成员关系 active，并从数据库读取当前角色。随后使用 BE-01 的 `createTenantContext` 创建不可变上下文，issuer/subject 来自服务端 Session，requestId 由服务端生成或严格校验，expiresAt 不晚于 Session 到期时间。
+
+请求体、Query、Header、模型参数中的 userId/tenantId/role 均不能覆盖身份上下文。租户切换 Cookie `mcp_tenant_id` 仅保存 UI 选择，不具备授权效力；每个租户资源请求仍需重新验证成员关系和角色。DB 查询必须在同一事务中调用 `withUserContext` 或 `withTenantContext`，使用 SET LOCAL 语义，禁止连接级 SET。
+
+平台角色只用于 SaaS 平台资源管理：Owner 可管理全部平台租户成员并转让 Owner；Admin 可邀请 Member、移除 Member 和撤销邀请；Member 仅有租户成员读取权限。它们不映射、不继承 ERP/CRM/OA 的业务角色。最后一位 Owner 保护依靠 Tenant 行锁和同事务计数/更新，邀请 Token 只保存哈希并要求 OIDC 已验证邮箱匹配。
