@@ -3,7 +3,7 @@
  * Worker 常规数据库账号保留 RLS；全租户 Outbox 扫描只使用列权限受限的专用账号。
  */
 import { pathToFileURL } from "node:url";
-import { createDatabase, OutboxDispatchRepository, type DatabaseConnection } from "@mcp/database";
+import { createDatabase, OutboxDispatchRepository, TaskRepository, withTenantContext, type DatabaseConnection } from "@mcp/database";
 import {
   BullMqQueueConsumer,
   BullMqQueuePublisher,
@@ -19,6 +19,8 @@ import {
 } from "./internal-api/task-execution-client.js";
 import { createToolExecutionTaskProcessor } from "./processors/tool-execution.js";
 import { logWorkerStartup } from "./bootstrap.js";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export interface WorkerRuntime {
   readonly close: () => Promise<void>;
@@ -67,7 +69,15 @@ export async function startWorker(
       pollIntervalMs, batchSize, leaseMs,
       onError: (error) => logger.error("outbox dispatcher error", {
         errorName: error instanceof Error ? error.name : "unknown"
-      })
+      }),
+      onDeadEvent: async (event) => {
+        if (event.aggregateType !== "task" || !UUID.test(event.aggregateId)) return;
+        await withTenantContext(database, event.tenantId, (tx) =>
+          new TaskRepository(tx, event.tenantId).failQueued(event.aggregateId, {
+            code: "TASK_QUEUE_DISPATCH_FAILED",
+            message: "任务未能进入队列"
+          }));
+      }
     }
   );
 

@@ -44,4 +44,4 @@ SIGTERM/SIGINT 时先停止 Outbox 扫描并等待当前分发周期结束，再
 
 ## 真实环境验收
 
-单元测试和 PostgreSQL 集成测试覆盖事件路由、租约恢复、重复投递、失败退避、任务状态和默认 Processor。真实 Redis/BullMQ 连通性、Redis ACL/TLS、Web 内部 HTTPS 路由和多实例部署仍须在目标环境验收；Mock 测试不替代真实环境验收。
+单元测试和 PostgreSQL 集成测试覆盖事件路由、租约恢复、重复投递、失败退避、任务状态和默认 Processor。真实 Redis/BullMQ 连通性、Redis ACL/TLS、Web 内部 HTTPS 路由和多实例部署仍须在目标环境验收；Mock 测试不替代真实环境验收。当前尚未实现 Task attempt 的自动租约恢复，Worker 在任务执行中异常退出可能留下长时间 running 任务，需监控并在后续可靠性任务补齐。

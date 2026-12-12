@@ -90,6 +90,14 @@ test("TASK-02 consumes tasks idempotently and retries only retryable failures", 
     assert.deepEqual(fallbackExecuted, [fallbackTask]);
     assert.equal((await taskStatus(connection.db, tenantId, fallbackTask)), "succeeded");
 
+    const dispatchFailedTask = await insertTask(connection.db, { tenantId, userId, toolId, toolVersionId });
+    await withTenantContext(connection.db, tenantId, (tx) =>
+      new TaskRepository(tx, tenantId).failQueued(dispatchFailedTask, {
+        code: "TASK_QUEUE_DISPATCH_FAILED",
+        message: "任务未能进入队列"
+      }));
+    assert.equal((await taskStatus(connection.db, tenantId, dispatchFailedTask)), "failed");
+
     // 可重试失败回到 queued，写 Outbox；延迟到期后第二次处理成功。
     retryTaskId = await insertTask(connection.db, { tenantId, userId, toolId, toolVersionId });
     await consumer.handle(job(tenantId, retryTaskId));

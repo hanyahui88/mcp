@@ -74,6 +74,23 @@ test("TASK-02 marks unknown event types dead instead of silently dropping them",
   assert.equal(store.state.dead.length, 1);
 });
 
+test("TASK-02 marks the queued task failed when Outbox publication reaches the dead-letter limit", async () => {
+  const store = repository([event({ attempts: 9 })]);
+  let deadEvent: unknown;
+  const dispatcher = new OutboxDispatcher(store.port as never, {
+    async publish() { throw new Error("redis unavailable"); }
+  } as never, {
+    now: () => now,
+    maxAttempts: 10,
+    onError: () => undefined,
+    onDeadEvent: async (value) => { deadEvent = value; }
+  });
+  const result = await dispatcher.dispatchOnce();
+  assert.equal(result.dead, 1);
+  assert.deepEqual(deadEvent, event({ attempts: 9 }));
+  assert.equal(store.state.failed.length, 1);
+});
+
 test("TASK-02 treats task.cancelled as a terminal database event without queue execution", async () => {
   const store = repository([event({ eventType: "task.cancelled" })]);
   const dispatcher = new OutboxDispatcher(store.port as never, {

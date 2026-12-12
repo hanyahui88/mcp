@@ -75,6 +75,15 @@ export class TaskRepository {
     }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "running"))).returning();
   }
 
+  /** Outbox 投递进入死信时，终结尚未被 Worker 认领的 queued 任务。 */
+  failQueued(id: string, error: { code: string; message: string }) {
+    const now = new Date();
+    return this.tx.update(tasks).set({
+      status: "failed", errorCode: error.code, errorMessage: error.message,
+      completedAt: now, updatedAt: now
+    }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "queued"))).returning();
+  }
+
   /** 永久失败；错误信息必须已脱敏，不保存堆栈或上游正文。 */
   fail(id: string, error: { code: string; message: string }) {
     const now = new Date();
