@@ -398,9 +398,9 @@
 - **验收标准：** 外部与内部 API 的认证/授权边界可验证；MCP Server 无数据库直连能力。
 - **测试要求：** 内部服务身份伪造/过期/重放、Audience 错误、授权撤销、错误响应契约和租户隔离。
 - **前置依赖任务：** API-01、BE-02、BE-03。
-- **当前状态：** [进行中] 统一成功/错误信封、requestId、内部服务 HMAC 短时令牌（method/path/body 绑定 + jti 防重放）、内部 MCP list/call/introspect 路由和统一授权包装已完成；单元测试通过。mTLS、跨实例重放缓存、MCP Server 侧签名客户端和取消执行尚未完成。
+- **当前状态：** [代码验收完成，待生产联调] 统一成功/错误信封、requestId、内部服务 HMAC 短时令牌（method/path/body 绑定 + jti 防重放）、内部 MCP list/call/introspect 路由、MCP Server 签名客户端和统一授权包装已实现；Redis `SET NX EX` 跨实例重放缓存与 Redis 故障 fail-closed 测试通过。生产 Redis TLS/ACL、mTLS、密钥轮换和真实 Web/MCP HTTPS 部署联调仍待完成。
 - **当前交付：** `apps/web/src/server/api-response.ts`、`api-handler.ts`、`internal-api.ts`；`packages/contracts/src/internal-service-auth.ts`；`apps/web/src/app/internal/v1/mcp/*`；ADR-016。
-- **当前边界：** 重放缓存为进程内，多实例生产需 Redis；cancel 明确返回 `REQUEST_NOT_CANCELLABLE`；现有 `/api/v1` 旧路由响应尚未全部迁移到新信封。
+- **当前边界：** 生产必须配置共享 `REDIS_URL`；Redis 不可用时内部认证 fail-closed。Redis TLS/ACL 和 mTLS 仍待部署验收；cancel 明确返回 `REQUEST_NOT_CANCELLABLE`；现有 `/api/v1` 旧路由响应尚未全部迁移到新信封。
 
 #### API-03：业务模块 REST API 交付
 
@@ -437,7 +437,7 @@
 - **任务目标：** 在 MCP SaaS 工具执行入口实现明确、可审计、不可重放的用户确认机制。
 - **实现范围：** 数据库一次性确认记录；绑定 tenant/user/tool/version/规范化参数 SHA-256 摘要；5 分钟 TTL；执行时原子消费；MCP Elicitation 用户交互；Web 内部确认签发 API。
 - **安全要求：** 不保存原始业务参数；拒绝、取消、过期、参数/用户/工具版本不匹配和重复消费均 fail-closed；不支持 Elicitation 的客户端不得执行高风险工具。
-- **当前状态：** [代码验收待 CI] 代码已实现，待 Required CI、真实 MCP Client Elicitation 联调。Worker 异步任务暂不接受高风险操作，直到 Task 创建/执行链路具备同等的用户确认绑定。
+- **当前状态：** [代码验收完成，待真实客户端联调] 数据库一次性确认记录、tenant/user/tool/version/规范化参数摘要绑定、5 分钟 TTL、原子消费、审计、MCP Elicitation 和 Web 内部签发 API 已实现；Required CI Gate Run #48934465295 通过，包含确认记录的 PostgreSQL 集成测试。真实 MCP Client Elicitation 正反向联调仍待完成。Worker 异步任务继续 fail-closed，不接受尚未绑定同等确认凭证的高风险操作。
 
 ### F. 用户认证与权限
 
@@ -452,7 +452,7 @@
 - **验收标准：** 能力矩阵、供应商 PoC 和端到端授权结果经确认；至少验证 CIMD 或经批准的预注册方案；错误 Audience、错误 Issuer、过期 Token、撤销授权和 Scope 不足均被拒绝；明确生产可用性与供应商能力限制。
 - **测试要求：** PKCE S256、State / Nonce、Redirect URI、CIMD 元数据校验与缓存、Resource Indicator / Audience、Scope、JWKS 轮换、过期、Introspection / Revocation、Refresh Token Rotation、MCP 客户端兼容和错误 Issuer 测试。
 - **前置依赖任务：** BE-01。
-- **当前状态：** [进行中] 已完成公开资料初筛；已确认托管 SaaS、Auth0 PoC 候选及 Claude Code / Claude Desktop / ChatGPT / 标准 MCP SDK Client 四类客户端范围。用户已确认独立 Auth0 测试租户、MCP API Identifier、Resource Parameter Compatibility Profile、CIMD Registration 和 `tools:read` / `tools:call` Scope 配置。资源服务器已实现 Auth0 OIDC Discovery/JWKS RS256 Access Token 验证、RFC 9728 Protected Resource Metadata、MCP Bearer 认证与工具 Scope 校验；PR #23 Required CI Gate（Run #48562851105）全绿。标准 MCP SDK Client（`@modelcontextprotocol/client@2.4.0`，Streamable HTTP，管理员手工导入 CIMD）已于 2026-12-11 完成真实 Auth0 正向联调：OAuth 授权通过、Resource Audience 被接受、`tools/list` 与只读 `ping` Tool Call 通过，发现 `ping`、`import_trademark_excel`；回调使用本机 localhost，PR #27 已修复 IPv4/IPv6 loopback 监听并合并。PR #29 已新增并合并资源服务器负向自动化测试，Required CI Gate Run #316 全绿：错误 Audience、错误 Issuer、过期 Token、未来 nbf、错误签名、非 RS256、格式错误 Token、OIDC Discovery Issuer 不匹配，以及缺失/无效 Bearer Token、缺少 tools:read/tools:call 的 401/403 与错误响应脱敏断言均已覆盖。该组测试使用本地 RSA 密钥和虚构 JWT，不是 Auth0 真实 Token 的负向 E2E。当前 Resource Server 未实现在线 Introspection 或本地 JWT 撤销状态；已签发且未过期的 JWT 可能持续有效至 exp，因此撤销授权后访问拒绝仍未实现/验证。仍待设计和实现撤销机制并做独立 Auth0 真实撤销 E2E，以及 Claude Code、Claude Desktop、ChatGPT 各自真实客户端联调；Auth0 CIMD Early Access/生产 GA 限制仍需评估。不得将本任务标记为整体完成或生产就绪。PoC 方案与逐项结果见 `docs/AUTH-01-CLIENT-POC.md`。
+- **当前状态：** [代码实现完成，待真实 Auth0 与客户端验收] Auth0 OIDC Discovery/JWKS RS256 Access Token 验证、RFC 9728 Protected Resource Metadata、Audience/Scope/PKCE、MCP Bearer 认证均已实现。MCP 网关通过 Web 内部 API 在线查询本地 `oauth_authorizations` 当前状态；撤销数据库授权后，后续 MCP 请求立即被拒绝，且已加入协议层负向测试。仍待 Auth0 测试租户真实 Token Claims/撤销 E2E、Auth0 Management API Grant/Refresh Token Family 供应商侧撤销（如需彻底终止供应商授权）、Claude Code/Claude Desktop/ChatGPT 真实客户端联调及 CIMD GA 能力确认。不得将其标记为生产就绪。PoC 记录见 `docs/AUTH-01-CLIENT-POC.md`。
 
 #### AUTH-02：平台角色、API Scope 与授权策略
 
@@ -466,7 +466,7 @@
 - **前置依赖任务：** BE-03、AUTH-01。
 - **当前状态：** [进行中] 平台/租户角色 × 动作矩阵、MCP Scope 分离、工具发现/执行分离策略已实现并通过单元测试；内部 MCP 路由已执行 Scope 和数据库授权复核。策略尚未统一注入所有业务服务（部分服务保留自身角色检查），高风险确认仍由 ToolExecutionService 的 ConfirmationVerifier 执行。
 - **当前交付：** `apps/web/src/modules/authorization/policy.ts` 及测试。
-- **当前边界：** 角色矩阵尚未完全替换各模块内既有 Owner/Admin 检查；授权撤销的在线 Introspection 依赖数据库状态，JWT 本地撤销仍待 AUTH-01。
+- **当前边界：** 角色矩阵尚未完全替换各模块内既有 Owner/Admin 检查；MCP Access Token 的应用侧撤销由在线数据库 Introspection 执行。Auth0 Grant/Refresh Token Family 供应商侧撤销尚未接入。
 
 ### G. 前端管理端
 

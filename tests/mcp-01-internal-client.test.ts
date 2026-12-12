@@ -106,6 +106,30 @@ test("MCP-01 internal client rejects plaintext non-loopback endpoints", () => {
     audience: "mcp-web-internal", serviceId: "mcp-server"
   }));
 });
+test("MCP-01 rejects a revoked authorization before loading tenant tools", async () => {
+  const calls: string[] = [];
+  const revokedClient = {
+    async introspect(_identity: typeof identity, authorizationId: string) {
+      calls.push("introspect");
+      return { authorizationId, active: false, tenantId: identity.tenantId, scopes: [] };
+    },
+    async listTools() {
+      calls.push("listTools");
+      return [];
+    }
+  } as never;
+
+  await assert.rejects(
+    createMcpServer({ attach() {} } as never, {
+      internalApiClient: revokedClient,
+      identity
+    }),
+    /授权已撤销/
+  );
+  assert.deepEqual(calls, ["introspect"],
+    "a revoked authorization must be rejected before the tenant Tool Registry is queried");
+});
+
 test("MCP-01 exposes tenant-scoped Web tools through the standard MCP protocol", async () => {
   const calls: string[] = [];
   const verifier = new InternalServiceAuthenticator({ secret, audience: "mcp-web-internal" });
