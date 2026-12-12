@@ -428,6 +428,15 @@
 - **当前交付：** Auth0 Claims 验证、请求级租户隔离、Web 内部 API 动态工具注册/执行、在线授权 introspection、生产配置 fail-closed、MCP 使用指南及协议集成测试；租户授权记录查询/撤销 API；Owner/Admin 与成员自助权限已覆盖，并由在线 introspection 即时执行撤销。
 - **当前边界：** 本地数据库授权撤销已可即时阻断 Access Token；Auth0 Refresh Token Family / Grant 的供应商侧撤销仍待 Management API 接入。CI 和 Auth0 测试租户真实 Token Claims/撤销 E2E 尚待验证；Claude Code、Claude Desktop、ChatGPT 等客户端联调仍属于 AUTH-01 真实客户端验收。不得将本任务标记为生产就绪，直到 Required CI 与真实 Auth0 撤销测试通过。
 
+### 安全边界收尾
+
+#### SEC-01：高风险工具用户确认
+
+- **任务目标：** 在 MCP SaaS 工具执行入口实现明确、可审计、不可重放的用户确认机制。
+- **实现范围：** 数据库一次性确认记录；绑定 tenant/user/tool/version/规范化参数 SHA-256 摘要；5 分钟 TTL；执行时原子消费；MCP Elicitation 用户交互；Web 内部确认签发 API。
+- **安全要求：** 不保存原始业务参数；拒绝、取消、过期、参数/用户/工具版本不匹配和重复消费均 fail-closed；不支持 Elicitation 的客户端不得执行高风险工具。
+- **当前状态：** [代码验收待 CI] 代码已实现，待 Required CI、真实 MCP Client Elicitation 联调。Worker 异步任务暂不接受高风险操作，直到 Task 创建/执行链路具备同等的用户确认绑定。
+
 ### F. 用户认证与权限
 
 #### AUTH-01：MCP OAuth 2.1 授权服务器能力评估与接入

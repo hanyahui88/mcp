@@ -115,6 +115,7 @@ bun audit
 - Worker 启动必须配置 `REDIS_URL`（支持 `redis://` 和 `rediss://`）、`WEB_INTERNAL_URL`、至少 32 字节的 `INTERNAL_SERVICE_SECRET`、普通 RLS `DATABASE_URL` 和独立 `OUTBOX_DATABASE_URL`；后者必须使用 `deploy/postgres/worker-outbox-role.sql` 创建的最小权限账号。不得复用 Web/Worker 普通数据库账号作为 Outbox 全租户扫描账号。
 - Outbox PostgreSQL 记录是任务投递权威；Redis/BullMQ 只负责调度。队列消息仅携带 taskId 与非可信 tenantId 查询提示，Worker 必须回查 PostgreSQL 并由 Web 再次校验任务、成员、工具版本和幂等策略。
 - Worker 可通过 `QUEUE_NAME`、`QUEUE_CONCURRENCY`、`OUTBOX_POLL_INTERVAL_MS`、`OUTBOX_BATCH_SIZE` 和 `OUTBOX_LEASE_MS` 调整运行参数。生产 Redis 应启用 ACL、TLS、持久化和网络白名单；不得将 Redis 凭证提交到仓库。
+- SaaS 高风险工具会在 Tool List 中标记 `requiresConfirmation`。MCP Server 必须通过 MCP Elicitation 请求用户明确确认，用户拒绝、未勾选或客户端不支持 Elicitation 时不得执行。确认记录由 Web 签发，5 分钟过期，只绑定当前 tenant/user/tool/version/参数 SHA-256 摘要，执行时在 PostgreSQL 中原子消费；数据库不保存原始业务参数。
 
 具体实现状态、未完成集成和生产部署门禁，以 [开发任务计划](./DEVELOPMENT-PLAN.md) 为准。
 

@@ -228,6 +228,59 @@ export const oauthAuthorizations = pgTable("oauth_authorizations", {
   index("oauth_authorizations_client_expires_idx").on(t.mcpClientId, t.expiresAt)
 ]);
 
+/** 高风险工具的一次性用户确认；只保存参数摘要，不保存原始业务参数。 */
+export const toolExecutionConfirmations = pgTable("tool_execution_confirmations", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull(),
+  userId: uuid("user_id").notNull(),
+  toolId: uuid("tool_id").notNull(),
+  toolVersionId: uuid("tool_version_id").notNull(),
+  argumentsSha256: varchar("arguments_sha256", { length: 64 }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+}, (t) => [
+  index("tool_execution_confirmations_tenant_user_expiry_idx").on(t.tenantId, t.userId, t.expiresAt),
+  index("tool_execution_confirmations_tool_version_expiry_idx").on(t.toolId, t.toolVersionId, t.expiresAt),
+  check("tool_execution_confirmations_hash_check", sql`${t.argumentsSha256} ~ '^[0-9a-f]{64}
+export const skills = pgTable("skills", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  ownerScope: varchar("owner_scope", { length: 16 }).notNull(),
+  tenantId: uuid("tenant_id"),
+  name: varchar("name", { length: 160 }).notNull(),
+  description: text("description").notNull().default(""),
+  status: varchar("status", { length: 24 }).notNull().default("draft"),
+  currentVersion: integer("current_version"),
+  createdBy: uuid("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+}, (t) => [
+  uniqueIndex("skills_platform_name_uidx").on(t.name).where(sql`${t.ownerScope} = 'platform'`),
+  uniqueIndex("skills_tenant_name_uidx").on(t.tenantId, t.name).where(sql`${t.ownerScope} = 'tenant'`),
+  index("skills_tenant_status_idx").on(t.tenantId, t.status),
+  check("skills_owner_scope_check", sql`(${t.ownerScope} = 'platform' and ${t.tenantId} is null) or (${t.ownerScope} = 'tenant' and ${t.tenantId} is not null)`),
+  check("skills_status_check", sql`${t.status} in ('draft','published','disabled','deprecated')`),
+  check("skills_current_version_check", sql`${t.currentVersion} is null or ${t.currentVersion} > 0`)
+]);
+
+/** Skill 不可变版本快照；发布只切换 current_version。 */
+export const skillVersions = pgTable("skill_versions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  skillId: uuid("skill_id").notNull(),
+  version: integer("version").notNull(),
+  content: text("content").notNull(),
+  contentDigest: varchar("content_digest", { length: 64 }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+}, (t) => [
+  uniqueIndex("skill_versions_skill_version_uidx").on(t.skillId, t.version),
+  index("skill_versions_skill_created_idx").on(t.skillId, t.createdAt),
+  check("skill_versions_version_check", sql`${t.version} > 0`),
+  check("skill_versions_content_check", sql`length(${t.content}) > 0`)
+]);
+`),
+  check("tool_execution_confirmations_expiry_check", sql`${t.expiresAt} > ${t.createdAt}`)
+]);
+
 /** 平台或租户 Skill 元数据；正文只保存在不可变版本中。 */
 export const skills = pgTable("skills", {
   id: uuid("id").defaultRandom().primaryKey(),

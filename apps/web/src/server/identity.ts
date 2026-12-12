@@ -24,7 +24,7 @@ import {
   DatabaseToolExecutionAuditWriter,
   DatabaseToolExecutionAuthorizer,
   DatabaseToolExecutionCatalog,
-  DenyAllConfirmationVerifier,
+  DatabaseToolConfirmationStore,
   RestToolExecutionEngine,
   ToolExecutionService
 } from "@/modules/tools/execution";
@@ -116,12 +116,14 @@ function getToolExecutionService(): Promise<ToolExecutionService> {
     const credentials = new CredentialService(
       db, new TenantRepository(db), keyEncryption, new ConnectorCredentialValidator(secureConnector)
     );
+    const confirmationStore = new DatabaseToolConfirmationStore(db);
     return new ToolExecutionService({
       authorizer: new DatabaseToolExecutionAuthorizer(db),
       catalog: new DatabaseToolExecutionCatalog(db),
       credentials,
       engine: new RestToolExecutionEngine(secureConnector),
-      confirmation: new DenyAllConfirmationVerifier(),
+      confirmation: confirmationStore,
+      confirmationIssuer: confirmationStore,
       audit: new DatabaseToolExecutionAuditWriter(db)
     });
   })().catch((error: unknown) => {

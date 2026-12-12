@@ -263,6 +263,7 @@ MCP Streamable HTTP 端点保持 /mcp，协议方法由当前官方 MCP SDK 处�
 |---|---|---|
 | POST | /internal/v1/mcp/tools/list | 获取授权范围内可发现工具 |
 | POST | /internal/v1/mcp/tools/call | 执行工具 |
+| POST | /internal/v1/mcp/tools/confirm | 用户通过 MCP Elicitation 明确接受后签发一次性高风险工具确认凭证 |
 | POST | /internal/v1/mcp/authorization/introspect | 复核授权状态 |
 | POST | /internal/v1/mcp/requests/{requestId}/cancel | 取消可取消的执行 |
 
@@ -289,6 +290,8 @@ MCP Server 可传递 OAuth Token 的验证结果或受控授权引用，但 Web 
 ~~~
 
 requestId 由服务端生成或严格校验；authorizationId 是授权引用，不是模型自由指定的 credentialId；toolName 必须属于已发布 namespace；arguments 只包含 Tool Schema 允许的业务参数；deadline 由服务端限制。内部请求不传业务 Token、Provider Key 或 Base URL。
+
+高风险工具在 Tool List 中标记 `requiresConfirmation=true`。MCP Server 必须先通过 Elicitation 获得用户明确接受，再调用 `/tools/confirm` 取得短时确认凭证；随后 `/tools/call` 必须携带该凭证。确认凭证只绑定当前 tenant/user/tool/version/参数摘要，且只能消费一次。
 
 成功响应示例：
 

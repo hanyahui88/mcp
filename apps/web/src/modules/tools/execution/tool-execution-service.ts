@@ -19,6 +19,7 @@ import type {
   ToolExecutionCatalog,
   ToolExecutionEngine,
   ToolExecutionOutcome,
+  ToolConfirmationIssuer,
   ToolConfirmationVerifier,
   ToolCredentialResolver
 } from "./execution-types";
@@ -33,6 +34,7 @@ export interface ToolExecutionServiceOptions {
   readonly credentials: ToolCredentialResolver;
   readonly engine: ToolExecutionEngine;
   readonly confirmation: ToolConfirmationVerifier;
+  readonly confirmationIssuer?: ToolConfirmationIssuer;
   readonly audit: ToolExecutionAuditWriter;
   /** 审计写入失败时的告警回调；默认写结构化错误日志，不回显业务参数。 */
   readonly onAuditError?: (error: unknown) => void;
@@ -195,6 +197,36 @@ export class ToolExecutionService implements ToolExecutionServicePort {
     }
   }
 
+  /** 验证当前成员、已发布工具版本和参数后签发短时一次性确认凭证。 */
+  async requestConfirmation(
+    context: TenantContext,
+    input: { toolName: string; arguments: Record<string, unknown> }
+  ): Promise<{ confirmationId: string; expiresAt: Date }> {
+    assertTenantContextActive(context);
+    const command = parseCommand(input);
+    await this.options.authorizer.assertExecutionAllowed(context);
+    const reference = parseToolReference(command.toolName);
+    const candidate = await this.options.catalog.loadTarget(context, reference.namespace, reference.externalName);
+    ensureCandidate(candidate);
+    const tool = requireExecutable(candidate);
+    validateToolArguments(tool.inputSchema, command.arguments);
+    const plan = createExecutionPlan(tool);
+    if (!plan.confirmationRequired) {
+      throw new ToolExecutionServiceError("CONFIRMATION_NOT_REQUIRED", 409, "该工具不需要高风险确认");
+    }
+    requireConnection(candidate);
+    if (!this.options.confirmationIssuer) {
+      throw new ToolExecutionServiceError("CONFIRMATION_UNAVAILABLE", 503, "服务端确认能力当前不可用");
+    }
+    return this.options.confirmationIssuer.issue({
+      context,
+      toolId: tool.toolId,
+      versionId: tool.versionId,
+      toolName: `${tool.namespace}.${tool.externalName}`,
+      arguments: command.arguments
+    });
+  }
+
   /** 验证服务端确认记录；缺失或无效时抛出 CONFIRMATION_REQUIRED。 */
   private async checkConfirmation(
     context: TenantContext,
@@ -206,6 +238,7 @@ export class ToolExecutionService implements ToolExecutionServicePort {
       toolId: tool.toolId,
       versionId: tool.versionId,
       toolName: `${tool.namespace}.${tool.externalName}`,
+      arguments: command.arguments,
       ...(command.confirmationId !== undefined ? { confirmationId: command.confirmationId } : {})
     });
     if (!verified) {

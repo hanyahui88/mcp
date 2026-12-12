@@ -96,12 +96,21 @@ export interface ToolConfirmationRequest {
   readonly toolId: string;
   readonly versionId: string;
   readonly toolName: string;
+  readonly arguments: Readonly<Record<string, unknown>>;
   readonly confirmationId?: string;
 }
 
 /** 默认实现必须拒绝无确认交互能力的入口；只有服务端确认记录可返回 true。 */
 export interface ToolConfirmationVerifier {
   verify(request: ToolConfirmationRequest): Promise<boolean>;
+}
+
+/** 只有服务端在验证工具、参数和用户授权后才能签发一次性确认凭证。 */
+export interface ToolConfirmationIssuer {
+  issue(request: Omit<ToolConfirmationRequest, "confirmationId">): Promise<{
+    confirmationId: string;
+    expiresAt: Date;
+  }>;
 }
 
 export type ToolExecutionOutcome = "success" | "denied" | "failure";

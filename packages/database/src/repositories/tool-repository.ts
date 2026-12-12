@@ -49,9 +49,11 @@ export class ToolRepository {
       namespace: tools.namespace,
       externalName: tools.externalName,
       description: tools.description,
+      riskLevel: tools.riskLevel,
       versionId: toolVersions.id,
       version: toolVersions.version,
-      inputSchema: toolVersions.inputSchema
+      inputSchema: toolVersions.inputSchema,
+      confirmationPolicy: toolVersions.confirmationPolicy
     }).from(tools)
       .innerJoin(toolPublications, and(eq(toolPublications.toolId, tools.id), isNull(toolPublications.revokedAt)))
       .innerJoin(toolVersions, and(eq(toolVersions.id, toolPublications.toolVersionId), eq(toolVersions.toolId, tools.id)))
