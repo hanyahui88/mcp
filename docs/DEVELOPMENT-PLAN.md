@@ -412,9 +412,10 @@
 - **验收标准：** 每组 API 具备契约、实现、授权矩阵、错误码和测试；无仅有路由但业务逻辑缺失的空接口。
 - **测试要求：** 按模块执行接口集成测试、契约测试、权限矩阵、租户隔离和敏感数据脱敏。
 - **前置依赖任务：** API-01、API-02、对应 BE/DB 任务。
-- **当前状态：** [进行中] 已交付 Providers、Skills、Tasks、Tools（草稿/发布/禁用/版本/回滚）按新信封和授权包装的 Route Handler；连接/租户/认证旧路由仍使用旧响应格式。Files、审计、用量、MCP Client/OAuth 和 OpenAPI 导入路由尚未交付。
+- **当前状态：** [分批交付] 已交付 Providers、Skills、Tasks、Tools 的统一信封和授权包装；新增 `/api/v1/me`、租户列表/创建/详情/更新，以及成员/邀请/租户切换 API 的统一成功/错误信封。连接/凭证、Files、审计、用量、MCP Client/OAuth 与 API-DESIGN 中完整 OpenAPI Import 管理路由仍需后续批次。
 - **当前交付：** `apps/web/src/app/api/v1/{providers,provider-credentials,skills,tasks,tools}`；服务层复用既有业务模块，Route Handler 不承载业务规则。
-- **当前边界：** 未实现文件上传/下载、审计查询、用量统计、MCP Client/OAuth 管理、Tool 在线测试和 OpenAPI 导入 API；旧连接/租户路由待统一信封迁移。
+- **身份租户 API：** `/me`、`/tenants`、`/tenants/{tenantId}`、`/tenant-context`、成员/邀请/切换；租户资料更新在 Repository 事务内重验 Owner/Admin。
+- **当前边界：** Files 上传/下载、审计查询、用量统计、MCP Client/OAuth 管理、Tool 在线测试及 OpenAPI Import 的 candidates/selection/drafts/cancel 管理接口待后续批次；连接/凭证旧路由仍需统一信封迁移。
 
 #### MCP-01：MCP OAuth 资源访问与协议网关
 

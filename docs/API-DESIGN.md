@@ -68,6 +68,10 @@ HTTP 状态码表达协议层状态；code 表达稳定业务错误。不得所�
 
 ## 4. 外部 SaaS API
 
+**统一响应要求：** 所有 `/api/v1/*` 外部 SaaS API 成功响应必须使用 `{ code: 0, message: "success", data: ... }`；错误响应必须使用 `{ code, message, requestId }`，并返回 `x-request-id`。列表在 `data.items`，单资源在 `data.tenant`、`data.member` 等明确字段中。旧式 `{ error }` / 顶层业务字段只允许在迁移期兼容路由中存在，不得作为新接口契约。
+
+
+
 以下为建议契约。所有列表支持分页，所有租户接口按当前可信 TenantContext 隔离。
 
 ### 4.0 Web OIDC 登录与 Session

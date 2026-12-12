@@ -73,6 +73,47 @@ export class TenantService {
     return { context, actor: { userId: session.userId, role: membership.role } satisfies TenantActor };
   }
 
+  async get(session: PlatformSession, tenantId: string, requestId: string) {
+    const { actor } = await this.authorize(session, tenantId, requestId);
+    const tenant = await this.tenants.getTenant(tenantId, session.userId);
+    if (!tenant) throw new TenantAccessError("TENANT_NOT_FOUND", 404);
+    return { tenant, role: actor.role };
+  }
+
+  async update(
+    session: PlatformSession,
+    tenantId: string,
+    input: { name?: string; slug?: string },
+    requestId: string
+  ) {
+    const { actor } = await this.authorize(session, tenantId, requestId);
+    if (actor.role !== "owner" && actor.role !== "admin") {
+      throw new TenantAccessError("AUTHORIZATION_DENIED", 403);
+    }
+    const patch: { name?: string; slug?: string } = {};
+    if (input.name !== undefined) {
+      const name = input.name.trim();
+      if (!name || name.length > 160) throw new TenantAccessError("VALIDATION_FAILED", 400);
+      patch.name = name;
+    }
+    if (input.slug !== undefined) {
+      const slug = input.slug.trim().toLowerCase();
+      if (!slugPattern.test(slug)) throw new TenantAccessError("VALIDATION_FAILED", 400);
+      patch.slug = slug;
+    }
+    if (Object.keys(patch).length === 0) throw new TenantAccessError("VALIDATION_FAILED", 400);
+    try {
+      const tenant = await this.tenants.updateTenant(tenantId, session.userId, patch);
+      if (!tenant) throw new TenantAccessError("TENANT_NOT_FOUND", 404);
+      return tenant;
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === "23505") {
+        throw new TenantAccessError("TENANT_SLUG_TAKEN", 409);
+      }
+      throw error;
+    }
+  }
+
   async listMembers(session: PlatformSession, tenantId: string, requestId: string) {
     await this.authorize(session, tenantId, requestId);
     return this.tenants.listMembers(tenantId, session.userId);

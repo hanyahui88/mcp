@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import type { IdentityService, PlatformSession } from "@/modules/identity/identity-service";
-import { TenantAccessError } from "@/modules/tenant/tenant-service";
 
 /** 所有租户 API 从 HttpOnly Session Cookie 解析当前用户，不接受 userId 请求参数。 */
 export async function requirePlatformSession(request: NextRequest, identity: IdentityService): Promise<PlatformSession | null> {
