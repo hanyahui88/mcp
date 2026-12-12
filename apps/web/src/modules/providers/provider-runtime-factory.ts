@@ -13,8 +13,8 @@ import { ProviderModuleError, type ProviderRuntimeConfig } from "./provider-cont
  * Key 只作为构造参数传入，不写入错误、日志或返回对象。适配器构造失败统一
  * 映射为稳定错误码，避免把底层 URL/协议细节暴露给普通调用方。
  */
-export function createRuntimeProvider(config: ProviderRuntimeConfig, apiKey: string): ModelProvider {
-  if (!apiKey) throw new ProviderModuleError("PROVIDER_CREDENTIAL_UNAVAILABLE", 409, "Provider 凭证不可用");
+export function createRuntimeProvider(config: ProviderRuntimeConfig, apiKey: string | Buffer): ModelProvider {
+  if (typeof apiKey === "string" ? !apiKey.trim() : apiKey.length === 0) throw new ProviderModuleError("PROVIDER_CREDENTIAL_UNAVAILABLE", 409, "Provider 凭证不可用");
   if (!config.model) throw new ProviderModuleError("PROVIDER_CONFIG_INVALID", 400, "模型名称未配置");
   try {
     return buildProvider(config, apiKey);
@@ -25,7 +25,7 @@ export function createRuntimeProvider(config: ProviderRuntimeConfig, apiKey: str
 }
 
 /** 按 Provider 类型选择适配器；Base URL 缺失时 fail-closed。 */
-function buildProvider(config: ProviderRuntimeConfig, apiKey: string): ModelProvider {
+function buildProvider(config: ProviderRuntimeConfig, apiKey: string | Buffer): ModelProvider {
   const timeoutMs = config.timeoutMs;
   const maxTokens = config.maxOutputTokens ?? undefined;
   if (config.provider === "openai-compatible" || config.provider === "qwen") {
