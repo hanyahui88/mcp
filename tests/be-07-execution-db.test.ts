@@ -133,7 +133,6 @@ async function seedExecutionFixture(database: Database, ids: {
     additionalProperties: false
   });
   const executionConfig = JSON.stringify({ method: "GET", path: "/customers/{customerId}" });
-  await database.execute(sql`insert into platform_tool_namespaces (namespace) values ('crm')`);
   await database.execute(sql`insert into users (id, display_name) values (${ids.userId}, 'BE-07 User')`);
   await database.execute(sql`insert into tenants (id, name, slug, created_by)
     values (${ids.tenantId}, 'BE-07 Tenant', ${`be07-${process.pid}`}, ${ids.userId})`);
@@ -155,6 +154,7 @@ async function seedExecutionFixture(database: Database, ids: {
       null, '{"required":false}'::jsonb, '{"enabled":false}'::jsonb, ${ids.userId})`);
   await database.execute(sql`insert into tool_publications (tool_id, tool_version_id, published_by)
     values (${ids.tenantToolId}, ${ids.versionId}, ${ids.userId})`);
+  await database.execute(sql`insert into platform_tool_namespaces (namespace) values ('crm')`);
   await database.execute(sql`insert into tools
     (id, owner_scope, tenant_id, connection_id, namespace, internal_name, external_name,
      description, status, risk_level, created_by)
