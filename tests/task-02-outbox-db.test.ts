@@ -42,7 +42,7 @@ test("TASK-02 discovers tenant Outbox rows and recovers expired dispatch leases"
       (id, tenant_id, aggregate_type, aggregate_id, event_type, payload, status, attempts, available_at)
       values
       (${eventA}, ${tenantA}, 'task', ${taskA}, 'task.queued',
-        ${JSON.stringify({ taskId: taskA })}::jsonb, 'pending', 0, ${now}),
+        ${JSON.stringify({ taskId: taskA })}::jsonb, 'pending', 0, ${now.toISOString()}::timestamptz),
       (${eventB}, ${tenantB}, 'task', ${taskB}, 'task.queued',
         ${JSON.stringify({ taskId: taskB })}::jsonb, 'pending', 0, ${now})`);
 
@@ -66,7 +66,7 @@ test("TASK-02 discovers tenant Outbox rows and recovers expired dispatch leases"
     await connection.db.execute(sql`insert into outbox_events
       (id, tenant_id, aggregate_type, aggregate_id, event_type, payload, status, attempts, available_at)
       values (${eventC}, ${tenantA}, 'task', ${randomUUID()}, 'task.queued',
-        '{}'::jsonb, 'pending', 0, ${later})`);
+        '{}'::jsonb, 'pending', 0, ${later.toISOString()}::timestamptz)`);
     await repository.claim(eventC, tenantA, later, new Date(later.getTime() - 60_000));
     await repository.markFailed(eventC, tenantA, "queue publish failed",
       new Date(later.getTime() + 1_000), 1, 1);
