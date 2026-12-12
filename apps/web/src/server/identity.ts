@@ -318,8 +318,15 @@ export async function loadWorkerTaskForExecution(
         code: "TASK_CONNECTION_MISMATCH", status: 409
       });
     }
-    const method = typeof published.executionConfig.method === "string"
-      ? published.executionConfig.method.toUpperCase() : "";
+    const executionConfig = published.executionConfig;
+    const method = executionConfig !== null && typeof executionConfig === "object" &&
+      !Array.isArray(executionConfig) && "method" in executionConfig &&
+      typeof executionConfig.method === "string" ? executionConfig.method.toUpperCase() : "";
+    if (!method) {
+      throw Object.assign(new Error("Published tool execution method is invalid"), {
+        code: "TASK_TOOL_EXECUTION_CONFIG_INVALID", status: 409
+      });
+    }
     const idempotencyPolicy = published.idempotencyPolicy;
     const idempotencyEnabled = idempotencyPolicy !== null && typeof idempotencyPolicy === "object" &&
       "enabled" in idempotencyPolicy && idempotencyPolicy.enabled === true;
