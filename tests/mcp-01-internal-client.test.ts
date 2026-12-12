@@ -1,4 +1,9 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import express from "express";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { toNodeHandler } from "@modelcontextprotocol/node";
+import { createMcpHandler } from "@modelcontextprotocol/server";
 import { test } from "node:test";
 import {
   InternalServiceAuthenticator
@@ -7,6 +12,7 @@ import {
   InternalApiError,
   WebInternalApiClient
 } from "../apps/mcp-server/src/internal-api/client.js";
+import { createMcpServer } from "../apps/mcp-server/src/mcp-server.js";
 
 const secret = "mcp01-internal-service-secret-at-least-32-bytes";
 const identity = {
@@ -81,4 +87,94 @@ test("MCP-01 internal client rejects plaintext non-loopback endpoints", () => {
     baseUrl: "http://localhost:3000", secret,
     audience: "mcp-web-internal", serviceId: "mcp-server"
   }));
+});
+test("MCP-01 exposes tenant-scoped Web tools through the standard MCP protocol", async () => {
+  const calls: string[] = [];
+  const verifier = new InternalServiceAuthenticator({ secret, audience: "mcp-web-internal" });
+  const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const path = new URL(String(url)).pathname;
+    calls.push(path);
+    verifier.authenticate({
+      authorization: new Headers(init?.headers).get("authorization") ?? undefined,
+      method: init?.method ?? "POST",
+      path,
+      body: String(init?.body ?? "")
+    });
+    if (path.endsWith("/authorization/introspect")) {
+      return Response.json({ code: 0, message: "success", data: {
+        authorizationId: identity.authorizationId,
+        active: true,
+        tenantId: identity.tenantId,
+        scopes: ["tools:read", "tools:call"]
+      } });
+    }
+    if (path.endsWith("/tools/list")) {
+      return Response.json({ code: 0, message: "success", data: { tools: [{
+        name: "crm.lookup",
+        description: "按客户编号查询 CRM 客户",
+        inputSchema: {
+          type: "object",
+          properties: { customerId: { type: "string", minLength: 1 } },
+          required: ["customerId"],
+          additionalProperties: false
+        },
+        version: 3
+      }] } });
+    }
+    if (path.endsWith("/tools/call")) {
+      const payload = JSON.parse(String(init?.body ?? "{}"));
+      assert.equal(payload.toolName, "crm.lookup");
+      assert.deepEqual(payload.arguments, { customerId: "customer-1" });
+      return Response.json({ code: 0, message: "success", data: {
+        requestId: identity.requestId,
+        status: "succeeded",
+        content: [{ type: "text", text: "CRM 客户查询成功" }]
+      } });
+    }
+    return new Response(null, { status: 404 });
+  }) as typeof fetch;
+
+  const internalClient = client(fakeFetch);
+  const skills = { attach() {} } as never;
+  const handler = createMcpHandler(async () => createMcpServer(skills, {
+    internalApiClient: internalClient,
+    identity
+  }));
+  const app = express();
+  app.use(express.json());
+  const nodeHandler = toNodeHandler(handler);
+  app.all("/mcp", (req, res) => void nodeHandler(req, res, req.body));
+  const httpServer = app.listen(0, "127.0.0.1");
+  await once(httpServer, "listening");
+  const address = httpServer.address();
+  assert.ok(address && typeof address === "object");
+  const mcpClient = new Client({ name: "mcp-01-bridge-test", version: "1.0.0" });
+  const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${address.port}/mcp`));
+
+  try {
+    await mcpClient.connect(transport);
+    const listed = await mcpClient.listTools();
+    const tool = listed.tools.find((item) => item.name === "crm.lookup");
+    assert.ok(tool, "remote tool must be discoverable through MCP tools/list");
+    assert.ok(listed.tools.some((item) => item.name === "ping"));
+    assert.equal(listed.tools.some((item) => item.name === "import_trademark_excel"), false,
+      "SaaS mode must not expose the legacy direct-to-warehouse tool");
+    assert.deepEqual(tool.inputSchema.required, ["customerId"]);
+    const result = await mcpClient.callTool({
+      name: "crm.lookup",
+      arguments: { customerId: "customer-1" }
+    });
+    assert.equal(result.isError, false);
+    assert.equal(result.content[0]?.type, "text");
+    assert.equal(result.content[0]?.text, "CRM 客户查询成功");
+    assert.ok(calls.includes("/internal/v1/mcp/authorization/introspect"));
+    assert.ok(calls.includes("/internal/v1/mcp/tools/list"));
+    assert.ok(calls.includes("/internal/v1/mcp/tools/call"));
+  } finally {
+    await mcpClient.close().catch(() => undefined);
+    httpServer.closeAllConnections();
+    await new Promise<void>((resolve, reject) => {
+      httpServer.close((error) => error ? reject(error) : resolve());
+    });
+  }
 });

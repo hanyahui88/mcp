@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import test from "node:test";
 import {
+  AUTH0_MCP_CLAIMS,
   createAuth0TokenVerifier,
   createProtectedResourceMetadata
 } from "../apps/mcp-server/src/auth/auth0.js";
@@ -9,7 +10,10 @@ import { createMcpOAuthMiddleware, requiredScopesForMcpBody } from "../apps/mcp-
 import { ConfigurationError, parseMcpServerConfig } from "../packages/config/src/index.js";
 
 const issuer = "https://example-test.us.auth0.com/";
-const resource = "http://127.0.0.1:8081/mcp";
+const resource = "https://mcp.duxijnglab.com/mcp";
+const tenantId = "00000000-0000-4000-8000-000000000001";
+const userId = "00000000-0000-4000-8000-000000000002";
+const authorizationId = "00000000-0000-4000-8000-000000000003";
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const jwk = publicKey.export({ format: "jwk" });
 const jwks = {
@@ -36,6 +40,10 @@ function makeToken(
     iat: Math.floor(Date.now() / 1000),
     exp: Math.floor(Date.now() / 1000) + 300,
     scope: "tools:read tools:call",
+    azp: "mcp-test-client",
+    [AUTH0_MCP_CLAIMS.tenantId]: tenantId,
+    [AUTH0_MCP_CLAIMS.userId]: userId,
+    [AUTH0_MCP_CLAIMS.authorizationId]: authorizationId,
     ...claimOverrides
   })).toString("base64url");
   const input = header + "." + claims;
@@ -62,6 +70,11 @@ test("verifies RS256 signature, issuer, resource audience and expiration", async
   const claims = await createVerifier()(makeToken());
   assert.equal(claims.issuer, issuer);
   assert.equal(claims.subject, "test-user");
+  assert.equal(claims.clientId, "mcp-test-client");
+  assert.equal(claims.resource, resource);
+  assert.equal(claims.tenantId, tenantId);
+  assert.equal(claims.userId, userId);
+  assert.equal(claims.authorizationId, authorizationId);
   assert.equal(claims.audience.includes(resource), true);
   assert.equal(claims.scopes.has("tools:call"), true);
 });
@@ -85,6 +98,18 @@ test("rejects a token with an invalid signature", async () => {
   await assert.rejects(createVerifier()(makeToken({}, otherKey)));
 });
 
+test("rejects tokens missing tenant, user, or authorization identity claims", async () => {
+  for (const claim of [AUTH0_MCP_CLAIMS.tenantId, AUTH0_MCP_CLAIMS.userId, AUTH0_MCP_CLAIMS.authorizationId]) {
+    await assert.rejects(createVerifier()(makeToken({ [claim]: undefined })));
+  }
+});
+
+test("rejects malformed tenant, user, and authorization identifiers", async () => {
+  await assert.rejects(createVerifier()(makeToken({ [AUTH0_MCP_CLAIMS.tenantId]: "tenant-a" })));
+  await assert.rejects(createVerifier()(makeToken({ [AUTH0_MCP_CLAIMS.userId]: "user-a" })));
+  await assert.rejects(createVerifier()(makeToken({ [AUTH0_MCP_CLAIMS.authorizationId]: "authorization-a" })));
+});
+
 test("publishes RFC 9728 metadata for the configured MCP resource", () => {
   assert.deepEqual(createProtectedResourceMetadata({
     issuerUrl: issuer,
@@ -100,8 +125,8 @@ test("publishes RFC 9728 metadata for the configured MCP resource", () => {
 
 test("maps MCP tool discovery and execution to separate scopes", () => {
   assert.deepEqual(requiredScopesForMcpBody({ method: "tools/list" }), ["tools:read"]);
-  assert.deepEqual(requiredScopesForMcpBody({ method: "tools/call" }), ["tools:call"]);
-  assert.deepEqual(requiredScopesForMcpBody({ method: "initialize" }), []);
+  assert.deepEqual(requiredScopesForMcpBody({ method: "tools/call" }), ["tools:read", "tools:call"]);
+  assert.deepEqual(requiredScopesForMcpBody({ method: "initialize" }), ["tools:read"]);
   assert.deepEqual(requiredScopesForMcpBody([
     { method: "tools/list" },
     { method: "tools/call" }
@@ -125,7 +150,9 @@ test("parses complete Auth0 resource configuration", () => {
   const config = parseMcpServerConfig({
     NODE_ENV: "production",
     MCP_AUTH_ISSUER_URL: issuer,
-    MCP_AUTH_RESOURCE_URL: resource
+    MCP_AUTH_RESOURCE_URL: resource,
+    MCP_WEB_INTERNAL_URL: "https://mcp.duxijnglab.com",
+    INTERNAL_SERVICE_SECRET: "internal-service-secret-with-at-least-32-bytes"
   });
   assert.equal(config.mcpOAuth?.issuerUrl, issuer);
   assert.equal(config.mcpOAuth?.resourceUrl, resource);
@@ -226,6 +253,58 @@ test("rejects a token missing tools:call even when tools:read is present", async
   });
   assert.match(state.challenge ?? "", /scope="tools:call"/);
   assert.equal(nextCalled, false);
+});
+
+test("attaches validated Auth0 tenant identity to MCP SDK authInfo", async () => {
+  const token = makeToken();
+  const verified = await createVerifier()(token);
+  const handler = createMcpOAuthMiddleware({
+    verifyAccessToken: async () => verified,
+    resourceMetadataUrl: "https://mcp.duxijnglab.com/.well-known/oauth-protected-resource/mcp"
+  });
+  const req = {
+    get: (name: string) => name.toLowerCase() === "authorization" ? "Bearer " + token : undefined,
+    body: { method: "initialize" }
+  } as { get(name: string): string | undefined; body: unknown; auth?: import("@modelcontextprotocol/server").AuthInfo };
+  let nextCalled = false;
+  const response = {
+    setHeader() { return this; },
+    status() { return this; },
+    json() { return this; }
+  };
+  await handler(req as never, response as never, (() => { nextCalled = true; }) as never);
+  assert.equal(nextCalled, true);
+  assert.equal(req.auth?.clientId, "mcp-test-client");
+  assert.equal(req.auth?.resource?.toString(), resource);
+  assert.equal(req.auth?.extra?.tenantId, tenantId);
+  assert.equal(req.auth?.extra?.userId, userId);
+  assert.equal(req.auth?.extra?.authorizationId, authorizationId);
+});
+
+test("attaches validated Auth0 tenant identity to MCP SDK authInfo", async () => {
+  const token = makeToken();
+  const verified = await createVerifier()(token);
+  const handler = createMcpOAuthMiddleware({
+    verifyAccessToken: async () => verified,
+    resourceMetadataUrl: "https://mcp.duxijnglab.com/.well-known/oauth-protected-resource/mcp"
+  });
+  const req = {
+    get: (name: string) => name.toLowerCase() === "authorization" ? "Bearer " + token : undefined,
+    body: { method: "initialize" }
+  } as { get(name: string): string | undefined; body: unknown; auth?: import("@modelcontextprotocol/server").AuthInfo };
+  let nextCalled = false;
+  const response = {
+    setHeader() { return this; },
+    status() { return this; },
+    json() { return this; }
+  };
+  await handler(req as never, response as never, (() => { nextCalled = true; }) as never);
+  assert.equal(nextCalled, true);
+  assert.equal(req.auth?.clientId, "mcp-test-client");
+  assert.equal(req.auth?.resource?.toString(), resource);
+  assert.equal(req.auth?.extra?.tenantId, tenantId);
+  assert.equal(req.auth?.extra?.userId, userId);
+  assert.equal(req.auth?.extra?.authorizationId, authorizationId);
 });
 
 test("rejects a missing bearer token with a metadata discovery challenge", async () => {

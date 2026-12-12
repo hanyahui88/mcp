@@ -34,7 +34,7 @@ services:
       PORT: "3000"
       DATABASE_URL: postgres://app_user:CHANGE_ME@postgres:5432/mcp
       REDIS_URL: redis://redis:6379
-      INTERNAL_SERVICE_SECRET: CHANGE_ME_AT_LEAST_32_BYTES
+      INTERNAL_SERVICE_SECRET: "${INTERNAL_SERVICE_SECRET:?set INTERNAL_SERVICE_SECRET}"
       INTERNAL_SERVICE_AUDIENCE: mcp-web-internal
       CREDENTIAL_ENCRYPTION_PROVIDER: openbao-transit
     ports: ["3000:3000"]
@@ -48,8 +48,12 @@ services:
       dockerfile: Dockerfile
     environment:
       NODE_ENV: production
-      MCP_WEB_INTERNAL_URL: http://web:3000
-      INTERNAL_SERVICE_SECRET: CHANGE_ME_AT_LEAST_32_BYTES
+      HOST: 0.0.0.0
+      ALLOWED_HOSTS: mcp.duxijnglab.com
+      MCP_WEB_INTERNAL_URL: ${MCP_WEB_INTERNAL_URL:-https://mcp.duxijnglab.com}
+      MCP_AUTH_ISSUER_URL: ${MCP_AUTH_ISSUER_URL:?set Auth0 issuer URL}
+      MCP_AUTH_RESOURCE_URL: ${MCP_AUTH_RESOURCE_URL:-https://mcp.duxijnglab.com/mcp}
+      INTERNAL_SERVICE_SECRET: "${INTERNAL_SERVICE_SECRET:?set INTERNAL_SERVICE_SECRET}"
       INTERNAL_SERVICE_AUDIENCE: mcp-web-internal
     ports: ["8081:8081"]
     depends_on:
@@ -65,7 +69,7 @@ services:
       REDIS_URL: redis://redis:6379
       QUEUE_NAME: mcp-tasks
       QUEUE_CONCURRENCY: "5"
-      INTERNAL_SERVICE_SECRET: CHANGE_ME_AT_LEAST_32_BYTES
+      INTERNAL_SERVICE_SECRET: "${INTERNAL_SERVICE_SECRET:?set INTERNAL_SERVICE_SECRET}"
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
