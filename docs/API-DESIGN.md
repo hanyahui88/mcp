@@ -198,16 +198,23 @@ Tool Version 是不可变快照：修改 Draft 追加新版本，不更新历史
 
 ### 4.5 OpenAPI 导入
 
+当前已实现的接口：
+
 | Method | Path | 用途 |
 |---|---|---|
-| POST | /api/v1/openapi-imports | 创建导入任务（URL 或上传文件引用） |
-| GET | /api/v1/openapi-imports/{importId} | 查询导入状态 |
-| GET | /api/v1/openapi-imports/{importId}/candidates | 获取候选 API |
-| POST | /api/v1/openapi-imports/{importId}/selection | 保存选择和配置 |
-| POST | /api/v1/openapi-imports/{importId}/drafts | 生成 Tool Draft |
-| POST | /api/v1/openapi-imports/{importId}/cancel | 取消导入 |
+| POST | /api/v1/openapi/imports | 创建租户隔离的异步导入任务（URL 或受控文件引用） |
+| GET | /api/v1/openapi/imports/{importId} | 查询导入状态、结果和失败摘要 |
 
-URL 拉取经过 Connector SSRF 规则；远程 $ref 默认禁用或使用受控解析器。导入只生成 Draft，不自动发布。
+以下为后续管理能力的目标契约，尚未全部实现；完成前不得将其视为可调用接口：
+
+| Method | Path | 用途 |
+|---|---|---|
+| GET | /api/v1/openapi/imports/{importId}/candidates | 获取候选 API |
+| POST | /api/v1/openapi/imports/{importId}/selection | 保存选择和配置 |
+| POST | /api/v1/openapi/imports/{importId}/drafts | 生成 Tool Draft |
+| POST | /api/v1/openapi/imports/{importId}/cancel | 取消导入 |
+
+URL 拉取经过 Connector SSRF 规则；远程 $ref 默认拒绝。本阶段异步处理只生成可审核 Draft，不自动发布。
 
 ### 4.6 Skills、MCP 客户端、审计和用量
 
