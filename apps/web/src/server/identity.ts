@@ -274,13 +274,25 @@ export async function withToolRegistryRuntime<T>(
   return fn({ registry: new ToolRegistryService(db, tenants, new PlatformAdminRepository(db)) });
 }
 
-/** Worker 内部任务执行的可信快照；身份与业务参数一律从数据库任务记录读取。 */
-export async function loadWorkerTaskForExecution(tenantId: string, taskId: string, userId: string) {
+/** Worker 内部任务执行的可信快照；身份、执行尝试和业务参数均从数据库重建。 */
+export async function loadWorkerTaskForExecution(
+  tenantId: string, taskId: string, userId: string, workerId: string
+) {
   return withTenantContext(getDatabase(), tenantId, async (tx) => {
-    const [task] = await new TaskRepository(tx, tenantId).getById(taskId);
+    const tasks = new TaskRepository(tx, tenantId);
+    const [task] = await tasks.getById(taskId);
     if (!task || task.status !== "running" || task.createdBy !== userId) {
       throw Object.assign(new Error("Worker task is not active for this identity"), {
         code: "TASK_NOT_EXECUTABLE", status: 409
+      });
+    }
+    if (task.expiresAt && task.expiresAt <= new Date()) {
+      throw Object.assign(new Error("Worker task has expired"), { code: "TASK_EXPIRED", status: 409 });
+    }
+    const [attempt] = await tasks.listAttempts(taskId);
+    if (!attempt || attempt.status !== "running" || attempt.workerId !== workerId) {
+      throw Object.assign(new Error("Worker does not own the running task attempt"), {
+        code: "TASK_ATTEMPT_NOT_OWNED", status: 403
       });
     }
     const tools = new ToolRepository(tx, tenantId);

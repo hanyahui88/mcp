@@ -19,7 +19,7 @@ function parseTaskId(raw: string): string {
   return (value as { taskId: string }).taskId;
 }
 
-/** Worker 只提交 taskId；身份、工具定义和业务输入由服务端数据库记录重建。 */
+/** Worker 只提交 taskId；身份、执行尝试、工具定义和业务输入由服务端数据库记录重建。 */
 export async function POST(request: NextRequest) {
   const requestId = resolveRequestId(request);
   try {
@@ -30,11 +30,15 @@ export async function POST(request: NextRequest) {
         claims.authorizationId !== undefined) {
       throw new ApiRequestError("AUTHORIZATION_DENIED", 403, "仅允许 Worker 服务执行任务");
     }
+    const workerId = claims.subject.slice("worker:".length);
+    if (!workerId || workerId.length > 160) {
+      throw new ApiRequestError("AUTHORIZATION_DENIED", 403, "Worker 身份不合法");
+    }
     if (claims.requestId !== requestId) {
       throw new ApiRequestError("VALIDATION_FAILED", 400, "requestId 与内部服务声明不一致");
     }
     const taskId = parseTaskId(raw);
-    const task = await loadWorkerTaskForExecution(claims.tenantId, taskId, claims.userId);
+    const task = await loadWorkerTaskForExecution(claims.tenantId, taskId, claims.userId, workerId);
     const result = await withToolExecutionRuntime(({ toolExecution }) =>
       toolExecution.execute(tenantContextFromClaims(claims), {
         toolName: task.toolName,
