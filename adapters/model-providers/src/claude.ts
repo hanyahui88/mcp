@@ -177,7 +177,7 @@ export class ClaudeProvider implements ModelProvider {
     const response = await fetch(this.endpoint, {
       method: "POST",
       headers: {
-        "x-api-key": this.config.apiKey,
+        "x-api-key": apiKeyValue(this.config.apiKey),
         "anthropic-version": "2023-06-01",
         "content-type": "application/json",
         "accept": "text/event-stream"
