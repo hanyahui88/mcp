@@ -24,6 +24,9 @@ export async function POST(request: NextRequest) {
     }
     const parsed = IntrospectSchema.safeParse(value);
     if (!parsed.success) throw new ApiRequestError("VALIDATION_FAILED", 400, "introspect 请求不合法");
+    if (parsed.data.authorizationId !== claims.authorizationId) {
+      throw new ApiRequestError("AUTHORIZATION_DENIED", 403, "只能查询当前 Access Token 绑定的 MCP 授权");
+    }
     await assertInternalMcpAuthorization(claims, "tools:read");
     const record = await findInternalMcpAuthorization(claims, parsed.data.authorizationId);
     return apiOk({

@@ -22,9 +22,19 @@ interface JsonWebKeySet {
   }>;
 }
 
+export const AUTH0_MCP_CLAIMS = {
+  tenantId: "https://mcp.duxijnglab.com/claims/tenant_id",
+  userId: "https://mcp.duxijnglab.com/claims/user_id",
+  authorizationId: "https://mcp.duxijnglab.com/claims/authorization_id"
+} as const;
+
 export interface VerifiedAccessToken {
   issuer: string;
   subject: string;
+  clientId: string;
+  tenantId: string;
+  userId: string;
+  authorizationId: string;
   audience: readonly string[];
   scopes: ReadonlySet<string>;
   expiresAt: number;
@@ -42,6 +52,15 @@ type FetchLike = typeof fetch;
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const CLOCK_SKEW_SECONDS = 60;
 const FETCH_TIMEOUT_MS = 5000;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function requiredStringClaim(claims: Record<string, unknown>, name: string, maxLength = 256): string {
+  const value = claims[name];
+  if (typeof value !== "string" || !value.trim() || value.length > maxLength) {
+    throw new OAuthTokenValidationError();
+  }
+  return value;
+}
 
 function parseJsonObject(value: string): Record<string, unknown> {
   const parsed: unknown = JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
@@ -162,6 +181,10 @@ export function createAuth0TokenVerifier(
 
       const now = Math.floor(Date.now() / 1000);
       const audiences = audienceList(claims.aud);
+      const tenantId = requiredStringClaim(claims, AUTH0_MCP_CLAIMS.tenantId);
+      const userId = requiredStringClaim(claims, AUTH0_MCP_CLAIMS.userId);
+      const authorizationId = requiredStringClaim(claims, AUTH0_MCP_CLAIMS.authorizationId);
+      const clientId = requiredStringClaim(claims, typeof claims.azp === "string" ? "azp" : "client_id");
       if (
         claims.iss !== issuerUrl ||
         !audiences.includes(config.resourceUrl) ||
@@ -169,7 +192,9 @@ export function createAuth0TokenVerifier(
         claims.exp <= now - CLOCK_SKEW_SECONDS ||
         (claims.nbf !== undefined && (typeof claims.nbf !== "number" || claims.nbf > now + CLOCK_SKEW_SECONDS)) ||
         typeof claims.sub !== "string" ||
-        !claims.sub
+        !claims.sub ||
+        !UUID_PATTERN.test(tenantId) ||
+        !UUID_PATTERN.test(userId)
       ) {
         throw new OAuthTokenValidationError();
       }
@@ -177,6 +202,10 @@ export function createAuth0TokenVerifier(
       return {
         issuer: issuerUrl,
         subject: claims.sub,
+        clientId,
+        tenantId,
+        userId,
+        authorizationId,
         audience: audiences,
         scopes: parseScopes(claims.scope ?? claims.scp ?? claims.permissions),
         expiresAt: claims.exp

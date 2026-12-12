@@ -11,6 +11,7 @@
 
 import {
   acceptedContent,
+  fromJsonSchema,
   inputRequired,
   inputResponse,
   McpServer
@@ -22,6 +23,7 @@ import { fileStorage } from "./file-storage.js";
 import { warehouseImportClient } from "./warehouse-client.js";
 import { tokenStorage } from "./token-storage.js";
 import { config } from "./config.js";
+import type { InternalApiIdentity, WebInternalApiClient } from "./internal-api/client.js";
 
 /**
  * 文件存储接口（依赖抽象）。
@@ -61,6 +63,8 @@ interface McpServerDependencies {
   fileStorage?: FileStoragePort;
   warehouseImportClient?: WarehouseImportPort;
   tokenStorage?: TokenStoragePort;
+  internalApiClient?: WebInternalApiClient;
+  identity?: InternalApiIdentity;
 }
 
 /**
@@ -86,14 +90,17 @@ const confirmationSchema = z.object({
  * 注意：本函数只负责创建和注册 MCP 能力，不负责监听 HTTP 端口。
  * HTTP 服务由 src/index.ts 创建，并把请求转交给这个 Server。
  */
-export function createMcpServer(
+export async function createMcpServer(
   skills: SkillCatalog,
   dependencies: McpServerDependencies = {}
-): McpServer {
+): Promise<McpServer> {
   // 如果调用方传入了测试替身，就使用测试替身；否则使用项目真实的业务依赖。
   const storage = dependencies.fileStorage ?? fileStorage;
   const warehouse = dependencies.warehouseImportClient ?? warehouseImportClient;
   const credentials = dependencies.tokenStorage ?? tokenStorage;
+  if (Boolean(dependencies.internalApiClient) !== Boolean(dependencies.identity)) {
+    throw new Error("SaaS MCP 模式必须同时提供内部 API 客户端和已验证身份。");
+  }
 
   // 创建 MCP Server，并声明服务名称和版本。
   // 客户端初始化连接时会看到这两个信息。
@@ -127,6 +134,7 @@ export function createMcpServer(
     content: [{ type: "text", text: "商标仓库 MCP 服务运行正常。" }]
   }));
 
+  if (!dependencies.internalApiClient) {
   // ---------------------------------------------------------------------------
   // Tool 2：import_trademark_excel
   // ---------------------------------------------------------------------------
@@ -292,6 +300,47 @@ export function createMcpServer(
       content: [{ type: "text", text: result }]
     };
   });
+
+  }
+
+  // SaaS 模式按当前请求身份加载工具快照；每个 HTTP 请求创建独立 McpServer，
+  // 不在不同租户之间共享注册表。工具调用只转发至 Web ToolExecutionService。
+  if (dependencies.internalApiClient && dependencies.identity) {
+    const identity = dependencies.identity;
+    if (!identity.authorizationId) {
+      throw new Error("SaaS MCP 身份缺少 authorizationId。");
+    }
+    const authorization = await dependencies.internalApiClient.introspect(identity, identity.authorizationId);
+    if (!authorization.active || authorization.tenantId !== identity.tenantId ||
+        !authorization.scopes.includes("tools:read")) {
+      throw new Error("MCP 客户端授权已撤销、租户不匹配或缺少 tools:read。");
+    }
+
+    const remoteTools = await dependencies.internalApiClient.listTools(identity);
+    const registeredNames = new Set(["ping", "import_trademark_excel"]);
+    for (const tool of remoteTools) {
+      if (!tool || typeof tool.name !== "string" || !/^[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)+$/.test(tool.name) ||
+          tool.name.length > 128 || registeredNames.has(tool.name) ||
+          !tool.inputSchema || typeof tool.inputSchema !== "object" || Array.isArray(tool.inputSchema)) {
+        throw new Error("Web Tool Registry 返回了无效或冲突的 MCP 工具定义。");
+      }
+      registeredNames.add(tool.name);
+      server.registerTool(tool.name, {
+        title: tool.name,
+        description: typeof tool.description === "string" ? tool.description : "",
+        inputSchema: fromJsonSchema(tool.inputSchema as never)
+      }, async (args) => {
+        const result = await dependencies.internalApiClient!.callTool(identity, {
+          toolName: tool.name,
+          arguments: args as Record<string, unknown>
+        });
+        return {
+          content: result.content,
+          ...(result.status === "failed" ? { isError: true } : {})
+        };
+      });
+    }
+  }
 
   // ---------------------------------------------------------------------------
   // Resource：商标 Excel 导入说明

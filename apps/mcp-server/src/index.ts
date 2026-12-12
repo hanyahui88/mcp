@@ -11,7 +11,10 @@ import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
 import { config } from "./config.js";
 import { ApplicationError, toErrorResponse } from "@mcp/contracts";
 import { configureLogger, createRequestContextMiddleware, getRequestContext, logger, startTelemetry } from "@mcp/observability";
+import { randomUUID } from "node:crypto";
+import type { AuthInfo } from "@modelcontextprotocol/server";
 import { fileStorage } from "./file-storage.js";
+import { WebInternalApiClient, type InternalApiIdentity } from "./internal-api/client.js";
 import { createMcpServer } from "./mcp-server.js";
 import { tokenStorage } from "./token-storage.js";
 import { createAuth0TokenVerifier, createProtectedResourceMetadata } from "./auth/auth0.js";
@@ -21,7 +24,8 @@ configureLogger(config.logLevel);
 startTelemetry(config.serviceName, config.environment);
 let isReady = false;
 await fileStorage.initialize();
-await tokenStorage.initialize();
+// SaaS MCP 网关不初始化或读取旧商标仓库 Token；仅保留独立开发模式兼容。
+if (!config.internalApi) await tokenStorage.initialize();
 fileStorage.startCleanup();
 isReady = true;
 
@@ -148,7 +152,41 @@ app.post("/api/files", upload.single("file"), async (req, res, next) => {
 
 const skillsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../skills");
 const skills = await loadSkills(skillsDirectory);
-const mcpHandler = createMcpHandler(() => createMcpServer(skills));
+const internalApiClient = config.internalApi ? new WebInternalApiClient(config.internalApi) : null;
+
+function identityFromAuthInfo(authInfo: AuthInfo | undefined, requestInfo?: Request): InternalApiIdentity {
+  const extra = authInfo?.extra;
+  const required = (key: string): string => {
+    const value = extra?.[key];
+    if (typeof value !== "string" || !value.trim()) {
+      throw new Error("MCP Access Token 缺少必需的租户身份声明。");
+    }
+    return value;
+  };
+  if (!authInfo || !internalApiClient) {
+    throw new Error("SaaS MCP 请求缺少已验证的 OAuth 身份。");
+  }
+  return {
+    tenantId: required("tenantId"),
+    userId: required("userId"),
+    issuer: required("issuer"),
+    subject: required("subject"),
+    clientId: authInfo.clientId,
+    authorizationId: required("authorizationId"),
+    scopes: authInfo.scopes,
+    requestId: getRequestContext()?.requestId ??
+      requestInfo?.headers.get(config.requestIdHeader) ??
+      randomUUID()
+  };
+}
+
+// createMcpHandler creates a fresh MCP Server for each HTTP request. This keeps
+// each tenant's tool registry and execution identity isolated per exchange.
+const mcpHandler = createMcpHandler(async ({ authInfo, requestInfo }) => {
+  if (!config.internalApi || !internalApiClient) return createMcpServer(skills);
+  const identity = identityFromAuthInfo(authInfo, requestInfo);
+  return createMcpServer(skills, { internalApiClient, identity });
+});
 const nodeMcpHandler = toNodeHandler(mcpHandler);
 const mcpOAuthMiddleware: express.RequestHandler = config.mcpOAuth
   ? createMcpOAuthMiddleware({

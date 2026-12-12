@@ -1,3 +1,4 @@
+import type { AuthInfo } from "@modelcontextprotocol/server";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import type { VerifiedAccessToken } from "./auth0.js";
 
@@ -5,7 +6,8 @@ type TokenVerifier = (accessToken: string) => Promise<VerifiedAccessToken>;
 
 export function requiredScopesForMcpBody(body: unknown): string[] {
   const messages = Array.isArray(body) ? body : [body];
-  const scopes = new Set<string>();
+  // SaaS MCP factories resolve the tenant-scoped registry for each request.
+  const scopes = new Set<string>(["tools:read"]);
   for (const message of messages) {
     if (!message || typeof message !== "object" || Array.isArray(message)) continue;
     const method = (message as { method?: unknown }).method;
@@ -60,6 +62,22 @@ export function createMcpOAuthMiddleware(options: {
       return;
     }
 
+    const authInfo: AuthInfo = {
+      token: accessToken,
+      clientId: verified.clientId,
+      scopes: [...verified.scopes],
+      expiresAt: verified.expiresAt,
+      resource: new URL(verified.audience.find((item) => item) as string),
+      resourceMetadataUrl: options.resourceMetadataUrl,
+      extra: {
+        issuer: verified.issuer,
+        subject: verified.subject,
+        tenantId: verified.tenantId,
+        userId: verified.userId,
+        authorizationId: verified.authorizationId
+      }
+    };
+    (req as Request & { auth?: AuthInfo }).auth = authInfo;
     next();
   };
 }
