@@ -164,7 +164,7 @@ test("MCP-01 exposes tenant-scoped Web tools through the standard MCP protocol",
       name: "crm.lookup",
       arguments: { customerId: "customer-1" }
     });
-    assert.equal(result.isError, undefined);
+    assert.equal(result.isError, false);
     assert.equal(result.content[0]?.type, "text");
     assert.equal(result.content[0]?.text, "CRM 客户查询成功");
     assert.ok(calls.includes("/internal/v1/mcp/authorization/introspect"));
