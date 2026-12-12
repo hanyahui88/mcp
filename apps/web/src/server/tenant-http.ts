@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { NextResponse, type NextRequest } from "next/server";
+import type { NextRequest } from "next/server";
+import { apiError, ApiRequestError } from "@/server/api-response";
 import type { IdentityService, PlatformSession } from "@/modules/identity/identity-service";
-import { TenantAccessError } from "@/modules/tenant/tenant-service";
 
 /** 所有租户 API 从 HttpOnly Session Cookie 解析当前用户，不接受 userId 请求参数。 */
 export async function requirePlatformSession(request: NextRequest, identity: IdentityService): Promise<PlatformSession | null> {
@@ -14,15 +14,14 @@ export function getRequestId(request: NextRequest): string {
   return supplied && /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(supplied) ? supplied : randomUUID();
 }
 
-export function tenantErrorResponse(error: unknown) {
-  if (error instanceof SyntaxError) return NextResponse.json({ error: "VALIDATION_FAILED" }, { status: 400 });
-  if (error instanceof Error && "code" in error && (error as Error & { code?: string }).code === "23505") {
-    return NextResponse.json({ error: "RESOURCE_CONFLICT" }, { status: 409, headers: { "cache-control": "no-store" } });
-  }
-  if (error instanceof TenantAccessError) {
-    return NextResponse.json({ error: error.code }, { status: error.status, headers: { "cache-control": "no-store" } });
-  }
-  if (error instanceof Error) {
+export function tenantErrorResponse(error: unknown, requestId: string = randomUUID()) {
+  let mapped: unknown = error;
+  if (error instanceof SyntaxError) {
+    mapped = new ApiRequestError("VALIDATION_FAILED", 400, "请求体不是合法 JSON");
+  } else if (error instanceof Error && "code" in error &&
+      (error as Error & { code?: string }).code === "23505") {
+    mapped = new ApiRequestError("RESOURCE_CONFLICT", 409, "资源已存在");
+  } else if (error instanceof Error) {
     const known: Record<string, { status: number; code: string }> = {
       TENANT_MEMBER_NOT_FOUND: { status: 404, code: "TENANT_MEMBER_NOT_FOUND" },
       TENANT_INVITATION_NOT_FOUND: { status: 404, code: "TENANT_INVITATION_NOT_FOUND" },
@@ -37,10 +36,11 @@ export function tenantErrorResponse(error: unknown) {
       AUTHORIZATION_DENIED: { status: 403, code: "AUTHORIZATION_DENIED" },
       TENANT_INVITATION_PENDING: { status: 409, code: "TENANT_INVITATION_PENDING" },
       ALREADY_TENANT_MEMBER: { status: 409, code: "ALREADY_TENANT_MEMBER" },
-      TENANT_NOT_SELECTED: { status: 404, code: "TENANT_NOT_SELECTED" }
+      TENANT_NOT_SELECTED: { status: 404, code: "TENANT_NOT_SELECTED" },
+      TENANT_NOT_FOUND: { status: 404, code: "TENANT_NOT_FOUND" }
     };
-    const mapped = known[error.message];
-    if (mapped) return NextResponse.json({ error: mapped.code }, { status: mapped.status, headers: { "cache-control": "no-store" } });
+    const value = known[error.message];
+    if (value) mapped = new ApiRequestError(value.code, value.status, value.code);
   }
-  return NextResponse.json({ error: "INTERNAL_ERROR" }, { status: 500, headers: { "cache-control": "no-store" } });
+  return apiError(mapped, requestId);
 }

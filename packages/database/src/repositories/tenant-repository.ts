@@ -72,6 +72,39 @@ export class TenantRepository {
     });
   }
 
+  /** 租户详情必须通过当前租户上下文读取，并重新确认成员关系。 */
+  async getTenant(tenantId: string, actorUserId: string) {
+    return withTenantContext(this.db, tenantId, async (tx) => {
+      if (!await actorRole(tx, tenantId, actorUserId)) throw new Error("TENANT_MEMBERSHIP_REQUIRED");
+      const [tenant] = await tx.select({
+        id: tenants.id, name: tenants.name, slug: tenants.slug, status: tenants.status,
+        createdAt: tenants.createdAt, updatedAt: tenants.updatedAt
+      }).from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+      return tenant ?? null;
+    });
+  }
+
+  /** 租户资料修改在事务内重新校验角色，并锁定租户行防止并发更新。 */
+  async updateTenant(
+    tenantId: string,
+    actorUserId: string,
+    patch: { name?: string; slug?: string }
+  ) {
+    return withTenantContext(this.db, tenantId, async (tx) => {
+      await tx.execute(sql`select id from tenants where id = ${tenantId} for update`);
+      const role = await actorRole(tx, tenantId, actorUserId);
+      if (role !== "owner" && role !== "admin") throw new Error("AUTHORIZATION_DENIED");
+      const [updated] = await tx.update(tenants)
+        .set({ ...patch, updatedAt: new Date() })
+        .where(eq(tenants.id, tenantId))
+        .returning({
+          id: tenants.id, name: tenants.name, slug: tenants.slug, status: tenants.status,
+          createdAt: tenants.createdAt, updatedAt: tenants.updatedAt
+        });
+      return updated ?? null;
+    });
+  }
+
   async listMembers(tenantId: string, actorUserId: string) {
     return withTenantContext(this.db, tenantId, async (tx) => {
       if (!await actorRole(tx, tenantId, actorUserId)) throw new Error("TENANT_MEMBERSHIP_REQUIRED");

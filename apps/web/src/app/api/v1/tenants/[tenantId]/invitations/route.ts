@@ -1,25 +1,28 @@
-import { type NextRequest, NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { TenantService } from "@/modules/tenant/tenant-service";
+import { ApiRequestError, apiOk } from "@/server/api-response";
 import { withTenantRuntime } from "@/server/identity";
 import { getRequestId, requirePlatformSession, tenantErrorResponse } from "@/server/tenant-http";
+
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest, context: { params: Promise<{ tenantId: string }> }) {
+  const requestId = getRequestId(request);
   try {
     const { tenantId } = await context.params;
     const body: unknown = await request.json();
     if (!body || typeof body !== "object" || Array.isArray(body) ||
-        Object.keys(body as object).some((key) => !["email", "role"].includes(key)) ||
+        Object.keys(body).some((key) => !["email", "role"].includes(key)) ||
         typeof (body as Record<string, unknown>).email !== "string" ||
         !["admin", "member"].includes(String((body as Record<string, unknown>).role))) {
-      return NextResponse.json({ error: "VALIDATION_FAILED" }, { status: 400 });
+      throw new ApiRequestError("VALIDATION_FAILED", 400, "邀请参数不合法");
     }
     const value = body as { email: string; role: "admin" | "member" };
     return await withTenantRuntime(async ({ identity, tenants }) => {
       const session = await requirePlatformSession(request, identity);
-      if (!session) return NextResponse.json({ error: "AUTHENTICATION_REQUIRED" }, { status: 401 });
-      const invitation = await new TenantService(tenants).invite(session, tenantId, value.email, value.role, getRequestId(request));
-      return NextResponse.json({ invitation }, { status: 201, headers: { "cache-control": "no-store" } });
+      if (!session) throw new ApiRequestError("AUTHENTICATION_REQUIRED", 401, "身份无效或会话已过期");
+      const invitation = await new TenantService(tenants).invite(session, tenantId, value.email, value.role, requestId);
+      return apiOk({ invitation }, requestId, 201);
     });
-  } catch (error) { return tenantErrorResponse(error); }
+  } catch (error) { return tenantErrorResponse(error, requestId); }
 }
