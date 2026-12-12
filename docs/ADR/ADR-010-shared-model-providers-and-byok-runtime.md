@@ -55,6 +55,7 @@
 3. `ProviderRuntimeService` 通过 `ProviderCredentialReader` 获取短时 Key；`ProviderCredentialService` 新增基于 `TenantContext` 的解析方法，个人 Key 失效时 fail-closed。
 4. `ProviderCredentialValidator` 使用一次最小模型请求验证 Key，不发送业务数据。
 5. 能力声明：streaming/toolCalling/jsonSchemaTools/cancellation 为 true；tokenUsage 当前为 false（适配器尚未暴露用量）。
+6. BYOK Key 在 Runtime 中以 Buffer 引用传递，Provider 适配器不持有长期 JavaScript 字符串；只在发起 HTTP 请求时创建 Header 字符串。CredentialService 在作用域回调结束后（无论成功或异常）清零 Buffer；保留在作用域外的 Provider 实例因 Buffer 已清零而无法继续认证。
 
 ## 5. 决策理由
 
@@ -77,12 +78,15 @@
 | I-002 | Provider 配置、能力声明与运行时工厂 | `apps/web/src/modules/providers` | 已完成 |
 | I-003 | 基于 TenantContext 的 BYOK 解析 | ProviderCredentialService | 已完成 |
 | I-004 | 组合根接线 | `apps/web/src/server/identity.ts` | 已完成 |
+| I-005 | BYOK Buffer 生命周期与回调外 Provider 失效保护 | Provider Runtime / shared adapters | 已完成（PR #54） |
 
 ## 8. 验证方式
 
 - [x] 原有 Provider 单元测试全部通过。
 - [x] 配置校验、能力声明、适配器工厂和 Key 不回显测试通过。
 - [x] 个人 Key 失效错误可向上传播且不回退。
+- [x] OpenAI-compatible 与 Claude 测试验证凭证 Buffer 在回调后清零，保留的 Provider 实例不能继续认证。
+- [x] Required CI Gate Run #48975698895 通过。
 
 ## 9. 相关文档与决策
 
@@ -95,6 +99,7 @@
 | 日期 | 变更内容 | 原因 |
 |---|---|---|
 | 2026-12-11 | 创建 ADR | BE-08 统一 Provider 适配器与 Runtime 边界 |
+| 2026-12-12 | 补充 BYOK Buffer 生命周期约束 | PR #54 修复作用域外 Provider 实例保留 Key 的问题 |
 
 ## 11. 后续复审
 
