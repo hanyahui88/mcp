@@ -35,7 +35,7 @@
 3. `TaskRepository.claimForExecution` 行锁 + 条件更新原子认领，并创建 attempt。
 4. `OutboxDispatcher` 逐事件认领/投递/确认；失败指数退避并最终标记 dead。
 5. Worker 只把消息 `tenantId` 当 RLS 查询提示，读取任务行后验证归属，并以任务记录重建 `TenantContext`。
-6. 可重试失败写回 queued + Outbox；达到最大尝试次数进入 failed。
+6. 可重试失败写回 queued + Outbox；达到最大尝试次数进入 failed。异步写操作以 Task ID 作为稳定 Idempotency-Key；未声明幂等策略的写工具拒绝进入异步执行，避免不确定结果自动重试造成重复副作用。
 7. Worker 未注册处理器时明确失败（`TASK_PROCESSOR_NOT_FOUND`），不静默丢弃。
 
 ## 5. 决策影响

@@ -42,7 +42,8 @@ export async function POST(request: NextRequest) {
     const result = await withToolExecutionRuntime(({ toolExecution }) =>
       toolExecution.execute(tenantContextFromClaims(claims), {
         toolName: task.toolName,
-        arguments: task.input
+        arguments: task.input,
+        idempotencyKey: task.taskId
       }));
     return apiOk({ taskId, output: result.output }, requestId);
   } catch (error) {

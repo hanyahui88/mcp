@@ -318,6 +318,16 @@ export async function loadWorkerTaskForExecution(
         code: "TASK_CONNECTION_MISMATCH", status: 409
       });
     }
+    const method = typeof published.executionConfig.method === "string"
+      ? published.executionConfig.method.toUpperCase() : "";
+    const idempotencyPolicy = published.idempotencyPolicy;
+    const idempotencyEnabled = idempotencyPolicy !== null && typeof idempotencyPolicy === "object" &&
+      "enabled" in idempotencyPolicy && idempotencyPolicy.enabled === true;
+    if (["POST", "PUT", "PATCH", "DELETE"].includes(method) && !idempotencyEnabled) {
+      throw Object.assign(new Error("Async write tools require an enabled idempotency policy"), {
+        code: "TASK_TOOL_IDEMPOTENCY_REQUIRED", status: 409
+      });
+    }
     if (!task.input || typeof task.input !== "object" || Array.isArray(task.input)) {
       throw Object.assign(new Error("Task input is invalid"), { code: "TASK_INPUT_INVALID", status: 400 });
     }

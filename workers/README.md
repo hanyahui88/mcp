@@ -8,7 +8,7 @@ Worker 与 Web 共用代码和版本，独立进程运行任务消费，不在 H
 2. Worker Outbox Dispatcher 周期扫描可投递事件，使用租约原子认领。
 3. `task.queued` 转为 BullMQ `task.execute`，BullMQ Job ID 固定为 Outbox Event ID。
 4. TaskConsumer 仅把消息 tenantId 作为 RLS 查询提示；重新读取 Task 行、校验租户和成员、原子认领并重建 TenantContext。
-5. 默认 Tool Processor 只把 taskId 发送到 Web 内部执行接口。Web 从 PostgreSQL 重新读取 Task、Tool 和发布版本，再调用统一 ToolExecutionService。
+5. 默认 Tool Processor 只把 taskId 发送到 Web 内部执行接口。Web 从 PostgreSQL 重新读取 Task、Tool 和发布版本，再调用统一 ToolExecutionService；写操作使用 taskId 作为稳定 Idempotency-Key，未启用幂等策略的写工具拒绝异步执行。
 6. Worker 将执行结果和 Attempt 状态写回 PostgreSQL；可重试失败在同一事务内重新排队并写入下一条 Outbox Event。
 
 ## 必需环境变量
