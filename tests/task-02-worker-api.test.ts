@@ -44,6 +44,37 @@ test("TASK-02 Worker client signs task references and returns Web ToolExecutionS
   assert.equal(verified, true);
 });
 
+test("BE-09 Worker client signs only an OpenAPI import reference for the Web processor", async () => {
+  const verifier = new InternalServiceAuthenticator({ secret, audience: "mcp-web-internal", issuer: "mcp-server" });
+  const importInput = {
+    tenantId: "00000000-0000-4000-8000-000000000001",
+    importId: "00000000-0000-4000-8000-000000000003",
+    workerId: "worker-test",
+    requestId: "worker-openapi-1"
+  };
+  let verified = false;
+  const client = new WorkerInternalApiClient({
+    baseUrl: "https://mcp.duxijnglab.com", secret, audience: "mcp-web-internal",
+    serviceId: "worker", issuer: "mcp-server", timeoutMs: 5_000
+  }, async (url, init) => {
+    const body = String(init?.body ?? "");
+    const claims = await verifier.authenticate({
+      authorization: new Headers(init?.headers).get("authorization") ?? undefined,
+      method: init?.method ?? "POST", path: new URL(String(url)).pathname, body
+    });
+    verified = true;
+    assert.equal(claims.serviceId, "worker");
+    assert.equal(claims.tenantId, importInput.tenantId);
+    assert.equal(claims.userId, "00000000-0000-4000-8000-000000000008");
+    assert.equal(claims.issuer, "worker.internal");
+    assert.deepEqual(claims.scopes, ["openapi:import"]);
+    assert.deepEqual(JSON.parse(body), { importId: importInput.importId });
+    return Response.json({ code: 0, message: "success", data: { importId: importInput.importId, status: "succeeded" } });
+  });
+  assert.deepEqual(await client.executeOpenApiImport(importInput), { importId: importInput.importId, status: "succeeded" });
+  assert.equal(verified, true);
+});
+
 test("TASK-02 rejects insecure internal API endpoints and short service secrets", () => {
   assert.throws(() => new WorkerInternalApiClient({
     baseUrl: "http://web.internal", secret, audience: "mcp-web-internal",

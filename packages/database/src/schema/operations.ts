@@ -76,6 +76,35 @@ export const storedFiles = pgTable("stored_files", {
   check("stored_files_status_check", sql`${t.status} in ('pending','available','quarantined','deleted')`)
 ]);
 
+
+/** OpenAPI 异步导入记录；原始文档仅供导入处理，永不自动发布 Tool。 */
+export const openapiImports = pgTable("openapi_imports", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull(),
+  createdBy: uuid("created_by").notNull(),
+  connectionId: uuid("connection_id"),
+  sourceType: varchar("source_type", { length: 16 }).notNull(),
+  sourceUrl: text("source_url"),
+  sourceDocument: text("source_document"),
+  options: jsonb("options").notNull(),
+  status: varchar("status", { length: 24 }).notNull().default("queued"),
+  attempts: integer("attempts").notNull().default(0),
+  lockedAt: timestamp("locked_at", { withTimezone: true }),
+  result: jsonb("result"),
+  errorCode: varchar("error_code", { length: 80 }),
+  errorMessage: text("error_message"),
+  startedAt: timestamp("started_at", { withTimezone: true }),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+}, (t) => [
+  index("openapi_imports_tenant_created_idx").on(t.tenantId, t.createdAt),
+  index("openapi_imports_tenant_status_idx").on(t.tenantId, t.status, t.createdAt),
+  check("openapi_imports_source_check", sql`(${t.sourceType} = 'url' and ${t.sourceUrl} is not null and ${t.sourceDocument} is null) or (${t.sourceType} = 'text' and ${t.sourceDocument} is not null and ${t.sourceUrl} is null)`),
+  check("openapi_imports_status_check", sql`${t.status} in ('queued','processing','succeeded','failed')`),
+  check("openapi_imports_attempts_check", sql`${t.attempts} >= 0`)
+]);
+
 /** 幂等记录；按租户、业务范围和幂等键唯一，避免重复执行写操作。 */
 export const idempotencyRecords = pgTable("idempotency_records", {
   id: uuid("id").defaultRandom().primaryKey(),

@@ -2,6 +2,9 @@
 export interface QueuePublishOptions {
   readonly jobId?: string;
   readonly delayMs?: number;
+  /** 可选的队列级传输重试；业务状态仍由 PostgreSQL 管理。 */
+  readonly attempts?: number;
+  readonly backoffMs?: number;
 }
 
 export interface QueuePublisher {

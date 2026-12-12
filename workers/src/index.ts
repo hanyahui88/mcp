@@ -3,7 +3,7 @@
  * Worker 常规数据库账号保留 RLS；全租户 Outbox 扫描只使用列权限受限的专用账号。
  */
 import { pathToFileURL } from "node:url";
-import { createDatabase, OutboxDispatchRepository, TaskRepository, withTenantContext, type DatabaseConnection } from "@mcp/database";
+import { createDatabase, OutboxDispatchRepository, OpenApiImportRepository, TaskRepository, withTenantContext, type DatabaseConnection } from "@mcp/database";
 import {
   BullMqQueueConsumer,
   BullMqQueuePublisher,
@@ -18,6 +18,8 @@ import {
   WorkerInternalApiClient
 } from "./internal-api/task-execution-client.js";
 import { createToolExecutionTaskProcessor } from "./processors/tool-execution.js";
+import { createOpenApiImportProcessor } from "./processors/openapi-import.js";
+import { OpenApiImportConsumer } from "./consumers/openapi-import-consumer.js";
 import { logWorkerStartup } from "./bootstrap.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -53,6 +55,7 @@ export async function startWorker(
   const queueOptions = createQueueOptions(queueConfig);
   const publisher = new BullMqQueuePublisher(queueOptions);
   const consumer = new BullMqQueueConsumer(queueOptions);
+  const openApiImportConsumer = new OpenApiImportConsumer({ database: database.db, processor: createOpenApiImportProcessor(options.internalApiClient ?? new WorkerInternalApiClient(parseWorkerInternalApiConfig())), workerId });
   const taskConsumer = new TaskConsumer({
     database: database.db,
     processors: options.processors ?? new Map(),
@@ -71,22 +74,31 @@ export async function startWorker(
         errorName: error instanceof Error ? error.name : "unknown"
       }),
       onDeadEvent: async (event) => {
-        if (event.aggregateType !== "task" || !UUID.test(event.aggregateId)) return;
-        await withTenantContext(database.db, event.tenantId, (tx) =>
-          new TaskRepository(tx, event.tenantId).failQueued(event.aggregateId, {
-            code: "TASK_QUEUE_DISPATCH_FAILED",
-            message: "任务未能进入队列"
-          }));
+        if (!UUID.test(event.aggregateId)) return;
+        if (event.aggregateType === "task") {
+          await withTenantContext(database.db, event.tenantId, (tx) =>
+            new TaskRepository(tx, event.tenantId).failQueued(event.aggregateId, {
+              code: "TASK_QUEUE_DISPATCH_FAILED", message: "任务未能进入队列"
+            }));
+        } else if (event.aggregateType === "openapi_import") {
+          await withTenantContext(database.db, event.tenantId, (tx) =>
+            new OpenApiImportRepository(tx, event.tenantId).fail(event.aggregateId, {
+              code: "OPENAPI_QUEUE_DISPATCH_FAILED", message: "OpenAPI 导入未能进入队列"
+            }));
+        }
       }
     }
   );
 
   try {
-    await consumer.start((job) => taskConsumer.handle(job));
+    await consumer.start(async (job) => {
+      if (job.name === "task.execute") return taskConsumer.handle(job);
+      if (job.name === "openapi.import.execute") return openApiImportConsumer.handle(job);
+    });
     dispatcher.start();
     logWorkerStartup();
     logger.info("worker started", {
-      workerId, queue: queueConfig.queueName, outboxPolling: true, processors: "tool-execution"
+      workerId, queue: queueConfig.queueName, outboxPolling: true, processors: "tool-execution,openapi-import"
     });
   } catch (error) {
     await dispatcher.stop().catch(() => undefined);

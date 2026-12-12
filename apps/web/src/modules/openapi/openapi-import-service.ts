@@ -92,6 +92,13 @@ export class OpenApiImportService {
     private readonly authorizer: OpenApiImportAuthorizer
   ) {}
 
+  /** 在创建异步任务前和 Worker 执行时复核租户连接归属与状态。 */
+  async verifyConnection(context: TenantContext, connectionId: string): Promise<void> {
+    assertTenantContextActive(context);
+    await this.authorizer.assertImportAllowed(context);
+    await this.authorizer.verifyConnection(context, connectionId);
+  }
+
   /** 从上传的 JSON/YAML 文本导入。 */
   async importFromText(
     context: TenantContext,

@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gt, isNull, lte, min, or, sql } from "drizzle-orm";
 import type { Database } from "../client.js";
 import type { TenantTransaction } from "../tenant-context.js";
 import {
-  tasks, taskAttempts, storedFiles, idempotencyRecords, outboxEvents,
+  tasks, taskAttempts, storedFiles, idempotencyRecords, outboxEvents, openapiImports,
   auditLogs, usageRecords, quotaPolicies
 } from "../schema/operations.js";
 import { assertUserExists, LogicalReferenceNotFoundError } from "../integrity.js";
@@ -205,6 +205,65 @@ export class OutboxDispatchRepository {
       status: "dead", lastError: message.slice(0, 240), lockedAt: null
     }).where(and(eq(outboxEvents.id, id), eq(outboxEvents.tenantId, tenantId),
       eq(outboxEvents.status, "processing"))).returning({ id: outboxEvents.id });
+  }
+}
+
+
+/** OpenAPI 导入仓储；所有读写均在已设置 TenantContext 的事务中执行。 */
+export class OpenApiImportRepository {
+  constructor(private readonly tx: TenantTransaction, private readonly tenantId: string) {}
+  create(input: Omit<typeof openapiImports.$inferInsert, "tenantId">) {
+    return this.tx.insert(openapiImports).values({ ...input, tenantId: this.tenantId }).returning();
+  }
+  getById(id: string) {
+    return this.tx.select().from(openapiImports).where(and(
+      eq(openapiImports.id, id), eq(openapiImports.tenantId, this.tenantId)
+    )).limit(1);
+  }
+  list(limit = 50) {
+    return this.tx.select({
+      id: openapiImports.id, connectionId: openapiImports.connectionId,
+      sourceType: openapiImports.sourceType, status: openapiImports.status,
+      attempts: openapiImports.attempts, result: openapiImports.result,
+      errorCode: openapiImports.errorCode, errorMessage: openapiImports.errorMessage,
+      createdAt: openapiImports.createdAt, updatedAt: openapiImports.updatedAt,
+      completedAt: openapiImports.completedAt
+    }).from(openapiImports).where(eq(openapiImports.tenantId, this.tenantId))
+      .orderBy(desc(openapiImports.createdAt)).limit(Math.min(Math.max(limit, 1), 200));
+  }
+  claim(id: string, now = new Date(), leaseMs = 5 * 60_000) {
+    const staleBefore = new Date(now.getTime() - leaseMs);
+    return this.tx.update(openapiImports).set({
+      status: "processing", lockedAt: now, startedAt: now,
+      attempts: sql`${openapiImports.attempts} + 1`, updatedAt: now,
+      errorCode: null, errorMessage: null
+    }).where(and(eq(openapiImports.id, id), eq(openapiImports.tenantId, this.tenantId), or(
+      eq(openapiImports.status, "queued"),
+      and(eq(openapiImports.status, "processing"),
+        or(isNull(openapiImports.lockedAt), lte(openapiImports.lockedAt, staleBefore)))
+    ))).returning();
+  }
+  retry(id: string, now = new Date()) {
+    return this.tx.update(openapiImports).set({
+      status: "queued", lockedAt: null, startedAt: null, updatedAt: now,
+      errorCode: null, errorMessage: null
+    }).where(and(eq(openapiImports.id, id), eq(openapiImports.tenantId, this.tenantId),
+      eq(openapiImports.status, "processing"))).returning();
+  }
+  complete(id: string, result: unknown, now = new Date()) {
+    return this.tx.update(openapiImports).set({
+      status: "succeeded", result, lockedAt: null, completedAt: now, updatedAt: now,
+      errorCode: null, errorMessage: null
+    }).where(and(eq(openapiImports.id, id), eq(openapiImports.tenantId, this.tenantId),
+      eq(openapiImports.status, "processing"))).returning();
+  }
+  fail(id: string, error: { code: string; message: string }, now = new Date()) {
+    return this.tx.update(openapiImports).set({
+      status: "failed", errorCode: error.code.slice(0, 80),
+      errorMessage: error.message.slice(0, 500), lockedAt: null,
+      completedAt: now, updatedAt: now
+    }).where(and(eq(openapiImports.id, id), eq(openapiImports.tenantId, this.tenantId),
+      or(eq(openapiImports.status, "queued"), eq(openapiImports.status, "processing")))).returning();
   }
 }
 

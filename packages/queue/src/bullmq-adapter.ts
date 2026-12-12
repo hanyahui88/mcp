@@ -39,7 +39,11 @@ export class BullMqQueuePublisher implements QueuePublisher {
   async publish(name: string, payload: unknown, options: QueuePublishOptions = {}) {
     const job = await this.queue.add(name, payload, {
       ...(options.jobId ? { jobId: options.jobId } : {}),
-      ...(options.delayMs ? { delay: options.delayMs } : {})
+      ...(options.delayMs ? { delay: options.delayMs } : {}),
+      ...(options.attempts && options.attempts > 1 ? {
+        attempts: options.attempts,
+        backoff: { type: "exponential", delay: options.backoffMs ?? 1_000 }
+      } : {})
     });
     return { jobId: job.id };
   }

@@ -61,7 +61,7 @@ SPEC 6.4 要求支持 OpenAPI 3.x URL/文件导入并生成待审核 Draft。BE-
 7. 生成的 Draft 必须再次通过 `validateToolDefinition`；失败项转为 `/drafts/{i}` 错误。
 8. URL 导入由 `OpenApiImportService` 经 Connector 拉取，导入服务不直接 fetch。
 
-**未完成边界：** 异步 Worker 导入与 `openapi_imports` 状态持久化依赖 TASK-01/TASK-02，本阶段只提供可同步复用的解析/生成服务和 URL 拉取入口。
+**异步执行边界：** API 在同一租户事务中写入 `openapi_imports` 与 Outbox；Worker 通过 BullMQ 稳定事件 ID 触发 Web 内部处理接口。Web 从数据库重建创建者和连接上下文，再经 SEC-01 Connector 拉取 URL、调用受限解析器并持久化 candidates/Drafts/errors。原始文档仅用于处理，不在状态 API 中回显；Draft 不自动写入发布状态。
 
 ## 5. 决策理由
 
@@ -83,13 +83,14 @@ SPEC 6.4 要求支持 OpenAPI 3.x URL/文件导入并生成待审核 Draft。BE-
 | I-001 | 纯解析/引用/Schema 收敛 | `adapters/openapi` | 已完成 |
 | I-002 | Draft 生成与名称去重 | `adapters/openapi` | 已完成 |
 | I-003 | Connector URL 导入与 Registry 校验 | `apps/web/src/modules/openapi` | 已完成 |
-| I-004 | 异步 Worker 与导入记录 | TASK-01/TASK-02 | 待开始 |
+| I-004 | 异步 Worker 与导入记录 | BE-09 | 已实现，待 Required CI Gate |
 
 ## 8. 验证方式
 
 - [x] JSON/YAML、远程 `$ref`、循环引用、重复 operationId、筛选和超大文档测试通过。
 - [x] SSRF/拉取失败映射稳定错误码。
 - [x] 所有生成 Draft 通过 BE-06 注册表校验。
+- [ ] 异步 Outbox/BullMQ/Worker/Web 内部 API 与 PostgreSQL 状态迁移通过 Required CI Gate。
 
 ## 9. 相关文档与决策
 
@@ -105,5 +106,5 @@ SPEC 6.4 要求支持 OpenAPI 3.x URL/文件导入并生成待审核 Draft。BE-
 
 ## 11. 后续复审
 
-**触发条件：** 需要支持写操作 Query/Header、组合 Schema、远程受控 `$ref` 或异步导入时。
-**复审结论：** 待确认。
+**触发条件：** 需要支持写操作 Query/Header、组合 Schema 或远程受控 `$ref` 时。
+**复审结论：** 异步导入已按 I-004 实施，解析子集边界保持不变。
