@@ -668,7 +668,7 @@ DB-03 已实现 `withTenantContext(database, tenantId, callback)`，通过参数
 
 ## DB-04 实施记录（第一批）
 
-迁移 `0003_saas_core.sql` 新增以下核心表：`business_connections`、`connection_credentials`、`user_credential_bindings`、`model_provider_configs`、`model_provider_credentials`、`tools`、`tool_versions`、`tool_publications`、`mcp_clients`、`oauth_authorizations`。迁移 `0008_be06_tool_registry.sql` 新增 `platform_admins` 与 `platform_tool_namespaces`，并强化平台工具写入 RLS、namespace 保留、Tool Version 不可变及发布历史约束。
+迁移 `0003_saas_core.sql` 新增以下核心表：`business_connections`、`connection_credentials`、`user_credential_bindings`、`model_provider_configs`、`model_provider_credentials`、`tools`、`tool_versions`、`tool_publications`、`mcp_clients`、`oauth_authorizations`。迁移 `0008_be06_tool_registry.sql` 新增 `platform_admins` 与 `platform_tool_namespaces`，并强化平台工具写入 RLS、namespace 保留、Tool Version 不可变及发布历史约束。迁移 `0009_skills.sql` 新增 `skills` 与 `skill_versions`，实现平台/租户 Skill 作用域、不可变版本与发布 RLS。
 
 - 所有表均不创建物理外键；UUID 逻辑引用由应用服务在同一事务内校验。
 - 所有表和字段均在迁移中添加中文 COMMENT；状态、范围和策略字段使用 CHECK 约束限制合法值。

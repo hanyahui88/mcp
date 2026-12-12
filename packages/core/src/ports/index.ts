@@ -6,6 +6,15 @@ export type {
   ConnectorResponse
 } from "./connector.js";
 export type {
+  MultipartPart,
+  MultipartUploadHandle,
+  ObjectStorage,
+  ObjectStorageMultipart,
+  ObjectStorageProvider,
+  PutObjectInput,
+  StoredObject
+} from "./object-storage.js";
+export type {
   ToolExecutionCommand,
   ToolExecutionResult,
   ToolExecutionService

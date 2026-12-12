@@ -1,4 +1,4 @@
-import { and, desc, eq, or } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, ne, or } from "drizzle-orm";
 import type { TenantTransaction } from "../tenant-context.js";
 import { assertTenantExists, assertUserExists, LogicalReferenceNotFoundError } from "../integrity.js";
 import {
@@ -150,6 +150,32 @@ export class ModelProviderRepository {
   listConfigs() {
     return this.tx.select().from(modelProviderConfigs).where(eq(modelProviderConfigs.tenantId, this.tenantId));
   }
+  getConfig(id: string) {
+    return this.tx.select().from(modelProviderConfigs).where(and(
+      eq(modelProviderConfigs.id, id), eq(modelProviderConfigs.tenantId, this.tenantId)
+    )).limit(1);
+  }
+  /** 行锁串行化同一 Provider 配置的并发更新，避免默认配置互相覆盖。 */
+  async updateConfig(
+    id: string,
+    input: Partial<Omit<typeof modelProviderConfigs.$inferInsert, "id" | "tenantId" | "createdAt" | "createdBy">>
+  ) {
+    const [existing] = await this.tx.select({ id: modelProviderConfigs.id }).from(modelProviderConfigs)
+      .where(and(eq(modelProviderConfigs.id, id), eq(modelProviderConfigs.tenantId, this.tenantId)))
+      .for("update").limit(1);
+    if (!existing) return [];
+    return this.tx.update(modelProviderConfigs)
+      .set({ ...input, updatedAt: new Date() })
+      .where(and(eq(modelProviderConfigs.id, id), eq(modelProviderConfigs.tenantId, this.tenantId)))
+      .returning();
+  }
+  /** 切换默认 Provider 前清除同一租户的旧默认值，满足唯一默认约束。 */
+  clearDefaultConfig(exceptId?: string) {
+    const conditions = [eq(modelProviderConfigs.tenantId, this.tenantId), eq(modelProviderConfigs.isDefault, true)];
+    if (exceptId) conditions.push(ne(modelProviderConfigs.id, exceptId));
+    return this.tx.update(modelProviderConfigs).set({ isDefault: false, updatedAt: new Date() })
+      .where(and(...conditions));
+  }
   async createCredential(input: Omit<typeof modelProviderCredentials.$inferInsert, "tenantId">) {
     const config = await this.tx.select({ id: modelProviderConfigs.id }).from(modelProviderConfigs).where(and(
       eq(modelProviderConfigs.id, input.providerConfigId), eq(modelProviderConfigs.tenantId, this.tenantId)
@@ -163,6 +189,13 @@ export class ModelProviderRepository {
       eq(modelProviderCredentials.tenantId, this.tenantId),
       eq(modelProviderCredentials.providerConfigId, providerConfigId)
     ));
+  }
+  /** 按凭证 ID 查找当前租户记录；用于撤销时避免信任请求体中的配置 ID。 */
+  findCredentialById(id: string) {
+    return this.tx.select().from(modelProviderCredentials).where(and(
+      eq(modelProviderCredentials.tenantId, this.tenantId),
+      eq(modelProviderCredentials.id, id)
+    )).limit(1);
   }
   findLatestPersonalCredential(providerConfigId: string, userId: string) {
     return this.tx.select().from(modelProviderCredentials).where(and(
@@ -261,5 +294,14 @@ export class McpAuthorizationRepository {
   revokeAuthorization(id: string) {
     return this.tx.update(oauthAuthorizations).set({ revokedAt: new Date() })
       .where(and(eq(oauthAuthorizations.id, id), eq(oauthAuthorizations.tenantId, this.tenantId))).returning();
+  }
+  /** 复核 MCP 授权是否仍有效；只看数据库当前状态，不信任内部 API 声明。 */
+  async findActiveAuthorization(id: string, userId: string) {
+    const [record] = await this.tx.select().from(oauthAuthorizations).where(and(
+      eq(oauthAuthorizations.id, id), eq(oauthAuthorizations.tenantId, this.tenantId),
+      eq(oauthAuthorizations.userId, userId), isNull(oauthAuthorizations.revokedAt),
+      gt(oauthAuthorizations.expiresAt, new Date())
+    )).limit(1);
+    return record ?? null;
   }
 }

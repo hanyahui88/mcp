@@ -5,10 +5,10 @@ import {
   withTenantContext
 } from "@mcp/database";
 import type { Database, PlatformAdminRepository, TenantRepository } from "@mcp/database";
-import type { PlatformSession } from "../../identity/identity-service.js";
-import { TenantAccessError, TenantService } from "../../tenant/tenant-service.js";
-import { PlatformAdminAuthorizer, ToolRegistryAuthorizationError, requireTenantToolManager } from "./tool-registry-authorizer.js";
-import { ToolRegistryValidationError, validateToolDefinition, type ToolDefinitionInput } from "./tool-registry-contracts.js";
+import type { PlatformSession } from "../../identity/identity-service";
+import { TenantAccessError, TenantService } from "../../tenant/tenant-service";
+import { PlatformAdminAuthorizer, ToolRegistryAuthorizationError, requireTenantToolManager } from "./tool-registry-authorizer";
+import { ToolRegistryValidationError, validateToolDefinition, type ToolDefinitionInput } from "./tool-registry-contracts";
 
 export class ToolRegistryServiceError extends Error {
   constructor(readonly code: string, readonly status = 400) {

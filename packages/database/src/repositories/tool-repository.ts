@@ -64,6 +64,42 @@ export class ToolRepository {
       .orderBy(tools.namespace, tools.externalName);
   }
 
+  /**
+   * 工具执行入口使用：按 namespace + externalName 读取当前租户可见的候选工具。
+   *
+   * 同名的平台工具优先于租户工具，租户不能覆盖平台 namespace。Draft 不通过
+   * 普通租户 RLS 暴露；已发布但没有有效发布记录时 version 为空。
+   */
+  findVisibleByName(namespace: string, externalName: string) {
+    return this.transaction.select({
+      id: tools.id,
+      namespace: tools.namespace,
+      externalName: tools.externalName,
+      description: tools.description,
+      riskLevel: tools.riskLevel,
+      status: tools.status,
+      connectionId: tools.connectionId,
+      versionId: toolVersions.id,
+      version: toolVersions.version,
+      inputSchema: toolVersions.inputSchema,
+      executionConfig: toolVersions.executionConfig,
+      responseMapping: toolVersions.responseMapping,
+      confirmationPolicy: toolVersions.confirmationPolicy,
+      idempotencyPolicy: toolVersions.idempotencyPolicy
+    }).from(tools)
+      .leftJoin(toolPublications, and(eq(toolPublications.toolId, tools.id), isNull(toolPublications.revokedAt)))
+      .leftJoin(toolVersions, and(eq(toolVersions.id, toolPublications.toolVersionId), eq(toolVersions.toolId, tools.id)))
+      .where(and(
+        eq(tools.namespace, namespace),
+        eq(tools.externalName, externalName),
+        or(eq(tools.ownerScope, "platform"),
+          and(eq(tools.ownerScope, "tenant"), eq(tools.tenantId, this.tenantId),
+            sql`NOT EXISTS (SELECT 1 FROM platform_tool_namespaces reserved WHERE reserved.namespace = ${tools.namespace})`))
+      ))
+      .orderBy(sql`case when ${tools.ownerScope} = 'platform' then 0 else 1 end`)
+      .limit(1);
+  }
+
   async createTenantTool(input: {
     id: string; namespace: string; internalName: string; externalName: string;
     description: string; riskLevel: "low" | "medium" | "high"; connectionId: string | null; createdBy: string;

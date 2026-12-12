@@ -1,33 +1,7 @@
 /**
- * DeepSeek Provider。
+ * 兼容旧导入路径的封装。
  *
- * 使用 DeepSeek 官方 Chat Completions API；思考模式可配置开关和 effort。
- * thinking 开启时保留 reasoning_content，并在每次带 tools 的后续请求中原样回传。
+ * 实际实现位于 adapters/model-providers，由 Web Runtime 和旧 Runtime 共用。
  */
-import { OpenAICompatibleProvider } from "./openai-compatible.js";
-
-export interface DeepSeekProviderConfig {
-  apiKey: string;
-  model: string;
-  baseUrl?: string;
-  timeoutMs?: number;
-  thinkingEnabled?: boolean;
-  reasoningEffort?: "low" | "high" | "max";
-}
-
-/** DeepSeek 专用参数映射到官方 Chat Completions 扩展字段。 */
-export class DeepSeekProvider extends OpenAICompatibleProvider {
-  constructor(config: DeepSeekProviderConfig) {
-    const enabled = config.thinkingEnabled ?? true;
-    super({
-      apiKey: config.apiKey,
-      model: config.model,
-      baseUrl: config.baseUrl ?? "https://api.deepseek.com",
-      timeoutMs: config.timeoutMs,
-      extraBody: {
-        thinking: { type: enabled ? "enabled" : "disabled" },
-        ...(enabled ? { reasoning_effort: config.reasoningEffort ?? "high" } : {})
-      }
-    }, "deepseek");
-  }
-}
+export { DeepSeekProvider } from "../../adapters/model-providers/dist/index.js";
+export type { DeepSeekProviderConfig } from "../../adapters/model-providers/dist/index.js";

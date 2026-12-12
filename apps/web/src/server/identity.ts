@@ -1,7 +1,31 @@
-import { createDatabase, IdentityRepository, TenantRepository, UserSessionRepository } from "@mcp/database";
+import { createDatabase, IdentityRepository, McpAuthorizationRepository, PlatformAdminRepository, TenantRepository, UserSessionRepository, withTenantContext } from "@mcp/database";
 import { IdentityService } from "@/modules/identity/identity-service";
 import { OidcProviderAdapter, parseOidcConfig } from "@/modules/identity/oidc-provider";
 import { ConnectionService } from "@/modules/connections/connection-service";
+import { CredentialService } from "@/modules/credentials/credential-service";
+import { ConnectorCredentialValidator } from "@/modules/credentials/connector-credential-validator";
+import { ProviderCredentialService } from "@/modules/credentials/provider-credential-service";
+import { createConfiguredKeyEncryption } from "@/modules/credentials/openbao-transit-adapter";
+import {
+  ProviderConfigService,
+  ProviderCredentialValidator,
+  ProviderRuntimeService
+} from "@/modules/providers";
+import { SkillRuntimeCatalog, SkillService } from "@/modules/skills";
+import { DatabaseOpenApiImportAuthorizer, OpenApiImportService } from "@/modules/openapi";
+import { ToolRegistryService } from "@/modules/tools/registry";
+import { TaskService } from "@/modules/tasks";
+import { InternalServiceAuthenticator } from "@mcp/contracts";
+import { assertMcpAuthorization } from "@/server/internal-api";
+import type { InternalServiceClaims } from "@mcp/contracts";
+import {
+  DatabaseToolExecutionAuditWriter,
+  DatabaseToolExecutionAuthorizer,
+  DatabaseToolExecutionCatalog,
+  DenyAllConfirmationVerifier,
+  RestToolExecutionEngine,
+  ToolExecutionService
+} from "@/modules/tools/execution";
 import { SecureHttpConnector } from "../../../../adapters/rest/dist/index.js";
 
 type OidcRuntime = {
@@ -71,4 +95,189 @@ export async function withConnectionRuntime<T>(
     identity: new IdentityService(new IdentityRepository(db), new UserSessionRepository(db), config),
     connections: new ConnectionService(db, tenants, secureConnector)
   });
+}
+
+let toolExecutionRuntime: Promise<ToolExecutionService> | undefined;
+
+/**
+ * 统一工具执行运行时。
+ *
+ * MCP Server 内部 API、Web Runtime 和 Worker 共享同一个应用服务与安全 Connector，
+ * 不允许各自实现凭证解析或直接访问业务 Base URL。确认策略默认拒绝，只有具备
+ * 服务端确认记录的入口才能注入更强的 ConfirmationVerifier。
+ */
+function getToolExecutionService(): Promise<ToolExecutionService> {
+  toolExecutionRuntime ??= (async () => {
+    const db = getDatabase();
+    secureConnector ??= new SecureHttpConnector();
+    const keyEncryption = await createConfiguredKeyEncryption();
+    const credentials = new CredentialService(
+      db, new TenantRepository(db), keyEncryption, new ConnectorCredentialValidator(secureConnector)
+    );
+    return new ToolExecutionService({
+      authorizer: new DatabaseToolExecutionAuthorizer(db),
+      catalog: new DatabaseToolExecutionCatalog(db),
+      credentials,
+      engine: new RestToolExecutionEngine(secureConnector),
+      confirmation: new DenyAllConfirmationVerifier(),
+      audit: new DatabaseToolExecutionAuditWriter(db)
+    });
+  })().catch((error: unknown) => {
+    // 初始化失败（如 OpenBao 暂时不可用）不缓存失败结果，下一次请求可重新尝试；
+    // 在成功初始化前执行入口始终 fail-closed。
+    toolExecutionRuntime = undefined;
+    throw error;
+  });
+  return toolExecutionRuntime;
+}
+
+export async function withToolExecutionRuntime<T>(
+  fn: (runtime: { toolExecution: ToolExecutionService }) => Promise<T>
+): Promise<T> {
+  return fn({ toolExecution: await getToolExecutionService() });
+}
+
+let providerRuntime: Promise<{
+  runtime: ProviderRuntimeService;
+  configs: ProviderConfigService;
+  credentials: ProviderCredentialService;
+}> | undefined;
+
+/**
+ * Provider/BYOK 运行时。
+ *
+ * Runtime 通过 ProviderRuntimeService 获取短时 Key 和适配器；管理端通过
+ * ProviderConfigService 维护配置。两者共享同一 KMS 和凭证服务，MCP Server
+ * 不进入该依赖图。
+ */
+function getProviderRuntime() {
+  providerRuntime ??= (async () => {
+    const db = getDatabase();
+    const tenants = new TenantRepository(db);
+    const keyEncryption = await createConfiguredKeyEncryption();
+    const credentials = new ProviderCredentialService(
+      db, tenants, keyEncryption, new ProviderCredentialValidator()
+    );
+    return {
+      runtime: new ProviderRuntimeService(credentials),
+      configs: new ProviderConfigService(db, tenants),
+      credentials
+    };
+  })().catch((error: unknown) => {
+    // 初始化失败不缓存，允许 KMS 恢复后重试；成功前所有调用 fail-closed。
+    providerRuntime = undefined;
+    throw error;
+  });
+  return providerRuntime;
+}
+
+export async function withProviderRuntime<T>(
+  fn: (runtime: {
+    runtime: ProviderRuntimeService;
+    configs: ProviderConfigService;
+    credentials: ProviderCredentialService;
+  }) => Promise<T>
+): Promise<T> {
+  return fn(await getProviderRuntime());
+}
+
+let skillRuntime: { service: SkillService; catalog: SkillRuntimeCatalog } | undefined;
+
+/**
+ * Skill 管理与 SaaS 运行时目录。
+ *
+ * 管理端按平台/租户作用域读写版本；运行时只读取已发布版本。MCP Server 的
+ * filesystem Skills 加载路径保持不变，避免破坏现有商标 Skill。
+ */
+function getSkillRuntime(): { service: SkillService; catalog: SkillRuntimeCatalog } {
+  if (!skillRuntime) {
+    const db = getDatabase();
+    const tenants = new TenantRepository(db);
+    skillRuntime = {
+      service: new SkillService(db, tenants, new PlatformAdminRepository(db)),
+      catalog: new SkillRuntimeCatalog(db, tenants)
+    };
+  }
+  return skillRuntime;
+}
+
+export async function withSkillRuntime<T>(
+  fn: (runtime: { service: SkillService; catalog: SkillRuntimeCatalog }) => Promise<T>
+): Promise<T> {
+  return fn(getSkillRuntime());
+}
+
+let openApiImportRuntime: OpenApiImportService | undefined;
+
+/**
+ * OpenAPI 导入运行时；远程文档只经安全 Connector 拉取。
+ * 导入结果仅为 Draft，调用方必须通过 Tool Registry 审核后发布。
+ */
+function getOpenApiImportRuntime(): OpenApiImportService {
+  if (!openApiImportRuntime) {
+    const db = getDatabase();
+    secureConnector ??= new SecureHttpConnector();
+    openApiImportRuntime = new OpenApiImportService(
+      secureConnector, new DatabaseOpenApiImportAuthorizer(db)
+    );
+  }
+  return openApiImportRuntime;
+}
+
+export async function withOpenApiImportRuntime<T>(
+  fn: (runtime: { openapi: OpenApiImportService }) => Promise<T>
+): Promise<T> {
+  return fn({ openapi: getOpenApiImportRuntime() });
+}
+
+let internalAuthenticator: InternalServiceAuthenticator | undefined;
+
+/** 内部 MCP API 服务身份验证；缺少或过短密钥时 fail-closed。 */
+export function getInternalServiceAuthenticator(): InternalServiceAuthenticator {
+  if (!internalAuthenticator) {
+    const secret = process.env.INTERNAL_SERVICE_SECRET;
+    if (!secret) throw new Error("缺少 INTERNAL_SERVICE_SECRET");
+    internalAuthenticator = new InternalServiceAuthenticator({
+      secret,
+      audience: process.env.INTERNAL_SERVICE_AUDIENCE?.trim() || "mcp-web-internal",
+      issuer: process.env.INTERNAL_SERVICE_ISSUER?.trim() || "mcp-server",
+      ttlSeconds: Number(process.env.INTERNAL_SERVICE_TOKEN_TTL_SECONDS ?? "60")
+    });
+  }
+  return internalAuthenticator;
+}
+
+/** 内部 MCP 路由复核授权与 Scope；DB 连接不离开服务端组合根。 */
+export async function assertInternalMcpAuthorization(
+  claims: InternalServiceClaims,
+  scope: "tools:read" | "tools:call"
+): Promise<void> {
+  await assertMcpAuthorization(getDatabase(), claims, scope);
+}
+
+/** 读取 MCP 授权当前状态；供内部 introspect 使用。 */
+export async function findInternalMcpAuthorization(
+  claims: InternalServiceClaims,
+  authorizationId: string
+) {
+  return withTenantContext(getDatabase(), claims.tenantId, (tx) =>
+    new McpAuthorizationRepository(tx, claims.tenantId)
+      .findActiveAuthorization(authorizationId, claims.userId));
+}
+
+/** API-02/03：工具注册表应用服务。 */
+export async function withToolRegistryRuntime<T>(
+  fn: (runtime: { registry: ToolRegistryService }) => Promise<T>
+): Promise<T> {
+  const db = getDatabase();
+  const tenants = new TenantRepository(db);
+  return fn({ registry: new ToolRegistryService(db, tenants, new PlatformAdminRepository(db)) });
+}
+
+/** API-02/03：任务应用服务。 */
+export async function withTaskRuntime<T>(
+  fn: (runtime: { tasks: TaskService }) => Promise<T>
+): Promise<T> {
+  const db = getDatabase();
+  return fn({ tasks: new TaskService(db, new TenantRepository(db)) });
 }

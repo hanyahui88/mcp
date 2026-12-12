@@ -40,6 +40,86 @@ export class TaskRepository {
     if (!task.length) throw new LogicalReferenceNotFoundError("task_attempts.task_id");
     return this.tx.insert(taskAttempts).values({ ...input, tenantId: this.tenantId }).returning();
   }
+
+  /**
+   * 原子认领任务：行锁 + 条件更新保证同一任务同一时刻只有一个 Worker 执行。
+   * 认领和尝试记录在同一事务内完成，重复消费不会产生两个 running 尝试。
+   */
+  async claimForExecution(id: string, workerId: string) {
+    const [task] = await this.tx.select().from(tasks).where(and(
+      eq(tasks.id, id), eq(tasks.tenantId, this.tenantId)
+    )).for("update").limit(1);
+    if (!task) return null;
+    if (task.status !== "queued") return { task, attempt: null, claimed: false } as const;
+    const [latest] = await this.tx.select({ attemptNumber: taskAttempts.attemptNumber }).from(taskAttempts)
+      .where(and(eq(taskAttempts.taskId, id), eq(taskAttempts.tenantId, this.tenantId)))
+      .orderBy(desc(taskAttempts.attemptNumber)).limit(1);
+    const now = new Date();
+    const [updated] = await this.tx.update(tasks).set({
+      status: "running", startedAt: now, updatedAt: now
+    }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "queued"))).returning();
+    if (!updated) return { task, attempt: null, claimed: false } as const;
+    const [attempt] = await this.tx.insert(taskAttempts).values({
+      tenantId: this.tenantId, taskId: id, attemptNumber: (latest?.attemptNumber ?? 0) + 1,
+      workerId, status: "running", startedAt: now
+    }).returning();
+    return { task: updated, attempt: attempt ?? null, claimed: true } as const;
+  }
+
+  /** 成功完成；只允许从 running 迁移，避免取消后被覆盖。 */
+  complete(id: string, output: unknown) {
+    const now = new Date();
+    return this.tx.update(tasks).set({
+      status: "succeeded", output, completedAt: now, updatedAt: now, errorCode: null, errorMessage: null
+    }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "running"))).returning();
+  }
+
+  /** 永久失败；错误信息必须已脱敏，不保存堆栈或上游正文。 */
+  fail(id: string, error: { code: string; message: string }) {
+    const now = new Date();
+    return this.tx.update(tasks).set({
+      status: "failed", errorCode: error.code, errorMessage: error.message,
+      completedAt: now, updatedAt: now
+    }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "running"))).returning();
+  }
+
+  /** 可重试失败：回到 queued 并推迟到 availableAt，由 Outbox/Worker 重新调度。 */
+  requeue(id: string, availableAt: Date) {
+    return this.tx.update(tasks).set({
+      status: "queued", scheduledAt: availableAt, startedAt: null, updatedAt: new Date()
+    }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "running"))).returning();
+  }
+
+  /** 只有 queued 任务可以取消；running 任务由 Worker 检查取消标记。 */
+  cancel(id: string) {
+    const now = new Date();
+    return this.tx.update(tasks).set({
+      status: "cancelled", completedAt: now, updatedAt: now
+    }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "queued"))).returning();
+  }
+
+  /** 过期任务不再执行；queued/running 均可进入 expired 终态。 */
+  expire(id: string) {
+    const now = new Date();
+    return this.tx.update(tasks).set({
+      status: "expired", completedAt: now, updatedAt: now
+    }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId),
+      or(eq(tasks.status, "queued"), eq(tasks.status, "running")))).returning();
+  }
+
+  /** 任务过期/取消时收尾遗留的 running 尝试，保证任务与尝试状态一致。 */
+  failRunningAttempts(taskId: string, error: { code: string; message: string }) {
+    return this.tx.update(taskAttempts).set({
+      status: "failed", finishedAt: new Date(), errorCode: error.code, errorMessage: error.message
+    }).where(and(eq(taskAttempts.taskId, taskId), eq(taskAttempts.tenantId, this.tenantId),
+      eq(taskAttempts.status, "running"))).returning();
+  }
+
+  listAttempts(taskId: string) {
+    return this.tx.select().from(taskAttempts).where(and(
+      eq(taskAttempts.taskId, taskId), eq(taskAttempts.tenantId, this.tenantId)
+    )).orderBy(desc(taskAttempts.attemptNumber));
+  }
   async finishAttempt(id: string, status: "succeeded" | "failed" | "cancelled", error?: { code: string; message: string }) {
     return this.tx.update(taskAttempts).set({
       status, finishedAt: new Date(), errorCode: error?.code ?? null, errorMessage: error?.message ?? null
@@ -82,6 +162,13 @@ export class IdempotencyRepository {
       eq(idempotencyRecords.idempotencyKey, key), gt(idempotencyRecords.expiresAt, new Date())
     )).limit(1);
   }
+  /** 读取包括已过期记录，用于幂等冲突诊断和过期清理。 */
+  findAny(scope: string, key: string) {
+    return this.tx.select().from(idempotencyRecords).where(and(
+      eq(idempotencyRecords.tenantId, this.tenantId), eq(idempotencyRecords.scope, scope),
+      eq(idempotencyRecords.idempotencyKey, key)
+    )).limit(1);
+  }
   create(input: Omit<typeof idempotencyRecords.$inferInsert, "tenantId">) {
     return this.tx.insert(idempotencyRecords).values({ ...input, tenantId: this.tenantId }).returning();
   }
@@ -89,6 +176,12 @@ export class IdempotencyRepository {
     return this.tx.update(idempotencyRecords).set({
       status: "completed", response, resourceType: resource?.type ?? null,
       resourceId: resource?.id ?? null, updatedAt: new Date()
+    }).where(and(eq(idempotencyRecords.id, id), eq(idempotencyRecords.tenantId, this.tenantId), eq(idempotencyRecords.status, "processing"))).returning();
+  }
+  /** 业务失败也写入幂等记录，允许调用方用同一键安全重试或查询失败结果。 */
+  fail(id: string, response?: unknown) {
+    return this.tx.update(idempotencyRecords).set({
+      status: "failed", response: response ?? null, updatedAt: new Date()
     }).where(and(eq(idempotencyRecords.id, id), eq(idempotencyRecords.tenantId, this.tenantId), eq(idempotencyRecords.status, "processing"))).returning();
   }
 }

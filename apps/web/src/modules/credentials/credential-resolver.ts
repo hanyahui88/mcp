@@ -1,4 +1,4 @@
-import type { CredentialScope } from "./credential-service.js";
+import type { CredentialScope } from "./credential-service";
 
 export interface CredentialCandidate {
   id: string;

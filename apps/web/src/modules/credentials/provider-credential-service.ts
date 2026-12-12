@@ -1,15 +1,60 @@
 import { randomUUID } from "node:crypto";
+import { assertTenantContextActive, type TenantContext } from "@mcp/core";
 import {
   AuditLogRepository, ModelProviderRepository, type Database,
   TenantRepository, withTenantContext
 } from "@mcp/database";
-import type { PlatformSession } from "../identity/identity-service.js";
-import { TenantAccessError, TenantService } from "../tenant/tenant-service.js";
+import type { PlatformSession } from "../identity/identity-service";
+import { TenantAccessError, TenantService } from "../tenant/tenant-service";
+import {
+  ProviderModuleError, selectActiveProviderConfig,
+  type ProviderRuntimeConfig
+} from "../providers/provider-contracts";
 import {
   decryptCredential, encryptCredential, rewrapCredentialDataKey, type CredentialKeyContext, type KeyEncryptionPort
-} from "./credential-crypto.js";
-import { CredentialServiceError, type CredentialScope } from "./credential-service.js";
-import { chooseCredential } from "./credential-resolver.js";
+} from "./credential-crypto";
+import { CredentialServiceError, type CredentialScope } from "./credential-service";
+import { chooseCredential } from "./credential-resolver";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/** 解密 Provider Key 所需的字段子集；密文只在受信任服务端模块内流转。 */
+interface SelectedProviderCredential {
+  readonly config: {
+    readonly id: string;
+    readonly provider: string;
+    readonly model: string;
+    readonly baseUrl: string | null;
+    readonly timeoutMs: number;
+    readonly maxOutputTokens: number | null;
+    readonly personalFallbackPolicy: string;
+  };
+  readonly credential: {
+    readonly tenantId: string;
+    readonly providerConfigId: string;
+    readonly id: string;
+    readonly credentialScope: string;
+    readonly ownerUserId: string | null;
+    readonly secretCiphertext: Buffer;
+    readonly secretNonce: Buffer;
+    readonly secretTag: Buffer;
+    readonly encryptedDek: Buffer;
+    readonly kmsKeyId: string;
+    readonly keyVersion: string;
+    readonly algorithmVersion: string;
+  };
+}
+
+/** 只把 Runtime 创建适配器所需的非敏感字段带入回调。 */
+function toRuntimeConfig(config: SelectedProviderCredential["config"]): ProviderRuntimeConfig {
+  return {
+    provider: config.provider,
+    model: config.model,
+    baseUrl: config.baseUrl,
+    timeoutMs: config.timeoutMs,
+    maxOutputTokens: config.maxOutputTokens
+  };
+}
 
 export interface ProviderCredentialValidationPort {
   validate(input: {
@@ -108,6 +153,50 @@ export class ProviderCredentialService {
     }
   }
 
+  /** 只返回脱敏凭证状态；密文、明文和 KMS 包装密钥不进入响应。 */
+  async listCredentials(
+    session: PlatformSession, tenantId: string, providerConfigId: string, requestId: string
+  ) {
+    if (!UUID.test(providerConfigId)) throw new CredentialServiceError("VALIDATION_FAILED", 400);
+    await this.authorize(session, tenantId, requestId);
+    const records = await this.repository(tenantId, (providers) =>
+      providers.listCredentials(providerConfigId));
+    return records.map((record) => ({
+      credentialId: record.id,
+      scope: record.credentialScope,
+      status: record.status,
+      ownerUserId: record.ownerUserId,
+      expiresAt: record.expiresAt,
+      createdAt: record.createdAt
+    }));
+  }
+
+  /** 按凭证 ID 撤销，providerConfigId 从数据库记录读取而不是信任请求参数。 */
+  async revokeCredentialById(
+    session: PlatformSession, tenantId: string, credentialId: string, requestId: string
+  ) {
+    if (!UUID.test(credentialId)) throw new CredentialServiceError("VALIDATION_FAILED", 400);
+    const actor = await this.authorize(session, tenantId, requestId);
+    const result = await this.repository(tenantId, async (providers, audit) => {
+      const [target] = await providers.findCredentialById(credentialId);
+      if (!target) return null;
+      if ((target.credentialScope === "tenant_shared" || target.ownerUserId !== actor.userId) &&
+          actor.role !== "owner" && actor.role !== "admin") {
+        throw new CredentialServiceError("AUTHORIZATION_DENIED", 403);
+      }
+      const [revoked] = await providers.setCredentialStatus(credentialId, "revoked");
+      await audit.append({
+        actorType: "user", actorUserId: actor.userId, action: "provider_credential.revoked",
+        resourceType: "model_provider_credential", resourceId: credentialId,
+        outcome: "success", requestId,
+        metadata: { providerConfigId: target.providerConfigId, scope: target.credentialScope }
+      });
+      return revoked ?? target;
+    });
+    if (!result) throw new CredentialServiceError("CREDENTIAL_NOT_FOUND", 404);
+    return { credentialId, status: "revoked" as const };
+  }
+
   async revokeCredential(
     session: PlatformSession, tenantId: string, providerConfigId: string, credentialId: string, requestId: string
   ) {
@@ -168,14 +257,56 @@ export class ProviderCredentialService {
     requestId: string
   ): Promise<T> {
     const actor = await this.authorize(session, tenantId, requestId);
-    const selected = await this.repository(tenantId, async (providers) => {
-      const [config] = (await providers.listConfigs()).filter((item) => item.id === providerConfigId);
-      if (!config || !config.enabled) throw new CredentialServiceError("PROVIDER_CONFIG_NOT_FOUND", 404);
-      const [personal] = await providers.findLatestPersonalCredential(providerConfigId, actor.userId);
-      const [shared] = await providers.findActiveSharedCredential(providerConfigId);
+    const selected = await this.resolveProviderCredential(tenantId, actor.userId, providerConfigId);
+    return this.useProviderSecret(selected, callback);
+  }
+
+  /**
+   * Runtime 统一使用的 BYOK 凭证入口。
+   *
+   * 调用方必须先复核租户成员关系并传入可信 TenantContext；providerConfigId
+   * 为空时使用租户默认 Provider。个人 Key 失效时 fail-closed，不回退共享 Key。
+   */
+  async withResolvedProviderCredentialForContext<T>(
+    context: TenantContext,
+    providerConfigId: string | null,
+    callback: (secret: Buffer, metadata: {
+      credentialId: string; scope: CredentialScope; config: ProviderRuntimeConfig;
+    }) => Promise<T>
+  ): Promise<T> {
+    assertTenantContextActive(context);
+    let selected: SelectedProviderCredential;
+    try {
+      selected = await this.resolveProviderCredential(context.tenantId, context.userId, providerConfigId);
+    } catch (error) {
+      if (error instanceof CredentialServiceError) {
+        throw new ProviderModuleError(error.code, error.status, "Provider 配置或凭证不可用");
+      }
+      throw error;
+    }
+    return this.useProviderSecret(selected, (secret, metadata) => callback(secret, {
+      ...metadata,
+      config: toRuntimeConfig(selected.config)
+    }));
+  }
+
+  /** 按 Provider 配置和 user_first 规则选择凭证；不在事务内解密或调用模型。 */
+  private resolveProviderCredential(tenantId: string, userId: string, providerConfigId: string | null) {
+    return this.repository(tenantId, async (providers) => {
+      const configs = await providers.listConfigs();
+      const config = selectActiveProviderConfig(configs, providerConfigId);
+      const [personal] = await providers.findLatestPersonalCredential(config.id, userId);
+      const [shared] = await providers.findActiveSharedCredential(config.id);
       try {
-        return chooseCredential(personal ? { ...personal, credentialScope: personal.credentialScope as CredentialScope } : null, shared ? { ...shared, credentialScope: shared.credentialScope as CredentialScope } : null, config.personalFallbackPolicy === "tenant_shared_if_personal_absent"
-          ? "user_then_tenant_shared" : "user_only");
+        return {
+          config,
+          credential: chooseCredential(
+            personal ? { ...personal, credentialScope: personal.credentialScope as CredentialScope } : null,
+            shared ? { ...shared, credentialScope: shared.credentialScope as CredentialScope } : null,
+            config.personalFallbackPolicy === "tenant_shared_if_personal_absent"
+              ? "user_then_tenant_shared" : "user_only"
+          )
+        };
       } catch (error) {
         if (error && typeof error === "object" && "code" in error && typeof error.code === "string") {
           throw new CredentialServiceError(error.code, 409);
@@ -183,18 +314,33 @@ export class ProviderCredentialService {
         throw error;
       }
     });
+  }
+
+  /** 解密 Provider Key；明文只在回调期间存在，任何 KMS/解密失败都不回退。 */
+  private async useProviderSecret<T>(
+    selected: SelectedProviderCredential,
+    callback: (secret: Buffer, metadata: { credentialId: string; scope: CredentialScope }) => Promise<T>
+  ): Promise<T> {
+    const record = selected.credential;
     const context: CredentialKeyContext = {
-      tenantId, connectionId: providerConfigId, credentialId: selected.id,
-      credentialScope: selected.credentialScope as CredentialScope, ownerUserId: selected.ownerUserId
+      tenantId: record.tenantId, connectionId: record.providerConfigId, credentialId: record.id,
+      credentialScope: record.credentialScope as CredentialScope, ownerUserId: record.ownerUserId
     };
-    const plaintext = await decryptCredential({
-      secretCiphertext: selected.secretCiphertext, secretNonce: selected.secretNonce,
-      secretTag: selected.secretTag, encryptedDek: selected.encryptedDek,
-      kmsKeyId: selected.kmsKeyId, keyVersion: selected.keyVersion,
-      algorithmVersion: selected.algorithmVersion
-    }, context, this.keyEncryption);
+    let plaintext: Buffer;
     try {
-      return await callback(plaintext, { credentialId: selected.id, scope: selected.credentialScope as CredentialScope });
+      plaintext = await decryptCredential({
+        secretCiphertext: record.secretCiphertext, secretNonce: record.secretNonce,
+        secretTag: record.secretTag, encryptedDek: record.encryptedDek,
+        kmsKeyId: record.kmsKeyId, keyVersion: record.keyVersion,
+        algorithmVersion: record.algorithmVersion
+      }, context, this.keyEncryption);
+    } catch {
+      throw new ProviderModuleError("PROVIDER_CREDENTIAL_UNAVAILABLE", 409, "Provider 凭证不可用");
+    }
+    try {
+      return await callback(plaintext, {
+        credentialId: record.id, scope: record.credentialScope as CredentialScope
+      });
     } finally {
       plaintext.fill(0);
     }

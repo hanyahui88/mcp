@@ -266,7 +266,9 @@
 - **验收标准：** 一个工具可按已发布定义执行；MCP 与 Runtime 复用同一应用服务；工具执行不绕过平台授权、租户隔离和业务系统最终授权。
 - **测试要求：** 正常/非法参数/越权/凭证缺失/失效/上游错误/超时/限流/幂等/敏感字段不回显。
 - **前置依赖任务：** BE-05、BE-06、SEC-01。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 已完成统一 ToolExecutionService、REST 执行引擎、数据库目录/授权/审计适配器和 Web 运行时组合；单元测试通过，PostgreSQL 集成测试已添加但本地无数据库实例，待 Required CI Gate 验证后更新为完成。
+- **当前交付：** `apps/web/src/modules/tools/execution` 统一执行入口、受限 Tool 参数 Schema 校验、`namespace.externalName` 解析、连接与凭证解析、确认/幂等策略、响应映射与敏感字段脱敏、稳定上游错误码、执行审计；`ToolRepository.findVisibleByName`；`CredentialService.withResolvedCredentialForContext`；ADR-009 执行契约。
+- **当前边界：** 默认确认器拒绝所有高风险执行，确认记录存储/交互待后续任务；平台侧幂等重放待 TASK-01；MCP 内部 API 与 Runtime 入口接线分别在 API-02/BE-08 完成；OpenAPI/Adapter Tool 执行在 BE-09 及后续任务接入。
 
 #### BE-08：模型 Provider 与 BYOK Runtime 适配
 
@@ -278,7 +280,9 @@
 - **验收标准：** 原有 Provider 功能回归通过；SaaS 配置下按用户和租户正确解析 Key；密钥不进入模型可见上下文和日志。
 - **测试要求：** Provider Adapter 合约测试、流式/取消/超时、个人/共享 Key 选择矩阵、错误脱敏。
 - **前置依赖任务：** BE-05、DB-04。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 共享适配器、Provider 配置/能力声明/运行时工厂、基于 TenantContext 的 BYOK 解析与组合根已完成；单元测试和原有 Provider 回归通过，待 Required CI Gate 验证后更新为完成。
+- **当前交付：** `adapters/model-providers` 共享适配器（旧 `src/providers/*` 保留为 re-export）；`apps/web/src/modules/providers`（配置校验、能力声明、ProviderRuntimeService、ProviderConfigService、最小请求 Key 验证）；`ProviderCredentialService.withResolvedProviderCredentialForContext`；ADR-010。
+- **当前边界：** Provider 管理 HTTP 路由属于 API-02；Token 用量统计、平台级 Provider 配置和真实厂商端到端联调尚未完成。
 
 #### BE-09：OpenAPI 3.x 导入、解析与 Draft 生成
 
@@ -290,7 +294,9 @@
 - **验收标准：** 支持规范范围内 OpenAPI 3.x 文档解析；候选 API 可筛选；Draft Schema 可预览、编辑和测试。
 - **测试要求：** 合法/不合法文档、循环引用、远程 $ref、超大文档、恶意 URL、部分解析失败和重复导入。
 - **前置依赖任务：** BE-07、TASK-01、DB-04。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 同步解析、候选筛选、受限 Draft 生成、Connector URL 拉取和 Registry 校验已完成；TASK-01/TASK-02 已实现，但异步导入 Worker 接线、导入记录和原始文档存储仍未完成。
+- **当前交付：** `adapters/openapi`（JSON/YAML 解析、本地引用/循环检测、远程 $ref 拒绝、Schema 收敛、Draft 生成与命名去重）；`apps/web/src/modules/openapi`（成员/连接复核、Connector URL 拉取、Draft 注册表校验）；单元测试和 ADR-011。
+- **当前边界：** `workers/src/processors/openapi-import`、`openapi_imports` 状态持久化和原始文档存储可在 TASK-01/TASK-02/OBJ-01 基础上继续实现；OpenAPI `securitySchemes` 不自动映射，认证由调用方选择已配置 Connection；写操作的 Query/Header 参数和组合 Schema 暂不支持。
 
 #### BE-10：Skills 管理与现有 Skills Runtime 兼容
 
@@ -302,7 +308,9 @@
 - **验收标准：** 现有商标 Skill 运行不回退；Skill 管理、版本和权限规则有效。
 - **测试要求：** Skill 加载、版本切换、权限过滤、恶意内容和敏感信息扫描。
 - **前置依赖任务：** BE-03、DB-04、BE-06。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 0009 迁移、Skill 仓储/版本/发布、敏感内容扫描、管理服务、运行时已发布目录和组合根已完成；单元测试及现有商标 Skill 兼容测试通过，PostgreSQL 集成测试待 Required CI Gate 验证。
+- **当前交付：** `skills`/`skill_versions` 表与 RLS；`SkillRepository`；`apps/web/src/modules/skills`（输入校验、凭证扫描、版本摘要、管理服务、SkillRuntimeCatalog）；ADR-012。
+- **当前边界：** `audit_logs.tenant_id` 不支持平台级审计，平台 Skill 写入暂未写审计；MCP Server 仍使用原有 filesystem Skills 加载路径，尚未切换到 SaaS Skill 目录。
 
 ### D. 队列、任务与对象存储
 
@@ -316,7 +324,9 @@
 - **验收标准：** DB 提交与消息投递之间无静默丢失；重复请求返回同一任务或明确冲突；Outbox 可重放。
 - **测试要求：** DB 成功队列失败、重复发布、重复消费、并发状态变更、幂等键冲突和恢复测试。
 - **前置依赖任务：** DB-04、INF-03。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 任务应用服务、幂等摘要、Outbox 事务写入、分发确认、原子认领和取消已完成；单元测试通过，PostgreSQL 集成测试已添加，待 Required CI Gate 验证。
+- **当前交付：** `apps/web/src/modules/tasks`（TaskService、OutboxDispatcher、稳定摘要与退避）；`TaskRepository.claimForExecution/complete/fail/requeue/cancel/expire`；`IdempotencyRepository.findAny/fail`；ADR-013。
+- **当前边界：** 平台级跨租户 Outbox 分发需要受控 Worker 租户注册表/专用权限路径；任务 HTTP 路由属于 API-02。
 
 #### TASK-02：Redis、BullMQ 与 Worker 运行框架
 
@@ -328,7 +338,9 @@
 - **验收标准：** Worker 可安全启动/停止；失败任务按策略重试；任务状态和尝试记录一致；非法/过期/跨租户任务被拒绝。
 - **测试要求：** 重试、退避、并发、优雅关闭、重复消费、伪造 tenantId、任务取消和死信处理。
 - **前置依赖任务：** TASK-01。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] BullMQ/Redis 队列 Port 与 Adapter、Worker 生命周期、可信任务上下文重建、原子认领、重试 Outbox 回写和处理器注册已完成；无 Redis 环境，真实 BullMQ 联调待部署验证。
+- **当前交付：** `packages/queue`（QueuePublisher/Consumer、BullMQ、InMemoryQueue、配置校验）；`workers/src/consumers/task-consumer.ts`；`workers/src/index.ts` 启动与优雅关闭；任务重试/死信上限；TASK-02 单元测试与数据库集成测试。
+- **当前边界：** 处理器按 `toolId` 注册，当前未注册业务处理器；Outbox 周期分发器和 Redis 多实例共享限流待部署/后续任务；任务取消只支持 queued，running 协作取消待扩展。
 
 #### OBJ-01：ObjectStorage Port 与 Provider Adapter
 
@@ -340,7 +352,9 @@
 - **验收标准：** 三种 Provider 实现统一 Port；配置切换不改变业务代码；Provider 切换不自动迁移历史对象。
 - **测试要求：** Adapter 合约测试、上传/下载/删除/签名 URL/元数据/分段能力；Mock 与真实云服务测试分开标识。
 - **前置依赖任务：** INF-02、DB-04。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] ObjectStorage Port、Local/S3/R2/OSS Adapter、多段上传、签名 URL、配置工厂与 Adapter 合约测试已完成；真实云服务联调因无凭证未执行。
+- **当前交付：** `packages/core/src/ports/object-storage.ts`；`packages/storage`（Local、S3/R2、OSS、factory、配置解析）；ADR-014。
+- **当前边界：** 真实 OSS/S3/R2 网络与权限测试需要部署凭证；`stored_files` 元数据读写接入与文件 HTTP API 属于后续任务。
 
 #### OBJ-02：对象迁移、校验与存储生命周期
 
@@ -352,7 +366,9 @@
 - **验收标准：** 迁移数量、大小和校验和可对账；失败对象可单独重试；切换和回滚步骤可执行。
 - **测试要求：** 中断恢复、重复执行、校验不一致、源/目标不可用、部分切换和回滚演练。
 - **前置依赖任务：** OBJ-01、TASK-02、DB-05。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 对象迁移服务、源/目标校验、重复执行幂等、dry-run、逐对象失败隔离、生命周期删除和 Worker 处理器已完成；Provider 切换标记与回滚运维流程尚未接入数据库/部署自动化。
+- **当前交付：** `packages/storage/src/migration.ts`；`workers/src/processors/storage-migration.ts`；迁移/清理单元测试；ADR-014。
+- **当前边界：** 不自动切换读取 Provider、不删除源对象；迁移清单来自调用方/数据库，批量进度和运维文档待后续任务。
 
 ### E. API 接口与 MCP 边界
 
@@ -366,7 +382,9 @@
 - **验收标准：** 已排期 API 均有 OpenAPI 请求/响应定义；Schema、TypeScript 类型和接口测试一致。
 - **测试要求：** OpenAPI 校验、Schema 合约测试、成功/参数错误/认证/授权/404/幂等测试。
 - **前置依赖任务：** BE-01。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 已生成覆盖已排期领域的 OpenAPI 3.x 机器契约与 Zod 请求契约；spec 校验、operationId/路径参数/幂等 Header/内部服务身份和 Schema 测试通过。未实现领域的端点必须在进入开发前先补充契约。
+- **当前交付：** `packages/contracts/openapi/saas-v1.json`（62 operations）；`scripts/api01/generate-contract.mjs`；`packages/contracts/src/saas-api.ts`；API-01 合约测试；ADR-015。
+- **当前边界：** 契约使用统一 `{code,message,data}` 成功信封与 `{code,message,requestId}` 错误信封，现有 Route Handler 的 `{error}`/裸资源响应将在 API-02 对齐；MCP Client/OAuth/审计/用量等未排期端点尚未加入契约。
 
 #### API-02：Next.js SaaS API 基础与内部服务契约
 
@@ -378,7 +396,9 @@
 - **验收标准：** 外部与内部 API 的认证/授权边界可验证；MCP Server 无数据库直连能力。
 - **测试要求：** 内部服务身份伪造/过期/重放、Audience 错误、授权撤销、错误响应契约和租户隔离。
 - **前置依赖任务：** API-01、BE-02、BE-03。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 统一成功/错误信封、requestId、内部服务 HMAC 短时令牌（method/path/body 绑定 + jti 防重放）、内部 MCP list/call/introspect 路由和统一授权包装已完成；单元测试通过。mTLS、跨实例重放缓存、MCP Server 侧签名客户端和取消执行尚未完成。
+- **当前交付：** `apps/web/src/server/api-response.ts`、`api-handler.ts`、`internal-api.ts`；`packages/contracts/src/internal-service-auth.ts`；`apps/web/src/app/internal/v1/mcp/*`；ADR-016。
+- **当前边界：** 重放缓存为进程内，多实例生产需 Redis；cancel 明确返回 `REQUEST_NOT_CANCELLABLE`；现有 `/api/v1` 旧路由响应尚未全部迁移到新信封。
 
 #### API-03：业务模块 REST API 交付
 
@@ -390,7 +410,9 @@
 - **验收标准：** 每组 API 具备契约、实现、授权矩阵、错误码和测试；无仅有路由但业务逻辑缺失的空接口。
 - **测试要求：** 按模块执行接口集成测试、契约测试、权限矩阵、租户隔离和敏感数据脱敏。
 - **前置依赖任务：** API-01、API-02、对应 BE/DB 任务。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 已交付 Providers、Skills、Tasks、Tools（草稿/发布/禁用/版本/回滚）按新信封和授权包装的 Route Handler；连接/租户/认证旧路由仍使用旧响应格式。Files、审计、用量、MCP Client/OAuth 和 OpenAPI 导入路由尚未交付。
+- **当前交付：** `apps/web/src/app/api/v1/{providers,provider-credentials,skills,tasks,tools}`；服务层复用既有业务模块，Route Handler 不承载业务规则。
+- **当前边界：** 未实现文件上传/下载、审计查询、用量统计、MCP Client/OAuth 管理、Tool 在线测试和 OpenAPI 导入 API；旧连接/租户路由待统一信封迁移。
 
 #### MCP-01：MCP OAuth 资源访问与协议网关
 
@@ -402,7 +424,9 @@
 - **验收标准：** 标准 MCP Client 可完成授权、工具发现和调用；网关只能通过私有内部 API 执行业务。
 - **测试要求：** MCP 协议 Smoke Test、Token 错误/撤销、Scope/Audience、内部服务认证、工具发现过滤和工具调用转发。
 - **前置依赖任务：** API-02、AUTH-01、BE-06、BE-07。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 已实现 MCP Server → Web 内部 API 客户端：短时服务令牌、method/path/body 绑定、工具列表/调用/Introspect、统一信封与错误映射，并有单元测试。尚未把 MCP SDK 的动态 tools/list/call 处理器切换到内部客户端；需要先确认 Access Token 中 tenant/user/authorization 的 claim 映射。
+- **当前交付：** `apps/mcp-server/src/internal-api/client.ts`；`packages/config` 的 `MCP_WEB_INTERNAL_URL`/内部服务配置；MCP-01 客户端测试。
+- **当前边界：** 未修改现有 ping/import_trademark_excel 工具注册；真实 Auth0 Token 的租户/用户 claim 绑定、撤销 E2E 和多客户端联调仍待 AUTH-01/MCP-01 后续。
 
 ### F. 用户认证与权限
 
@@ -429,7 +453,9 @@
 - **验收标准：** 权限矩阵落地到服务端；未授权访问被拒绝；工具发现与执行授权分离。
 - **测试要求：** 角色 × API × 资源 × Scope 矩阵测试、越权访问、授权撤销和高风险操作确认。
 - **前置依赖任务：** BE-03、AUTH-01。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 平台/租户角色 × 动作矩阵、MCP Scope 分离、工具发现/执行分离策略已实现并通过单元测试；内部 MCP 路由已执行 Scope 和数据库授权复核。策略尚未统一注入所有业务服务（部分服务保留自身角色检查），高风险确认仍由 ToolExecutionService 的 ConfirmationVerifier 执行。
+- **当前交付：** `apps/web/src/modules/authorization/policy.ts` 及测试。
+- **当前边界：** 角色矩阵尚未完全替换各模块内既有 Owner/Admin 检查；授权撤销的在线 Introspection 依赖数据库状态，JWT 本地撤销仍待 AUTH-01。
 
 ### G. 前端管理端
 
@@ -443,7 +469,9 @@
 - **验收标准：** 管理端可构建、登录后进入受保护布局；通用组件状态完整；导航按授权过滤。
 - **测试要求：** 页面渲染、导航权限、错误/加载/空状态、基础无障碍和构建测试。
 - **前置依赖任务：** INF-02、BE-02。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 已引入 Ant Design 6，建立主题 Provider、受保护管理端布局、登录页、Dashboard、响应式侧边导航、跳过链接和加载/空/错误状态组件；导航按租户角色过滤并有单元测试。仅 Dashboard 页面交付，租户/连接/工具等页面属于 FE-02..05。
+- **当前交付：** `apps/web/src/components/layout/*`、`components/ui/page-states.tsx`、`app/(dashboard)/layout.tsx`、`dashboard`、`login`、`globals.css`；`modules/authorization/navigation.ts`。
+- **当前边界：** 页面级渲染测试与真实浏览器无障碍审计未执行；其余管理页面未实现。
 
 #### FE-02：Dashboard、租户与成员管理页面
 
@@ -455,7 +483,7 @@
 - **验收标准：** 用户可完成租户创建/切换和成员管理；越权操作服务端拒绝。
 - **测试要求：** 页面集成测试、角色可见性、表单校验、租户切换和失败状态。
 - **前置依赖任务：** FE-01、BE-03、API-03。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [ ] 待开始（FE-01 布局与导航已就绪）
 
 #### FE-03：连接与业务凭证管理页面
 
@@ -531,7 +559,9 @@
 - **验收标准：** 本地和 CI 可稳定运行分层测试；失败报告可定位。
 - **测试要求：** 测试框架自测、并行隔离、数据清理、重试稳定性和覆盖率报告。
 - **前置依赖任务：** INF-02、INF-04、DB-01。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 已提供用户/租户/连接/Provider/Tool/Skill/Task/File 合成数据工厂，输出通过领域校验器且使用 example.test 域名/随机 UUID；工厂自身测试通过。分层目录、PostgreSQL/Redis 测试依赖、Mock OIDC/Provider Stub、覆盖率报告和 DB seeding/清理工具尚未统一。
+- **当前交付：** `tests/support/factories.ts`、`tests/qa-01-factories.test.ts`。
+- **当前边界：** 尚未提供数据库级 seeding/清理工具；QA-02/QA-03 的集成与 E2E 环境仍待提供。
 
 #### QA-02：多租户、凭证、工具执行与 SSRF 安全验证
 
@@ -569,7 +599,9 @@
 - **验收标准：** 各部署单元可独立构建、启动、健康检查和滚动更新；配置缺失时安全失败。
 - **测试要求：** 容器构建、启动/停止、健康检查、权限、信号处理和部署回滚测试。
 - **前置依赖任务：** INF-01、INF-02、INF-03。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 已新增 Web/Worker Dockerfile、更新 MCP Server Dockerfile 的 Workspace 清单、`.dockerignore` 和 `deploy/compose.example.yml`（PostgreSQL/Redis/Web/MCP/Worker、健康检查与占位配置）。本地 Docker 构建因 Alpine 包仓库网络不可达未完成验证。
+- **当前交付：** `deploy/Dockerfile.web`、`deploy/Dockerfile.worker`、`deploy/compose.example.yml`、Dockerfile 清单更新。
+- **当前边界：** 镜像构建/启动未在本机验证；生产编排、Secret 注入、迁移 Job 和回滚演练属于 OPS-02/03。
 
 #### OPS-02：PostgreSQL、Redis、对象存储与 KMS 运维
 

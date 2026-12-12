@@ -1,5 +1,5 @@
 import type { PlatformAdminRepository } from "@mcp/database";
-import type { PlatformSession } from "../../identity/identity-service.js";
+import type { PlatformSession } from "../../identity/identity-service";
 
 export class ToolRegistryAuthorizationError extends Error {
   constructor(readonly code: string, readonly status = 403) {
