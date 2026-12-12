@@ -171,6 +171,25 @@ export const auditLogs = pgTable("audit_logs", {
   check("audit_logs_outcome_check", sql`${t.outcome} in ('success','denied','failure')`)
 ]);
 
+/** 平台级审计；与租户 audit_logs 分离，不使用虚构 tenant_id。 */
+export const platformAuditLogs = pgTable("platform_audit_logs", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  actorType: varchar("actor_type", { length: 24 }).notNull().default("platform_admin"),
+  actorUserId: uuid("actor_user_id").notNull(),
+  action: varchar("action", { length: 120 }).notNull(),
+  resourceType: varchar("resource_type", { length: 80 }).notNull(),
+  resourceId: uuid("resource_id"),
+  outcome: varchar("outcome", { length: 24 }).notNull(),
+  requestId: varchar("request_id", { length: 160 }),
+  metadata: jsonb("metadata").notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+}, (t) => [
+  index("platform_audit_logs_created_idx").on(t.createdAt),
+  index("platform_audit_logs_resource_idx").on(t.resourceType, t.resourceId),
+  check("platform_audit_logs_actor_type_check", sql`${t.actorType} = 'platform_admin'`),
+  check("platform_audit_logs_outcome_check", sql`${t.outcome} in ('success','denied','failure')`)
+]);
+
 /** 用量流水；按租户、计量主体和计量周期记录不可覆盖的用量事实。 */
 export const usageRecords = pgTable("usage_records", {
   id: uuid("id").defaultRandom().primaryKey(),

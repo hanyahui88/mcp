@@ -51,6 +51,7 @@ Token 保存在服务端本机数据目录，不通过工具参数、Prompt 或�
 - 独立本地兼容模式：`trademark-import` 从 `skills/trademark-import/SKILL.md` 由官方 MCP Skills 扩展加载。
 - SaaS 模式：只从 Web `SkillRuntimeCatalog` 加载已发布的平台/租户 Skills；每个 MCP HTTP 请求绑定当前用户/租户身份，通过签名内部 API 复核 `tools:read`、成员关系和发布状态。
 - SaaS Skills 使用 `skill://saas/{name}/SKILL.md`；列表仅返回 frontmatter、SHA-256 和字节长度，正文读取时再次验证摘要与长度。缓存为 private、TTL 0，不跨请求共享租户内容。
+- 平台管理员对平台 Skill 的创建、版本追加、发布和禁用写入独立 `platform_audit_logs`；只记录动作、资源标识和内容摘要，不记录 Skill 正文或凭证。
 - 现有 `trademark-import` 依赖本地 `/api/files` 和旧 `import_trademark_excel` 工具，因此暂只在独立本地模式提供；待 EXT-01 商标 Adapter 接入后再迁移 SaaS 版本。
 
 修改 MCP Tools、Resources、Prompts、Skills 或其参数时，必须同步更新协议测试和本文档。
