@@ -265,6 +265,7 @@ MCP Server 不访问数据库、Redis、KMS 或业务凭证。Runtime 不通过 
 - Qwen、DeepSeek、Claude、OpenAI-compatible 适配器由 `adapters/model-providers` 共享；根目录 `src/providers/*` 仅做兼容 re-export。
 - `apps/web/src/modules/providers` 负责配置校验、能力声明、`ProviderRuntimeService` 和 Adapter 工厂；MCP Server 不进入该依赖图。
 - BYOK 解析只接受可信 `TenantContext`：个人 Key 有效时优先；个人 Key 不存在且策略允许时才回退共享 Key；失效/过期/撤销不回退。
+- 凭证明文在 `ProviderCredentialService` 回调期间以 Buffer 传递；适配器仅持有该 Buffer 的引用，在构造和普通对象生命周期内不缓存不可清零的 Key 字符串；只有发起 HTTP 请求时才转换为 Header 字符串。凭证服务在回调成功或异常退出时统一 `fill(0)`；已被调用方保留的 Provider 实例在回调结束后必须 fail-closed，不能再次发起认证请求。
 - 能力差异显式声明；当前 tokenUsage 为 false，流式/工具调用/取消均声明为 true。
 - Provider 管理 HTTP 接口和 Token 用量统计不在本阶段。
 
