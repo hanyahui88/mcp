@@ -9,7 +9,7 @@
 - MCP Server 位于 `apps/mcp-server`，使用 Express 5 和官方 MCP SDK，通过 Streamable HTTP 暴露 MCP 协议。
 - SaaS Web 位于 `apps/web`；共享领域、契约、配置、数据库和可观测性能力位于 `packages/*`。
 - 现有模型无关 Runtime、Provider 和 Runtime 侧 Skills 加载器仍暂存于根目录 `src/runtime`、`src/providers`、`src/skills/runtime.ts`；业务 Skill 文档位于根目录 `skills/`。
-- MCP Server 是协议网关，不负责模型推理，不读取模型 Provider API Key，也不直接访问 SaaS 业务数据库、Redis 或 OpenBao/KMS。
+- MCP Server 是协议网关，不负责模型推理，不读取模型 Provider API Key，也不直接访问 SaaS 业务数据库、Redis、对象存储或 OpenBao/KMS。
 - MCP Server 的文件存储、Token 存储和商标仓库客户端代码位于 `apps/mcp-server/src`。
 
 ## 3. HTTP 端点
@@ -35,7 +35,8 @@ Token 保存在服务端本机数据目录，不通过工具参数、Prompt 或�
 ### Tools
 
 - `ping`：检查服务是否正常运行。
-- `import_trademark_excel`：接收上传文件的 `fileId` 和导入类型。实际导入前通过 Elicitation 请求用户明确确认；用户拒绝或取消时不得调用商标仓库接口。
+- SaaS 模式：工具列表来自 Web Tool Registry，名称、描述和 JSON Schema 按当前授权用户动态加载；工具调用只转发至 Web ToolExecutionService。
+- 独立本地兼容模式：保留 `import_trademark_excel`，接收上传文件的 `fileId` 和导入类型，并在实际导入前通过 Elicitation 请求用户明确确认。SaaS 模式不会注册该本地直连工具。
 
 ### Resources
 
@@ -59,6 +60,11 @@ Token 保存在服务端本机数据目录，不通过工具参数、Prompt 或�
 - MCP Server 业务配置包括 `HOST`、`PORT`、`ALLOWED_HOSTS`、`WAREHOUSE_API_*`、`WAREHOUSE_IMPORT_*` 和 `UPLOAD_*`。
 - 配置由 `@mcp/config` 的 Zod Schema 在启动时校验。端口、超时、文件大小和 TTL 必须为正安全整数；无效配置会阻止服务启动，错误消息不会回显变量值。
 - `MCP_SERVER_URL`、`MCP_BEARER_TOKEN`、`MODEL_PROVIDER` 及 Provider API Key 属于独立 Runtime 配置，不是 MCP Server 的模型密钥配置。
+- SaaS 模式必须配置 `MCP_WEB_INTERNAL_URL` 与至少 32 字节的 `INTERNAL_SERVICE_SECRET`；生产环境缺少任一配置会拒绝启动。
+- `MCP_AUTH_RESOURCE_URL` 必须与 MCP 客户端请求的 Resource Audience 完全一致；统一域名部署使用 `https://mcp.duxijnglab.com/mcp`。
+- Auth0 Access Token Action 必须添加 `https://mcp.duxijnglab.com/claims/tenant_id`、`https://mcp.duxijnglab.com/claims/user_id`、`https://mcp.duxijnglab.com/claims/authorization_id` 三个 Namespaced Claims。tenant/user 必须为平台 UUID；authorization 必须指向当前 MCP 授权记录。
+- 每个 MCP HTTP 请求创建独立 Server 实例；网关先通过 Web 内部 API introspect 当前授权，再按当前租户/用户加载工具快照。`tools/list` 与 `tools/call` 均由 Web 端重新校验成员关系、授权状态和 Scope，调用统一 ToolExecutionService。
+- 配置 SaaS 内部 API 后，旧的本机商标 Token 导入工具不再注册；商标业务能力应通过 Web Tool Registry 和统一执行服务发布。独立本地模式仍保留原有工具供开发兼容。
 - 不得提交真实 Token、API Key、Cookie 或 OpenBao 凭证。
 
 ## 6. 本地运行

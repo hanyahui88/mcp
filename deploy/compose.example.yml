@@ -48,7 +48,9 @@ services:
       dockerfile: Dockerfile
     environment:
       NODE_ENV: production
-      MCP_WEB_INTERNAL_URL: http://web:3000
+      MCP_WEB_INTERNAL_URL: ${MCP_WEB_INTERNAL_URL:-https://mcp.duxijnglab.com}
+      MCP_AUTH_ISSUER_URL: ${MCP_AUTH_ISSUER_URL:?set Auth0 issuer URL}
+      MCP_AUTH_RESOURCE_URL: ${MCP_AUTH_RESOURCE_URL:-https://mcp.duxijnglab.com/mcp}
       INTERNAL_SERVICE_SECRET: CHANGE_ME_AT_LEAST_32_BYTES
       INTERNAL_SERVICE_AUDIENCE: mcp-web-internal
     ports: ["8081:8081"]

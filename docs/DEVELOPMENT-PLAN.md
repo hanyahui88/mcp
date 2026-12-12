@@ -424,9 +424,9 @@
 - **验收标准：** 标准 MCP Client 可完成授权、工具发现和调用；网关只能通过私有内部 API 执行业务。
 - **测试要求：** MCP 协议 Smoke Test、Token 错误/撤销、Scope/Audience、内部服务认证、工具发现过滤和工具调用转发。
 - **前置依赖任务：** API-02、AUTH-01、BE-06、BE-07。
-- **当前状态：** [进行中] 已实现 MCP Server → Web 内部 API 客户端：短时服务令牌、method/path/body 绑定、工具列表/调用/Introspect、统一信封与错误映射，并有单元测试。尚未把 MCP SDK 的动态 tools/list/call 处理器切换到内部客户端；需要先确认 Access Token 中 tenant/user/authorization 的 claim 映射。
-- **当前交付：** `apps/mcp-server/src/internal-api/client.ts`；`packages/config` 的 `MCP_WEB_INTERNAL_URL`/内部服务配置；MCP-01 客户端测试。
-- **当前边界：** 未修改现有 ping/import_trademark_excel 工具注册；真实 Auth0 Token 的租户/用户 claim 绑定、撤销 E2E 和多客户端联调仍待 AUTH-01/MCP-01 后续。
+- **当前状态：** [进行中] 已按用户确认的 Auth0 Namespaced Claims 约定实现 tenant/user/authorization 映射；OAuth 中间件将已验证身份传给 MCP SDK 的每请求 Server Factory。每个请求创建独立 MCP Server，先通过 Web 内部 API 检查授权撤销状态，再加载当前租户工具快照；动态 tools/list 与 tools/call 已转发至 Web Tool Registry / ToolExecutionService。生产配置要求 MCP OAuth 与 Web 内部 API 同时启用。
+- **当前交付：** Auth0 Claims 验证、请求级租户隔离、Web 内部 API 动态工具注册/执行、在线授权 introspection、生产配置 fail-closed、MCP 使用指南及协议集成测试。
+- **当前边界：** CI 和 Auth0 测试租户真实 Token Claims/撤销 E2E 尚待验证；Claude Code、Claude Desktop、ChatGPT 等客户端联调仍属于 AUTH-01 真实客户端验收。不得将本任务标记为生产就绪，直到 Required CI 与真实 Auth0 撤销测试通过。
 
 ### F. 用户认证与权限
 
