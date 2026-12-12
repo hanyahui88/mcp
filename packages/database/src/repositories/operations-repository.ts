@@ -163,7 +163,7 @@ export class OutboxDispatchRepository {
     return this.db.select({
       id: outboxEvents.id, tenantId: outboxEvents.tenantId,
       aggregateType: outboxEvents.aggregateType, aggregateId: outboxEvents.aggregateId,
-      eventType: outboxEvents.eventType, payload: outboxEvents.payload,
+      eventType: outboxEvents.eventType,
       attempts: outboxEvents.attempts, availableAt: outboxEvents.availableAt
     }).from(outboxEvents).where(and(eq(outboxEvents.tenantId, tenantId), or(
       and(eq(outboxEvents.status, "pending"), lte(outboxEvents.availableAt, now)),

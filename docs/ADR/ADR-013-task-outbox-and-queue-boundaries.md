@@ -35,7 +35,7 @@
 
 - Worker 的 `DATABASE_URL` 使用普通应用角色，继续受租户 RLS 约束。
 - `OUTBOX_DATABASE_URL` 使用独立的 `mcp_outbox_dispatcher` 登录角色。
-- 该角色具有 BYPASSRLS 属性，但只被授予 `outbox_events` 指定列的 SELECT/UPDATE 权限；不授予 tasks、users、credentials 或其他业务表权限。
+- 该角色具有 BYPASSRLS 属性，但只被授予 `outbox_events` 路由与租约字段的 SELECT/UPDATE 权限；不读取 `payload`/`published_at`，也不授予 tasks、users、credentials 或其他业务表权限。
 - 数据库管理员必须在迁移完成后执行 `deploy/postgres/worker-outbox-role.sql`，再将独立连接串通过 Secret Manager 注入 Worker。仓库中不得保存真实密码。
 
 ## 5. 决策影响与已知边界

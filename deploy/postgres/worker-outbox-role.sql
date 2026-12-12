@@ -25,8 +25,9 @@ GRANT USAGE ON SCHEMA public TO mcp_outbox_dispatcher;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM mcp_outbox_dispatcher;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM mcp_outbox_dispatcher;
 REVOKE ALL ON public.outbox_events FROM mcp_outbox_dispatcher;
-GRANT SELECT (id, tenant_id, aggregate_type, aggregate_id, event_type, payload,
-              status, attempts, available_at, locked_at, published_at)
+-- Payload and published_at are intentionally excluded: the dispatcher routes by aggregate_id.
+GRANT SELECT (id, tenant_id, aggregate_type, aggregate_id, event_type,
+              status, attempts, available_at, locked_at)
   ON public.outbox_events TO mcp_outbox_dispatcher;
 GRANT UPDATE (status, attempts, available_at, locked_at, published_at, last_error)
   ON public.outbox_events TO mcp_outbox_dispatcher;
