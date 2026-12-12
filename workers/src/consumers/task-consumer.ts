@@ -146,22 +146,22 @@ export class TaskConsumer {
   }
 
   private async execute(tenantId: string, task: TaskRow, attemptId: string, attemptNumber: number): Promise<void> {
-    // 执行前复核任务创建者仍是有效成员，防止成员撤销后继续执行旧任务。
-    const membership = await this.tenants.resolveMembership(task.createdBy, tenantId);
-    if (!membership) {
-      throw Object.assign(new Error("membership revoked"), { code: "TASK_TENANT_MEMBERSHIP_REVOKED" });
-    }
-    const processor = this.deps.processors.get(task.toolId) ?? this.deps.defaultProcessor;
-    if (!processor) throw Object.assign(new Error("processor not found"), { code: "TASK_PROCESSOR_NOT_FOUND" });
-    const now = this.now();
-    const tenant = createTenantContext({
-      tenantId, userId: task.createdBy,
-      issuer: "https://worker.internal", platformSubject: `worker:${this.deps.workerId}`,
-      scopes: [], requestId: `worker-${task.id}-${attemptNumber}`,
-      expiresAt: now.getTime() + 5 * 60 * 1000
-    });
     const stopHeartbeat = this.startHeartbeat(tenantId, attemptId);
     try {
+      // 执行前复核任务创建者仍是有效成员，防止成员撤销后继续执行旧任务。
+      const membership = await this.tenants.resolveMembership(task.createdBy, tenantId);
+      if (!membership) {
+        throw Object.assign(new Error("membership revoked"), { code: "TASK_TENANT_MEMBERSHIP_REVOKED" });
+      }
+      const processor = this.deps.processors.get(task.toolId) ?? this.deps.defaultProcessor;
+      if (!processor) throw Object.assign(new Error("processor not found"), { code: "TASK_PROCESSOR_NOT_FOUND" });
+      const now = this.now();
+      const tenant = createTenantContext({
+        tenantId, userId: task.createdBy,
+        issuer: "https://worker.internal", platformSubject: `worker:${this.deps.workerId}`,
+        scopes: [], requestId: `worker-${task.id}-${attemptNumber}`,
+        expiresAt: now.getTime() + 5 * 60 * 1000
+      });
       const output = await processor.execute({ tenant, task, attemptNumber, workerId: this.deps.workerId });
       await withTenantContext(this.deps.database, tenantId, (tx) =>
         new TaskRepository(tx, tenantId).completeAttempt(task.id, attemptId, output));
