@@ -108,26 +108,104 @@ test("BE-08 fails closed on missing Provider Base URL and sanitizes adapter erro
   }
 });
 
-test("BE-08 resolves a short-lived key through the credential reader and never returns it", async () => {
+test("BE-08 zeroizes the BYOK Buffer even when a caller retains the Provider instance", async () => {
   const seen: Array<Record<string, unknown>> = [];
-  const reader: ProviderCredentialReader = {
-    withResolvedProviderCredentialForContext: async (_context, _configId, callback) => callback(
-      Buffer.from("short-lived-key"),
-      {
-        credentialId: "credential-1", scope: "personal",
-        config: runtimeConfig()
-      }
-    )
+  const authorizationHeaders: string[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => {
+    authorizationHeaders.push(new Headers(init?.headers).get("authorization") ?? "");
+    return new Response(JSON.stringify({
+      choices: [{ finish_reason: "stop", message: { content: "ok" } }]
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
   };
-  const service = new ProviderRuntimeService(reader);
-  const result = await service.withProvider(context(), null, async (provider, metadata) => {
-    seen.push(metadata as unknown as Record<string, unknown>);
-    assert.equal(provider.providerName, "openai-compatible");
-    return { ok: true };
-  });
-  assert.deepEqual(result, { ok: true });
-  assert.equal(JSON.stringify(seen).includes("short-lived-key"), false);
-  assert.equal(seen[0]?.credentialId, "credential-1");
+  const reader: ProviderCredentialReader = {
+    withResolvedProviderCredentialForContext: async (_context, _configId, callback) => {
+      const secret = Buffer.from("short-lived-key");
+      try {
+        return await callback(secret, {
+          credentialId: "credential-1", scope: "personal",
+          config: runtimeConfig()
+        });
+      } finally {
+        secret.fill(0);
+      }
+    }
+  };
+  try {
+    const service = new ProviderRuntimeService(reader);
+    const retainedProvider = await service.withProvider(context(), null, async (provider, metadata) => {
+      seen.push(metadata as unknown as Record<string, unknown>);
+      assert.equal(provider.providerName, "openai-compatible");
+      await provider.generate({ messages: [{ role: "user", content: "ping" }], tools: [] });
+      return provider;
+    });
+
+    assert.equal(authorizationHeaders[0], "Bearer short-lived-key");
+    await assert.rejects(
+      retainedProvider.generate({ messages: [{ role: "user", content: "ping" }], tools: [] }),
+      /Provider credential scope has ended/
+    );
+    assert.equal(authorizationHeaders.length, 1);
+    assert.equal(authorizationHeaders[0], "Bearer short-lived-key");
+    assert.equal(seen[0]?.credentialId, "credential-1");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("BE-08 zeroizes the same credential Buffer for retained Claude streaming adapters", async () => {
+  const headers: string[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => {
+    headers.push(new Headers(init?.headers).get("x-api-key") ?? "");
+    const request = JSON.parse(String(init?.body ?? "{}")) as { stream?: boolean };
+    if (request.stream) {
+      return new Response([
+        'event: message_start\ndata: {"type":"message_start","message":{"id":"m1"}}\n\n',
+        'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}\n\n',
+        'event: message_stop\ndata: {"type":"message_stop"}\n\n'
+      ].join(""), { status: 200, headers: { "Content-Type": "text/event-stream" } });
+    }
+    return new Response(JSON.stringify({
+      stop_reason: "end_turn",
+      content: [{ type: "text", text: "ok" }]
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  const reader: ProviderCredentialReader = {
+    withResolvedProviderCredentialForContext: async (_context, _configId, callback) => {
+      const secret = Buffer.from("claude-short-lived-key");
+      try {
+        return await callback(secret, {
+          credentialId: "credential-claude", scope: "personal",
+          config: runtimeConfig({ provider: "claude", baseUrl: "https://api.example.test" })
+        });
+      } finally {
+        secret.fill(0);
+      }
+    }
+  };
+  try {
+    const retainedProvider = await new ProviderRuntimeService(reader).withProvider(
+      context(), null, async (provider) => {
+        assert.equal(provider.providerName, "claude");
+        await provider.stream({
+          messages: [{ role: "user", content: "ping" }],
+          tools: [],
+          onEvent: () => undefined
+        });
+        return provider;
+      }
+    );
+    assert.equal(headers[0], "claude-short-lived-key");
+    await assert.rejects(
+      retainedProvider.generate({ messages: [{ role: "user", content: "ping" }], tools: [] }),
+      /Provider credential scope has ended/
+    );
+    assert.equal(headers.length, 1);
+    assert.equal(headers[0], "claude-short-lived-key");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("BE-08 propagates credential resolution failures without falling back", async () => {

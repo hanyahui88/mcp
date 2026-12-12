@@ -6,8 +6,20 @@
  */
 import type { ModelProvider, ModelResponse, RuntimeMessage, RuntimeTool, ModelStreamEvent } from "./types.js";
 
+function hasApiKey(value: string | Buffer): boolean {
+  return typeof value === "string"
+    ? value.trim().length > 0
+    : value.length > 0 && value.some((byte) => byte !== 0);
+}
+
+function apiKeyValue(value: string | Buffer): string {
+  if (!hasApiKey(value)) throw new Error("Provider credential scope has ended.");
+  return typeof value === "string" ? value : value.toString("utf8");
+}
+
 export interface ClaudeProviderConfig {
-  apiKey: string;
+  /** Buffer is retained by reference and zeroized by the credential owner after the scoped call. */
+  apiKey: string | Buffer;
   model: string;
   baseUrl?: string;
   timeoutMs?: number;
@@ -57,7 +69,7 @@ export class ClaudeProvider implements ModelProvider {
   private readonly endpoint: URL;
 
   constructor(private readonly config: ClaudeProviderConfig) {
-    if (!config.apiKey.trim()) throw new Error("Anthropic API Key 未配置。");
+    if (!hasApiKey(config.apiKey)) throw new Error("Anthropic API Key 未配置。");
     if (!config.model.trim()) throw new Error("Claude 模型名称未配置。");
     const base = new URL(config.baseUrl ?? "https://api.anthropic.com");
     if (base.protocol !== "https:" && !["localhost", "127.0.0.1", "::1"].includes(base.hostname)) {
@@ -95,7 +107,7 @@ export class ClaudeProvider implements ModelProvider {
       response = await fetch(this.endpoint, {
         method: "POST",
         headers: {
-          "x-api-key": this.config.apiKey,
+          "x-api-key": apiKeyValue(this.config.apiKey),
           "anthropic-version": "2023-06-01",
           "content-type": "application/json"
         },
@@ -170,7 +182,7 @@ export class ClaudeProvider implements ModelProvider {
     const response = await fetch(this.endpoint, {
       method: "POST",
       headers: {
-        "x-api-key": this.config.apiKey,
+        "x-api-key": apiKeyValue(this.config.apiKey),
         "anthropic-version": "2023-06-01",
         "content-type": "application/json",
         "accept": "text/event-stream"

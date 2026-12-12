@@ -7,7 +7,7 @@
 import { OpenAICompatibleProvider } from "./openai-compatible.js";
 
 export interface DeepSeekProviderConfig {
-  apiKey: string;
+  apiKey: string | Buffer;
   model: string;
   baseUrl?: string;
   timeoutMs?: number;

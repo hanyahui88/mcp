@@ -23,7 +23,7 @@ export class ProviderCredentialValidator implements ProviderCredentialValidation
         baseUrl: input.baseUrl,
         timeoutMs,
         maxOutputTokens: 16
-      }, input.secret.toString("utf8"));
+      }, input.secret);
       await provider.generate({
         messages: [{ role: "user", content: "ping" }],
         tools: [],

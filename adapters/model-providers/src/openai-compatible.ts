@@ -7,7 +7,8 @@
 import type { ModelProvider, ModelResponse, RuntimeMessage, RuntimeTool, ModelStreamEvent } from "./types.js";
 
 export interface OpenAICompatibleConfig {
-  apiKey: string;
+  /** Buffer is retained by reference so the credential owner can zeroize it after the scoped callback. */
+  apiKey: string | Buffer;
   baseUrl: string;
   model: string;
   timeoutMs?: number;
@@ -15,6 +16,18 @@ export interface OpenAICompatibleConfig {
 }
 
 type RequestInput = { messages: RuntimeMessage[]; tools: RuntimeTool[]; signal?: AbortSignal };
+
+/** Convert a Buffer only at the HTTP boundary; never retain an immutable key string in the adapter. */
+function hasApiKey(value: string | Buffer): boolean {
+  return typeof value === "string"
+    ? value.trim().length > 0
+    : value.length > 0 && value.some((byte) => byte !== 0);
+}
+
+function apiKeyValue(value: string | Buffer): string {
+  if (!hasApiKey(value)) throw new Error("Provider credential scope has ended.");
+  return typeof value === "string" ? value : value.toString("utf8");
+}
 
 /** 将 Runtime 消息转换成 Chat Completions 历史，保留 DeepSeek 思考续接字段。 */
 function serializeMessages(messages: RuntimeMessage[]) {
@@ -47,7 +60,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
   private readonly endpoint: URL;
 
   constructor(private readonly config: OpenAICompatibleConfig, providerName = "openai-compatible") {
-    if (!config.apiKey.trim()) throw new Error("模型 API Key 未配置。");
+    if (!hasApiKey(config.apiKey)) throw new Error("模型 API Key 未配置。");
     if (!config.model.trim()) throw new Error("模型名称未配置。");
     const base = new URL(config.baseUrl);
     if (base.protocol !== "https:" && !["localhost", "127.0.0.1", "::1"].includes(base.hostname)) {
@@ -83,7 +96,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
     try {
       response = await fetch(this.endpoint, {
         method: "POST",
-        headers: { Authorization: `Bearer ${this.config.apiKey}`, "Content-Type": "application/json" },
+        headers: { Authorization: `Bearer ${apiKeyValue(this.config.apiKey)}`, "Content-Type": "application/json" },
         body: JSON.stringify(body),
         signal
       });
