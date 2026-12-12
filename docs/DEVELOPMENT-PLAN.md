@@ -269,8 +269,8 @@
 - **测试要求：** 正常/非法参数/越权/凭证缺失/失效/上游错误/超时/限流/幂等/敏感字段不回显。
 - **前置依赖任务：** BE-05、BE-06、SEC-01。
 - **当前状态：** [代码验收完成，待真实业务 E2E 与生产联调] PR #39 已合并统一 ToolExecutionService、REST 执行引擎及 Web 运行时组合；PR #40 完成 MCP 网关接线；PR #41/#42 接入 Outbox/Worker 工具处理并收紧 Outbox 读取权限；PR #46 完成一次性高风险操作确认；PR #50 补充授权撤销 fail-closed 协议测试；PR #52 完成 Worker Attempt 租约恢复与迟到结果隔离。代码已进入 `main`，后续仍需真实业务系统端到端调用、真实 MCP 客户端确认交互和生产部署验收；不得将代码验收等同于生产就绪。
-- **当前交付：** `apps/web/src/modules/tools/execution` 统一执行入口、受限 Tool 参数 Schema 校验、`namespace.externalName` 解析、连接与凭证解析、确认/幂等策略、响应映射与敏感字段脱敏、稳定上游错误码、执行审计；`ToolRepository.findVisibleByName`；`CredentialService.withResolvedCredentialForContext`；ADR-009 执行契约。
-- **当前边界：** 默认确认器拒绝所有高风险执行，确认记录存储/交互待后续任务；平台侧幂等重放待 TASK-01；MCP 内部 API 与 Runtime 入口接线分别在 API-02/BE-08 完成；OpenAPI/Adapter Tool 执行在 BE-09 及后续任务接入。
+- **当前交付：** `apps/web/src/modules/tools/execution` 统一执行入口、受限 Tool 参数 Schema 校验、`namespace.externalName` 解析、连接与凭证解析、确认/幂等策略、Connector 调用、响应映射与敏感字段脱敏、稳定上游错误码、执行审计；Web Runtime 复用同一应用服务；MCP Server 通过签名 Web 内部 API 在线复核授权并转发 `tools/list`/`tools/call`；Worker 通过任务执行内部 API 由 Web 重读可信任务上下文后调用同一服务；高风险确认记录、一次性消费与 MCP Elicitation 接线已合并。相关交付见 PR #39、#40、#41/#42、#46、#50、#52 及 ADR-009。
+- **当前边界：** 仍待真实业务系统端到端调用、真实 MCP 客户端 Elicitation 正反向联调，以及目标环境的 HTTPS、Redis ACL/TLS 和专用数据库账号部署验收；不得将 CI/Mock 验证视为真实上游或生产验收。
 
 #### BE-08：模型 Provider 与 BYOK Runtime 适配
 
@@ -330,7 +330,7 @@
 - **前置依赖任务：** DB-04、INF-03。
 - **当前状态：** [代码验收完成，待生产环境验收] PR #39、#41、#42、#44 已将任务/幂等/Outbox 事务写入、Outbox 原子认领与投递确认、受限 Dispatcher 数据权限及 Redis/BullMQ 集成测试合并到 `main`；Worker 消费重复投递安全、稳定 Job ID 和任务状态以 PostgreSQL 为权威。生产数据库专用 Outbox 账号配置、Redis ACL/TLS 服务端验收及真实部署演练仍是上线门禁。
 - **当前交付：** `apps/web/src/modules/tasks`（TaskService、OutboxDispatcher、稳定摘要与退避）；`TaskRepository.claimForExecution/complete/fail/requeue/cancel/expire`；`IdempotencyRepository.findAny/fail`；ADR-013。
-- **当前边界：** 平台级跨租户 Outbox 分发需要受控 Worker 租户注册表/专用权限路径；任务 HTTP 路由属于 API-02。
+- **当前边界：** 跨租户 Outbox 分发已由独立 Dispatcher 账号和列级权限路径实现；Dispatcher 只读取路由/投递元数据，不读取业务命令或凭证。生产部署仍须由 DBA 执行 `deploy/postgres/worker-outbox-role.sql` 并注入专用 `OUTBOX_DATABASE_URL`；任务 HTTP API 由 API-03 分批交付。
 
 #### TASK-02：Redis、BullMQ 与 Worker 运行框架
 
