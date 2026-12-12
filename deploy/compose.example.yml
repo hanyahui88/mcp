@@ -48,6 +48,8 @@ services:
       dockerfile: Dockerfile
     environment:
       NODE_ENV: production
+      HOST: 0.0.0.0
+      ALLOWED_HOSTS: mcp.duxijnglab.com
       MCP_WEB_INTERNAL_URL: ${MCP_WEB_INTERNAL_URL:-https://mcp.duxijnglab.com}
       MCP_AUTH_ISSUER_URL: ${MCP_AUTH_ISSUER_URL:?set Auth0 issuer URL}
       MCP_AUTH_RESOURCE_URL: ${MCP_AUTH_RESOURCE_URL:-https://mcp.duxijnglab.com/mcp}
