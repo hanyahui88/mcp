@@ -29,7 +29,7 @@ psql "$DATABASE_ADMIN_URL" \
   -f deploy/postgres/worker-outbox-role.sql
 ```
 
-脚本创建具有 BYPASSRLS 属性的专用登录角色，但只授予 `outbox_events` 指定列的 SELECT/UPDATE 权限；该账号不能读取 tasks、users、credentials 或其他业务表。将其连接串单独注入 Worker 的 `OUTBOX_DATABASE_URL`。不要把密码或连接串提交到 Git。
+脚本创建具有 BYPASSRLS 属性的专用登录角色，但只授予 `outbox_events` 路由与租约字段的 SELECT/UPDATE 权限；不授予 `payload`、`published_at` 或 tasks、users、credentials 等业务表读取权限。将其连接串单独注入 Worker 的 `OUTBOX_DATABASE_URL`。不要把密码或连接串提交到 Git。
 
 Worker 的常规 `DATABASE_URL` 不具备 BYPASSRLS 权限，TaskConsumer 的所有业务数据读取仍通过 TenantContext 和 PostgreSQL RLS。
 
