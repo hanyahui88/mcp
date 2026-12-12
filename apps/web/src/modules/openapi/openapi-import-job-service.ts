@@ -27,7 +27,7 @@ function validateSource(input: OpenApiImportCreateInput) {
   if (hasUrl) {
     let url: URL;
     try { url = new URL(input.sourceUrl!); } catch { fail("INVALID_OPENAPI_URL", 400, "OpenAPI URL 不合法"); }
-    if (url.protocol !== "https:" || url.username || url.password || url.hash) {
+    if (input.sourceUrl!.length > 4_096 || url.protocol !== "https:" || url.username || url.password || url.hash) {
       fail("INVALID_OPENAPI_URL", 400, "OpenAPI URL 必须是不含凭证和片段的 HTTPS 地址");
     }
     return { sourceType: "url" as const, sourceUrl: url.toString() };
@@ -65,6 +65,11 @@ export class OpenApiImportJobService {
           (!Array.isArray(input.options.excludeTags) || input.options.excludeTags.length > 100 ||
             input.options.excludeTags.some((item) => typeof item !== "string" || item.length > 100)))) {
       fail("VALIDATION_FAILED", 400, "OpenAPI 导入选项不合法");
+    }
+    if (input.options.connectionId !== undefined && input.options.connectionId !== null &&
+        (typeof input.options.connectionId !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.options.connectionId))) {
+      fail("VALIDATION_FAILED", 400, "connectionId 不合法");
     }
     const source = validateSource(input);
     const context = createTenantContext({

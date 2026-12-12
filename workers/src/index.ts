@@ -98,7 +98,7 @@ export async function startWorker(
     dispatcher.start();
     logWorkerStartup();
     logger.info("worker started", {
-      workerId, queue: queueConfig.queueName, outboxPolling: true, processors: "tool-execution"
+      workerId, queue: queueConfig.queueName, outboxPolling: true, processors: "tool-execution,openapi-import"
     });
   } catch (error) {
     await dispatcher.stop().catch(() => undefined);
