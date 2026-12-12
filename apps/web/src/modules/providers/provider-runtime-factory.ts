@@ -14,7 +14,10 @@ import { ProviderModuleError, type ProviderRuntimeConfig } from "./provider-cont
  * 映射为稳定错误码，避免把底层 URL/协议细节暴露给普通调用方。
  */
 export function createRuntimeProvider(config: ProviderRuntimeConfig, apiKey: string | Buffer): ModelProvider {
-  if (typeof apiKey === "string" ? !apiKey.trim() : apiKey.length === 0) throw new ProviderModuleError("PROVIDER_CREDENTIAL_UNAVAILABLE", 409, "Provider 凭证不可用");
+  const hasApiKey = typeof apiKey === "string"
+    ? apiKey.trim().length > 0
+    : apiKey.length > 0 && apiKey.some((byte) => byte !== 0);
+  if (!hasApiKey) throw new ProviderModuleError("PROVIDER_CREDENTIAL_UNAVAILABLE", 409, "Provider 凭证不可用");
   if (!config.model) throw new ProviderModuleError("PROVIDER_CONFIG_INVALID", 400, "模型名称未配置");
   try {
     return buildProvider(config, apiKey);
