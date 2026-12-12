@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, isNull, lte, min, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, lte, min, or, sql } from "drizzle-orm";
 import type { Database } from "../client.js";
 import type { TenantTransaction } from "../tenant-context.js";
 import {
@@ -163,7 +163,7 @@ export class OutboxDispatchRepository {
     return this.db.select({
       id: outboxEvents.id, tenantId: outboxEvents.tenantId,
       aggregateType: outboxEvents.aggregateType, aggregateId: outboxEvents.aggregateId,
-      eventType: outboxEvents.eventType, payload: outboxEvents.payload,
+      eventType: outboxEvents.eventType,
       attempts: outboxEvents.attempts, availableAt: outboxEvents.availableAt
     }).from(outboxEvents).where(and(eq(outboxEvents.tenantId, tenantId), or(
       and(eq(outboxEvents.status, "pending"), lte(outboxEvents.availableAt, now)),
@@ -174,7 +174,9 @@ export class OutboxDispatchRepository {
 
   claim(id: string, tenantId: string, now = new Date(),
     staleBefore = new Date(now.getTime() - 60_000)) {
-    return this.db.update(outboxEvents).set({ status: "processing", lockedAt: now })
+    return this.db.update(outboxEvents).set({
+      status: "processing", lockedAt: now, attempts: sql`${outboxEvents.attempts} + 1`
+    })
       .where(and(eq(outboxEvents.id, id), eq(outboxEvents.tenantId, tenantId), lte(outboxEvents.availableAt, now),
         or(eq(outboxEvents.status, "pending"),
           and(eq(outboxEvents.status, "processing"),

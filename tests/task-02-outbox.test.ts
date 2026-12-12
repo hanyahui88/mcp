@@ -91,6 +91,22 @@ test("TASK-02 marks the queued task failed when Outbox publication reaches the d
   assert.equal(store.state.failed.length, 1);
 });
 
+test("TASK-02 dead-letters events whose repeated lease claims exhausted the attempt limit", async () => {
+  const store = repository([event({ attempts: 10 })]);
+  let deadEvent: unknown;
+  const dispatcher = new OutboxDispatcher(store.port as never, {
+    async publish() { assert.fail("exhausted Outbox events must not be published again"); }
+  } as never, {
+    now: () => now,
+    maxAttempts: 10,
+    onDeadEvent: async (value) => { deadEvent = value; }
+  });
+  const result = await dispatcher.dispatchOnce();
+  assert.equal(result.dead, 1);
+  assert.deepEqual(deadEvent, event({ attempts: 10 }));
+  assert.deepEqual(store.state.dead, [[eventId, tenantId, "outbox dispatch retry limit reached"]]);
+});
+
 test("TASK-02 treats task.cancelled as a terminal database event without queue execution", async () => {
   const store = repository([event({ eventType: "task.cancelled" })]);
   const dispatcher = new OutboxDispatcher(store.port as never, {

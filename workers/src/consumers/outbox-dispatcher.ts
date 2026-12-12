@@ -92,13 +92,17 @@ export class OutboxDispatcher {
           stats.skipped += 1;
           continue;
         }
+        // 租约过期后再次认领也计入尝试次数；反复崩溃不能绕过死信上限。
+        if (event.attempts >= this.maxAttempts) {
+          await this.markDeadOrRetry(event, "outbox dispatch retry limit reached", stats);
+          continue;
+        }
         if (event.eventType === "task.cancelled") {
           await this.repository.markPublished(event.id, tenantId, now);
           stats.published += 1;
           continue;
         }
-        if (event.eventType !== "task.queued" || event.aggregateType !== "task" ||
-            !isTaskPayload(event.payload) || event.payload.taskId !== event.aggregateId) {
+        if (event.eventType !== "task.queued" || event.aggregateType !== "task") {
           await this.markDeadOrRetry(event, "unsupported or invalid outbox event", stats);
           continue;
         }
@@ -171,10 +175,6 @@ export class OutboxDispatcher {
   }
 }
 
-function isTaskPayload(value: unknown): value is { taskId: string } {
-  return value !== null && typeof value === "object" && !Array.isArray(value) &&
-    "taskId" in value && typeof value.taskId === "string";
-}
 function retryDelay(attempt: number): number {
   return Math.min(1_000 * 2 ** Math.max(0, attempt - 1), 15 * 60 * 1_000);
 }

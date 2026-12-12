@@ -55,11 +55,15 @@ test("TASK-02 discovers tenant Outbox rows and recovers expired dispatch leases"
     assert.equal(ready[0]?.id, eventA);
     assert.equal((await repository.claim(eventA, tenantA, now, new Date(now.getTime() - 60_000))).length, 1);
     assert.equal((await repository.claim(eventA, tenantA, now, new Date(now.getTime() - 60_000))).length, 0);
+    const [firstAttempt] = await connection.db.execute(sql`select attempts from outbox_events where id = ${eventA}`);
+    assert.equal(Number(firstAttempt?.attempts), 1);
 
-    // 认领租约过期后，另一个 Worker 可再次认领同一事件。
+    // 认领租约过期后，另一个 Worker 可再次认领同一事件，且崩溃尝试计数递增。
     const later = new Date(now.getTime() + 120_000);
     const reclaimed = await repository.claim(eventA, tenantA, later, new Date(now.getTime() + 60_000));
     assert.equal(reclaimed.length, 1);
+    const [secondAttempt] = await connection.db.execute(sql`select attempts from outbox_events where id = ${eventA}`);
+    assert.equal(Number(secondAttempt?.attempts), 2);
     assert.equal((await repository.markPublished(eventA, tenantA, later)).length, 1);
 
     const eventC = randomUUID();
