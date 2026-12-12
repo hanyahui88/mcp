@@ -36,13 +36,15 @@ test("TASK-02 discovers tenant Outbox rows and recovers expired dispatch leases"
       migrationsFolder: resolve(process.cwd(), "packages/database/migrations"),
       migrationsSchema: schemaName
     });
+    const taskA = randomUUID();
+    const taskB = randomUUID();
     await connection.db.execute(sql`insert into outbox_events
       (id, tenant_id, aggregate_type, aggregate_id, event_type, payload, status, attempts, available_at)
       values
-      (${eventA}, ${tenantA}, 'task', ${randomUUID()}, 'task.queued',
-        jsonb_build_object('taskId', ${randomUUID()}), 'pending', 0, ${now}),
-      (${eventB}, ${tenantB}, 'task', ${randomUUID()}, 'task.queued',
-        jsonb_build_object('taskId', ${randomUUID()}), 'pending', 0, ${now})`);
+      (${eventA}, ${tenantA}, 'task', ${taskA}, 'task.queued',
+        ${JSON.stringify({ taskId: taskA })}::jsonb, 'pending', 0, ${now}),
+      (${eventB}, ${tenantB}, 'task', ${taskB}, 'task.queued',
+        ${JSON.stringify({ taskId: taskB })}::jsonb, 'pending', 0, ${now})`);
 
     const repository = new OutboxDispatchRepository(connection.db);
     const tenants = await repository.listReadyTenantIds(now, new Date(now.getTime() - 60_000), 10);
