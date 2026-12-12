@@ -47,6 +47,7 @@
         "@mcp/core": "workspace:*",
         "@mcp/database": "workspace:*",
         "@mcp/observability": "workspace:*",
+        "ioredis": "^5.4.0",
         "antd": "^6.7.3",
         "next": "^16.0.0",
         "react": "^19.2.0",

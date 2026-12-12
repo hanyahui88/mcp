@@ -33,7 +33,7 @@ MCP Server 不直连数据库/KMS/业务凭证，只能通过 Web 内部 API 执
 1. 令牌格式为 HS256 JWT 风格结构，密钥 `INTERNAL_SERVICE_SECRET` 至少 32 字节。
 2. Claims 包含 iss/aud/serviceId/tenantId/userId/issuer/subject/clientId/authorizationId/scopes/requestId，以及 method/path/bodySha256/iat/exp/jti。
 3. 验证签名、Audience/Issuer、有效期与时钟偏差，并核对 method/path/body 摘要。
-4. `jti` 在 TTL 内只能使用一次；当前为进程内缓存，多实例生产需迁移 Redis。
+4. `jti` 在 TTL 内只能使用一次；Web 生产实例通过 Redis `SET NX EX` 共享消费状态，Redis 不可用时 fail-closed；未配置 Redis 的开发/单测环境才允许进程内 fallback。
 5. Web 从令牌声明重建 PlatformSession/TenantContext 后，仍执行租户成员复核、MCP 授权数据库复核和 Scope 校验。
 6. 内部工具调用只走统一 `ToolExecutionService`；MCP Server 不访问数据库、Redis、KMS 或业务凭证。
 7. 内部取消入口当前明确返回 `REQUEST_NOT_CANCELLABLE`，不伪造取消成功。
@@ -52,12 +52,14 @@ MCP Server 不直连数据库/KMS/业务凭证，只能通过 Web 内部 API 执
 | I-001 | 令牌签发/验证/请求绑定/防重放 | 已完成 |
 | I-002 | 统一 API 信封与错误映射 | 已完成 |
 | I-003 | 内部 list/call/introspect 路由 | 已完成 |
-| I-004 | mTLS、Redis 重放缓存、MCP Server 客户端 | 待后续任务 |
+| I-004 | Redis 跨实例重放缓存 | 已实现并通过自动化测试；真实 Redis/TLS/ACL 待部署验收 |
+| I-005 | mTLS 与密钥轮换 | 待后续任务 |
 
 - [x] 令牌伪造/过期/Audience/方法-路径-Body 不匹配/重放测试。
 - [x] 统一信封与未知错误脱敏测试。
 - [ ] 真实 MCP Server → Web 内部 API 联调（MCP-01）。
-- [ ] 多实例 Redis 重放缓存与 mTLS。
+- [x] Redis `SET NX EX` 共享重放缓存、跨实例重复令牌拒绝和 Redis 故障 fail-closed 测试。
+- [ ] 生产 Redis TLS/ACL、连接故障切换与 mTLS 验收。
 
 ## 7. 相关文档
 

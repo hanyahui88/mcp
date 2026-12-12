@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
   const requestId = resolveRequestId(request);
   try {
     const raw = await readRawBody(request);
-    const claims = authenticateInternal(getInternalServiceAuthenticator(), request, raw);
+    const claims = await authenticateInternal(getInternalServiceAuthenticator(), request, raw);
     const call = parseCall(raw);
     if (call.requestId !== claims.requestId) {
       throw new ApiRequestError("VALIDATION_FAILED", 400, "requestId 与内部服务声明不一致");
