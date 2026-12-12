@@ -282,8 +282,8 @@
 - **验收标准：** 原有 Provider 功能回归通过；SaaS 配置下按用户和租户正确解析 Key；密钥不进入模型可见上下文和日志。
 - **测试要求：** Provider Adapter 合约测试、流式/取消/超时、个人/共享 Key 选择矩阵、错误脱敏。
 - **前置依赖任务：** BE-05、DB-04。
-- **当前状态：** [进行中] 共享适配器、Provider 配置/能力声明/运行时工厂、基于 TenantContext 的 BYOK 解析与组合根已完成；单元测试和原有 Provider 回归通过，待 Required CI Gate 验证后更新为完成。
-- **当前交付：** `adapters/model-providers` 共享适配器（旧 `src/providers/*` 保留为 re-export）；`apps/web/src/modules/providers`（配置校验、能力声明、ProviderRuntimeService、ProviderConfigService、最小请求 Key 验证）；`ProviderCredentialService.withResolvedProviderCredentialForContext`；ADR-010。
+- **当前状态：** [代码验收完成，待真实厂商 E2E] PR #54 已将 BYOK Key 生命周期收敛到凭证 Buffer：共享 Provider 适配器仅保留 Buffer 引用，在 HTTP 请求边界临时生成 Header 字符串；`ProviderCredentialService` 回调结束（包括异常）后清零 Buffer，回调外保留的 Provider 实例无法继续认证。Required CI Gate Run #48975698895 全部通过（Lint、全 Workspace 类型检查、数据库迁移、233 项回归测试、Web/MCP Server/Worker 构建、Docker 构建和依赖审计）；真实厂商 E2E 与生产联调仍待完成。
+- **当前交付：** `adapters/model-providers` 共享适配器（旧 `src/providers/*` 保留为 re-export）；`apps/web/src/modules/providers`（配置校验、能力声明、ProviderRuntimeService、ProviderConfigService、最小请求 Key 验证）；`ProviderCredentialService.withResolvedProviderCredentialForContext`；BYOK 凭证 Buffer 生命周期与回调外 Provider 失效保护；OpenAI-compatible/Claude 回归测试；ADR-010；PR #54（squash merge）。
 - **当前边界：** Provider 管理 HTTP 路由属于 API-02；Token 用量统计、平台级 Provider 配置和真实厂商端到端联调尚未完成。
 
 #### BE-09：OpenAPI 3.x 导入、解析与 Draft 生成
@@ -342,9 +342,9 @@
 - **验收标准：** Worker 可安全启动/停止；失败任务按策略重试；任务状态和尝试记录一致；非法/过期/跨租户任务被拒绝。
 - **测试要求：** 重试、退避、并发、优雅关闭、重复消费、伪造 tenantId、任务取消和死信处理。
 - **前置依赖任务：** TASK-01。
-- **当前状态：** [代码验收完成，待生产联调] PR #41/#42 完成 Outbox Dispatcher、Worker Tool Processor 及路由元数据最小权限；PR #44 增加 Redis 7/BullMQ 并发消费、稳定 Job ID 去重和优雅关闭集成测试；PR #52 完成 Task Attempt 租约过期恢复、重试上限及旧 Worker 迟到结果隔离；PR #53 强制生产 Redis URL 使用 `rediss://` 与密码认证。Worker Outbox 周期扫描、失败退避/死信、SaaS Tool Processor、OpenAPI Import Consumer、心跳和崩溃恢复均已合并。生产 Redis 服务端 TLS/ACL、网络白名单、多机多实例、专用 Outbox 登录和 Web HTTPS 联调仍待部署验收。
+- **当前状态：** [代码验收完成，生产上线前存在重试安全阻断项] PR #41/#42 完成 Outbox Dispatcher、Worker Tool Processor 及路由元数据最小权限；PR #44 增加 Redis 7/BullMQ 并发消费、稳定 Job ID 去重和优雅关闭集成测试；PR #52 完成 Task Attempt 租约过期恢复、重试上限及旧 Worker 迟到结果隔离；PR #53 强制生产 Redis URL 使用 `rediss://` 与密码认证。Worker Outbox 周期扫描、失败退避/死信、SaaS Tool Processor、OpenAPI Import Consumer、心跳和崩溃恢复均已合并。PR #37 差异审查发现当前租约过期恢复仍未持久化“首次触达上游”的副作用边界；Worker 在上游已执行但结果未写回时崩溃，可能因租约过期被自动重放。该风险必须在生产写操作自动重试启用前修复。
 - **当前交付：** `packages/queue`（QueuePublisher/Consumer、BullMQ、InMemory Adapter）；`OutboxDispatchRepository` 与 `0010_outbox_dispatch_lease` 迁移；`workers/src/consumers/outbox-dispatcher.ts` 周期分发；`workers/src/internal-api/task-execution-client.ts` 与默认 `tool-execution` Processor；独立 `openapi-import` Consumer；Task Attempt 心跳/租约恢复和旧 Worker 写回保护；`/internal/v1/tasks/execute` 仅接收 taskId、由 Web 重读 Task/Tool/发布版本并调用 ToolExecutionService；专用 Outbox DB 账号列级权限脚本；租约、重复投递、崩溃恢复、内部服务认证和 Worker Processor 测试。
-- **当前边界：** 生产必须先执行 `deploy/postgres/worker-outbox-role.sql` 并注入独立 `OUTBOX_DATABASE_URL`；Worker 常规 `DATABASE_URL` 仍保留 RLS。真实 Redis ACL/TLS、Web 内部 HTTPS 路由和多实例部署待目标环境验收；running 任务协作取消尚未实现。Task Attempt 自动租约恢复已通过 PostgreSQL 集成测试；生产仍需验证 Redis stalled-job 重投、多机多实例与长任务心跳。BE-09 OpenAPI Import Processor 已由独立 Consumer 接入。
+- **当前边界：** 生产必须先执行 `deploy/postgres/worker-outbox-role.sql` 并注入独立 `OUTBOX_DATABASE_URL`；Worker 常规 `DATABASE_URL` 仍保留 RLS。真实 Redis ACL/TLS、Web 内部 HTTPS 路由和多实例部署待目标环境验收；running 任务协作取消尚未实现。Task Attempt 自动租约恢复已通过 PostgreSQL 集成测试，但当前 `claimForExecution` 会在心跳过期后将 running attempt 标记 failed 并重新排队，没有区分“尚未触达上游”与“上游副作用结果不确定”。PR #37 的 `execution_started_at` / `interrupted` 方案不能原样移植（其迁移编号、状态约束、Worker 执行路径和 Outbox 协议均与 main 冲突）；应在 main 的 TaskRepository + TaskConsumer + Web 内部执行边界上独立实现，并补充崩溃窗口集成测试。完成前不得对可能产生外部副作用的写操作启用租约过期自动重放。生产仍需验证 Redis stalled-job 重投、多机多实例与长任务心跳。BE-09 OpenAPI Import Processor 已由独立 Consumer 接入。
 
 #### OBJ-01：ObjectStorage Port 与 Provider Adapter
 
