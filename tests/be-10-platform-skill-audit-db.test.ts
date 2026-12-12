@@ -28,6 +28,7 @@ test("BE-10 writes platform Skill lifecycle audit to a separate RLS-protected ap
     DB_MAX_LIFETIME_SECONDS: "60"
   });
   const schemaName = `be10_platform_audit_${process.pid}`;
+  const roleName = `be10_app_${process.pid}`;
   const userId = randomUUID();
   const tenantId = randomUUID();
   const session = {
@@ -55,6 +56,11 @@ test("BE-10 writes platform Skill lifecycle audit to a separate RLS-protected ap
       values (${tenantId}, ${userId}, 'owner', 'active', now())`);
     await connection.db.execute(sql`insert into platform_admins (user_id, granted_by, status)
       values (${userId}, ${userId}, 'active')`);
+
+    await connection.client.unsafe(`create role "${roleName}" NOLOGIN NOSUPERUSER NOBYPASSRLS`);
+    await connection.client.unsafe(`grant usage on schema "${schemaName}" to "${roleName}"`);
+    await connection.client.unsafe(`grant select, insert, update, delete on all tables in schema "${schemaName}" to "${roleName}"`);
+    await connection.client.unsafe(`set role "${roleName}"`);
 
     const service = new SkillService(
       connection.db,
@@ -91,7 +97,9 @@ test("BE-10 writes platform Skill lifecycle audit to a separate RLS-protected ap
     assert.equal(tenantVisible.length, 0,
       "tenant context must not expose platform-level audit records");
   } finally {
+    try { await connection.client.unsafe("reset role"); } catch { /* best-effort role reset */ }
     await connection.client.unsafe(`drop schema if exists "${schemaName}" cascade`);
+    await connection.client.unsafe(`drop role if exists "${roleName}"`);
     await connection.close();
   }
 });

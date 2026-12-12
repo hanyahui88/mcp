@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
-import { eq } from "drizzle-orm";
 import { test } from "node:test";
 import {
   createDatabase,
@@ -10,7 +9,6 @@ import {
   TenantRepository,
   withTenantContext
 } from "../packages/database/src/index.js";
-import { outboxEvents, tools } from "../packages/database/src/schema/index.js";
 import { OpenApiImportJobService } from "../apps/web/src/modules/openapi/openapi-import-job-service.js";
 import { OpenApiImportService } from "../apps/web/src/modules/openapi/openapi-import-service.js";
 
@@ -45,6 +43,7 @@ test("BE-09 persists an async OpenAPI import, processes it through the Worker bo
     DB_MAX_LIFETIME_SECONDS: "60"
   });
   const schemaName = `be09_openapi_job_${process.pid}`;
+  const roleName = `be09_app_${process.pid}`;
   const userId = randomUUID();
   const tenantId = randomUUID();
   const session = {
@@ -71,6 +70,11 @@ test("BE-09 persists an async OpenAPI import, processes it through the Worker bo
       (tenant_id, user_id, role, status, joined_at)
       values (${tenantId}, ${userId}, 'owner', 'active', now())`);
 
+    await connection.client.unsafe(`create role "${roleName}" NOLOGIN NOSUPERUSER NOBYPASSRLS`);
+    await connection.client.unsafe(`grant usage on schema "${schemaName}" to "${roleName}"`);
+    await connection.client.unsafe(`grant select, insert, update, delete on all tables in schema "${schemaName}" to "${roleName}"`);
+    await connection.client.unsafe(`set role "${roleName}"`);
+
     const importer = new OpenApiImportService(
       { request: async () => { throw new Error("URL connector should not be used for text imports"); } } as never,
       { assertImportAllowed: async () => undefined, verifyConnection: async () => undefined }
@@ -88,9 +92,9 @@ test("BE-09 persists an async OpenAPI import, processes it through the Worker bo
     assert.equal(created.status, "queued");
 
     const outbox = await withTenantContext(connection.db, tenantId, (tx) =>
-      tx.select().from(outboxEvents).where(eq(outboxEvents.aggregateId, created.importId)));
+      tx.execute(sql`select event_type from outbox_events where aggregate_id = ${created.importId}`));
     assert.equal(outbox.length, 1);
-    assert.equal(outbox[0]?.eventType, "openapi.import.queued");
+    assert.equal(outbox[0]?.event_type, "openapi.import.queued");
 
     const initial = await service.get(session, tenantId, created.importId) as Record<string, unknown>;
     assert.equal(initial.status, "queued");
@@ -108,11 +112,13 @@ test("BE-09 persists an async OpenAPI import, processes it through the Worker bo
     assert.equal(result.drafts?.[0]?.externalName, "getCustomer");
 
     const tenantTools = await withTenantContext(connection.db, tenantId, (tx) =>
-      tx.select().from(tools).where(eq(tools.tenantId, tenantId)));
+      tx.execute(sql`select id from tools where tenant_id = ${tenantId}`));
     assert.equal(tenantTools.length, 0,
       "OpenAPI import persists reviewable Draft output only; it must not create or publish Registry tools");
   } finally {
+    try { await connection.client.unsafe("reset role"); } catch { /* best-effort role reset */ }
     await connection.client.unsafe(`drop schema if exists "${schemaName}" cascade`);
+    await connection.client.unsafe(`drop role if exists "${roleName}"`);
     await connection.close();
   }
 });
