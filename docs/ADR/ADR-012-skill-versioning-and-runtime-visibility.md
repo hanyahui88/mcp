@@ -81,8 +81,8 @@
 | I-002 | Skill 仓储、版本与发布 | SkillRepository | 已完成 |
 | I-003 | 内容校验、敏感扫描与管理服务 | `apps/web/src/modules/skills` | 已完成 |
 | I-004 | 运行时已发布目录 | SkillRuntimeCatalog | 已完成 |
-| I-005 | SaaS MCP 远程 SkillSource 与 SDK SkillsExtension 接线 | BE-10 | 已实现并通过 Required CI Gate；真实客户端联调待 AUTH-01 |
-| I-006 | 平台 Skill 写入审计通道 | `platform_audit_logs` / SkillService | 已实现；待本轮 Required CI Gate |
+| I-005 | SaaS MCP 远程 SkillSource 与 SDK SkillsExtension 接线 | BE-10 | 已实现并通过 Required CI Gate Run #48965153611；真实客户端联调待 AUTH-01 |
+| I-006 | 平台 Skill 写入审计通道 | `platform_audit_logs` / SkillService | 已实现并通过 Required CI Gate Run #48965153611 |
 
 ## 8. 验证方式
 
@@ -90,6 +90,7 @@
 - [x] 版本摘要、frontmatter 兼容和可见性过滤测试通过。
 - [x] 现有商标 Skill 正文通过扫描。
 - [x] PostgreSQL 版本/发布/可见性集成测试在 CI 执行。
+- [x] 平台 Skill 创建、版本、发布、禁用的事务内审计与 RLS 隔离集成测试通过。
 - [ ] SaaS MCP 与真实 Auth0 多租户客户端的 Skills 协议联调。
 
 ## 9. 相关文档与决策
