@@ -47,6 +47,11 @@ export interface InternalServiceTokenInput {
   readonly body: string;
 }
 
+export interface InternalReplayProtectionStore {
+  /** 原子消费 jti；返回 false 表示该令牌已被其他实例消费。 */
+  consume(jti: string, ttlSeconds: number): Promise<boolean>;
+}
+
 export interface AuthenticatorOptions {
   readonly secret: string | Buffer;
   readonly audience: string;
@@ -54,6 +59,7 @@ export interface AuthenticatorOptions {
   readonly ttlSeconds?: number;
   readonly clockSkewSeconds?: number;
   readonly now?: () => number;
+  readonly replayStore?: InternalReplayProtectionStore;
 }
 
 function fail(code: string, message: string): never {
@@ -123,12 +129,12 @@ export class InternalServiceAuthenticator {
     return `${signingInput}.${signature(this.secret, signingInput).toString("base64url")}`;
   }
 
-  authenticate(input: {
+  async authenticate(input: {
     authorization: string | undefined;
     method: string;
     path: string;
     body: string;
-  }): InternalServiceClaims {
+  }): Promise<InternalServiceClaims> {
     const token = input.authorization?.startsWith("Bearer ") ? input.authorization.slice(7) : undefined;
     if (!token) fail("AUTHENTICATION_REQUIRED", "缺少内部服务令牌");
     const parts = token.split(".");
@@ -144,11 +150,26 @@ export class InternalServiceAuthenticator {
       fail("INTERNAL_TOKEN_INVALID", "内部服务令牌签名无效");
     }
     const claims = parseClaims(payload);
-    this.validate(claims, input);
+    this.validateRequest(claims, input);
+    const now = Math.floor(this.now() / 1000);
+    const ttlSeconds = Math.max(1, claims.exp - now + this.clockSkewSeconds);
+    if (this.options.replayStore) {
+      let consumed: boolean;
+      try {
+        consumed = await this.options.replayStore.consume(claims.jti, ttlSeconds);
+      } catch {
+        throw new InternalServiceAuthError(
+          "INTERNAL_REPLAY_STORE_UNAVAILABLE", 503, "内部服务防重放存储不可用"
+        );
+      }
+      if (!consumed) fail("INTERNAL_TOKEN_REPLAYED", "内部服务令牌已被使用");
+    } else {
+      this.consumeInMemory(claims.jti, claims.exp, now);
+    }
     return claims;
   }
 
-  private validate(claims: InternalServiceClaims, input: {
+  private validateRequest(claims: InternalServiceClaims, input: {
     method: string; path: string; body: string;
   }): void {
     const now = Math.floor(this.now() / 1000);
@@ -163,9 +184,13 @@ export class InternalServiceAuthenticator {
         claims.bodySha256 !== bodyHash(input.body)) {
       fail("INTERNAL_TOKEN_INVALID", "内部服务令牌与请求不匹配");
     }
-    if (this.seen.has(claims.jti)) fail("INTERNAL_TOKEN_REPLAYED", "内部服务令牌已被使用");
-    this.seen.set(claims.jti, claims.exp);
-    for (const [jti, exp] of this.seen) if (exp < now) this.seen.delete(jti);
+  }
+
+  /** 仅用于无 Redis 的本地测试/开发；生产 Web 必须注入共享 Replay Store。 */
+  private consumeInMemory(jti: string, expiresAt: number, now: number): void {
+    if (this.seen.has(jti)) fail("INTERNAL_TOKEN_REPLAYED", "内部服务令牌已被使用");
+    this.seen.set(jti, expiresAt);
+    for (const [key, exp] of this.seen) if (exp < now) this.seen.delete(key);
   }
 }
 

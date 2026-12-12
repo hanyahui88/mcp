@@ -21,7 +21,7 @@ test("TASK-02 Worker client signs task references and returns Web ToolExecutionS
   let verified = false;
   const fetcher: typeof fetch = async (url, init) => {
     const body = String(init?.body ?? "");
-    const claims = verifier.authenticate({
+    const claims = await verifier.authenticate({
       authorization: new Headers(init?.headers).get("authorization") ?? undefined,
       method: init?.method ?? "POST",
       path: new URL(String(url)).pathname,

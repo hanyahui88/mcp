@@ -63,11 +63,11 @@ export async function assertMcpAuthorization(
 }
 
 /** 统一解析 Authorization 头并验证 method/path/body 绑定。 */
-export function authenticateInternal(
+export async function authenticateInternal(
   authenticator: InternalServiceAuthenticator,
   request: Request,
   body: string
-): InternalServiceClaims {
+): Promise<InternalServiceClaims> {
   const path = new URL(request.url).pathname;
   return authenticator.authenticate({
     authorization: request.headers.get("authorization") ?? undefined,

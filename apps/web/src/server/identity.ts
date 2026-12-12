@@ -16,6 +16,7 @@ import { DatabaseOpenApiImportAuthorizer, OpenApiImportService } from "@/modules
 import { ToolRegistryService } from "@/modules/tools/registry";
 import { TaskService } from "@/modules/tasks";
 import { InternalServiceAuthenticator } from "@mcp/contracts";
+import { getInternalReplayProtectionStore } from "@/server/redis-replay-store";
 import { assertMcpAuthorization } from "@/server/internal-api";
 import type { InternalServiceClaims } from "@mcp/contracts";
 import {
@@ -241,7 +242,8 @@ export function getInternalServiceAuthenticator(): InternalServiceAuthenticator 
       secret,
       audience: process.env.INTERNAL_SERVICE_AUDIENCE?.trim() || "mcp-web-internal",
       issuer: process.env.INTERNAL_SERVICE_ISSUER?.trim() || "mcp-server",
-      ttlSeconds: Number(process.env.INTERNAL_SERVICE_TOKEN_TTL_SECONDS ?? "60")
+      ttlSeconds: Number(process.env.INTERNAL_SERVICE_TOKEN_TTL_SECONDS ?? "60"),
+      replayStore: getInternalReplayProtectionStore()
     });
   }
   return internalAuthenticator;

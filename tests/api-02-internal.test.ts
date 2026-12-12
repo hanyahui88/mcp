@@ -24,10 +24,10 @@ const tokenInput = () => ({
 const isCode = (code: string) => (error: unknown) =>
   error instanceof InternalServiceAuthError && error.code === code;
 
-test("API-02 internal service tokens bind method, path, body and audience", () => {
+test("API-02 internal service tokens bind method, path, body and audience", async () => {
   const authenticator = new InternalServiceAuthenticator({ secret, audience: "mcp-web-internal" });
   const token = authenticator.createToken(tokenInput());
-  const claims = authenticator.authenticate({
+  const claims = await authenticator.authenticate({
     authorization: `Bearer ${token}`, method: "POST",
     path: "/internal/v1/mcp/tools/list", body: "{}"
   });
@@ -38,39 +38,39 @@ test("API-02 internal service tokens bind method, path, body and audience", () =
   assert.equal(tenantContextFromClaims(claims).tenantId, tenantId);
 });
 
-test("API-02 rejects tampered, wrong-audience, mismatched and replayed tokens", () => {
+test("API-02 rejects tampered, wrong-audience, mismatched and replayed tokens", async () => {
   const authenticator = new InternalServiceAuthenticator({ secret, audience: "mcp-web-internal" });
   const token = authenticator.createToken(tokenInput());
-  assert.throws(() => authenticator.authenticate({
+  await assert.rejects(authenticator.authenticate({
     authorization: `Bearer ${token}x`, method: "POST", path: "/internal/v1/mcp/tools/list", body: "{}"
   }), isCode("INTERNAL_TOKEN_INVALID"));
-  assert.throws(() => authenticator.authenticate({
+  await assert.rejects(authenticator.authenticate({
     authorization: `Bearer ${token}`, method: "POST", path: "/internal/v1/mcp/tools/call", body: "{}"
   }), isCode("INTERNAL_TOKEN_INVALID"));
-  assert.throws(() => authenticator.authenticate({
+  await assert.rejects(authenticator.authenticate({
     authorization: `Bearer ${token}`, method: "POST", path: "/internal/v1/mcp/tools/list", body: "{\"x\":1}"
   }), isCode("INTERNAL_TOKEN_INVALID"));
-  authenticator.authenticate({
+  await authenticator.authenticate({
     authorization: `Bearer ${token}`, method: "POST", path: "/internal/v1/mcp/tools/list", body: "{}"
   });
-  assert.throws(() => authenticator.authenticate({
+  await assert.rejects(authenticator.authenticate({
     authorization: `Bearer ${token}`, method: "POST", path: "/internal/v1/mcp/tools/list", body: "{}"
   }), isCode("INTERNAL_TOKEN_REPLAYED"));
 
   const otherAudience = new InternalServiceAuthenticator({ secret, audience: "other-service" });
-  assert.throws(() => otherAudience.authenticate({
+  await assert.rejects(otherAudience.authenticate({
     authorization: `Bearer ${token}`, method: "POST", path: "/internal/v1/mcp/tools/list", body: "{}"
   }), isCode("INTERNAL_TOKEN_AUDIENCE_MISMATCH"));
 });
 
-test("API-02 rejects expired tokens and insufficient secrets", () => {
+test("API-02 rejects expired tokens and insufficient secrets", async () => {
   let now = 1_700_000_000_000;
   const authenticator = new InternalServiceAuthenticator({
     secret, audience: "mcp-web-internal", ttlSeconds: 30, now: () => now
   });
   const token = authenticator.createToken(tokenInput());
   now += 31_000;
-  assert.throws(() => authenticator.authenticate({
+  await assert.rejects(authenticator.authenticate({
     authorization: `Bearer ${token}`, method: "POST", path: "/internal/v1/mcp/tools/list", body: "{}"
   }), isCode("INTERNAL_TOKEN_EXPIRED"));
   assert.throws(() => new InternalServiceAuthenticator({ secret: "short", audience: "mcp-web-internal" }),

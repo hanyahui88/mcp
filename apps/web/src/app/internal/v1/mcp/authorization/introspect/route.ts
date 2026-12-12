@@ -17,7 +17,7 @@ export async function POST(request: NextRequest) {
   const requestId = resolveRequestId(request);
   try {
     const raw = await readRawBody(request);
-    const claims = authenticateInternal(getInternalServiceAuthenticator(), request, raw);
+    const claims = await authenticateInternal(getInternalServiceAuthenticator(), request, raw);
     let value: unknown;
     try { value = JSON.parse(raw); } catch {
       throw new ApiRequestError("VALIDATION_FAILED", 400, "请求体不是合法 JSON");

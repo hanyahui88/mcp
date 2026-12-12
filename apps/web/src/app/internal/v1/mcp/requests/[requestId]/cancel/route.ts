@@ -15,7 +15,7 @@ export async function POST(request: NextRequest) {
   const requestId = resolveRequestId(request);
   try {
     const raw = await readRawBody(request);
-    authenticateInternal(getInternalServiceAuthenticator(), request, raw);
+    await authenticateInternal(getInternalServiceAuthenticator(), request, raw);
     throw new ApiRequestError("REQUEST_NOT_CANCELLABLE", 409, "当前执行不支持取消");
   } catch (error) {
     return apiError(error, requestId);

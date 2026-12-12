@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
   const requestId = resolveRequestId(request);
   try {
     const raw = await readRawBody(request);
-    const claims = authenticateInternal(getInternalServiceAuthenticator(), request, raw);
+    const claims = await authenticateInternal(getInternalServiceAuthenticator(), request, raw);
     if (claims.serviceId !== "worker" || claims.issuer !== "worker.internal" ||
         !claims.subject.startsWith("worker:") || !claims.scopes.includes("tasks:execute") ||
         claims.authorizationId !== undefined) {

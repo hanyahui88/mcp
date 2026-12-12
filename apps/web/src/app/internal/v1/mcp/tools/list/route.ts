@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
   const requestId = resolveRequestId(request);
   try {
     const raw = await readRawBody(request);
-    const claims = authenticateInternal(getInternalServiceAuthenticator(), request, raw);
+    const claims = await authenticateInternal(getInternalServiceAuthenticator(), request, raw);
     await assertInternalMcpAuthorization(claims, "tools:read");
     const tools = await withToolRegistryRuntime(({ registry }) =>
       registry.discover(platformSessionFromClaims(claims), claims.tenantId, claims.requestId));
