@@ -22,6 +22,7 @@ export interface RuntimeSkill {
   readonly version: number;
   readonly content: string;
   readonly contentDigest: string;
+  readonly contentSize: number;
   readonly ownerScope: string;
 }
 

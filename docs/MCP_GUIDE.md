@@ -48,7 +48,10 @@ Token 保存在服务端本机数据目录，不通过工具参数、Prompt 或�
 
 ### Skills
 
-- `trademark-import`：位于 `skills/trademark-import/SKILL.md`，由官方 MCP Skills 扩展加载。
+- 独立本地兼容模式：`trademark-import` 从 `skills/trademark-import/SKILL.md` 由官方 MCP Skills 扩展加载。
+- SaaS 模式：只从 Web `SkillRuntimeCatalog` 加载已发布的平台/租户 Skills；每个 MCP HTTP 请求绑定当前用户/租户身份，通过签名内部 API 复核 `tools:read`、成员关系和发布状态。
+- SaaS Skills 使用 `skill://saas/{name}/SKILL.md`；列表仅返回 frontmatter、SHA-256 和字节长度，正文读取时再次验证摘要与长度。缓存为 private、TTL 0，不跨请求共享租户内容。
+- 现有 `trademark-import` 依赖本地 `/api/files` 和旧 `import_trademark_excel` 工具，因此暂只在独立本地模式提供；待 EXT-01 商标 Adapter 接入后再迁移 SaaS 版本。
 
 修改 MCP Tools、Resources、Prompts、Skills 或其参数时，必须同步更新协议测试和本文档。
 
@@ -62,7 +65,7 @@ Token 保存在服务端本机数据目录，不通过工具参数、Prompt 或�
 - `MCP_SERVER_URL`、`MCP_BEARER_TOKEN`、`MODEL_PROVIDER` 及 Provider API Key 属于独立 Runtime 配置，不是 MCP Server 的模型密钥配置。
 - SaaS 模式必须配置 `MCP_WEB_INTERNAL_URL` 与至少 32 字节的 `INTERNAL_SERVICE_SECRET`；生产环境缺少任一配置会拒绝启动。
 - `MCP_AUTH_RESOURCE_URL` 必须与 MCP 客户端请求的 Resource Audience 完全一致；统一域名部署使用 `https://mcp.duxijnglab.com/mcp`。
-- 统一域名的反向代理应将 `/mcp` 与 `/.well-known/oauth-protected-resource/mcp` 转发到 MCP Server，将 `/internal/v1/mcp/*` 和其他 Web 页面/API 转发到 Web；须保留 `Host`、`Authorization`、`X-Request-ID`，并允许 MCP Streamable HTTP 所需的请求方法和流式响应。 Worker 任务执行内部路径 `/internal/v1/tasks/execute` 也必须转发到 Web，且不得对公网开放为无认证接口。
+- 统一域名的反向代理应将 `/mcp` 与 `/.well-known/oauth-protected-resource/mcp` 转发到 MCP Server，将 `/internal/v1/mcp/*`（包括 `skills/list`、`skills/read`）和其他 Web 页面/API 转发到 Web；须保留 `Host`、`Authorization`、`X-Request-ID`，并允许 MCP Streamable HTTP 所需的请求方法和流式响应。 Worker 任务执行内部路径 `/internal/v1/tasks/execute` 也必须转发到 Web，且不得对公网开放为无认证接口。
 - Auth0 Access Token Action 必须添加 `https://mcp.duxijnglab.com/claims/tenant_id`、`https://mcp.duxijnglab.com/claims/user_id`、`https://mcp.duxijnglab.com/claims/authorization_id` 三个 Namespaced Claims。tenant/user 必须为平台 UUID；authorization 必须指向当前 MCP 授权记录。
 - 租户授权记录可通过 `GET /api/v1/oauth-authorizations` 查看，并通过 `POST /api/v1/oauth-authorizations/{authorizationId}/revoke` 撤销。Member 只能查看/撤销本人记录；Owner/Admin 可管理本租户记录。MCP 请求会在线复核该记录，撤销后已签发 Access Token 立即无法继续访问。该操作不等同于 Auth0 Refresh Token Family 撤销。
 - 每个 MCP HTTP 请求创建独立 Server 实例；网关先通过 Web 内部 API introspect 当前授权，再按当前租户/用户加载工具快照。`tools/list` 与 `tools/call` 均由 Web 端重新校验成员关系、授权状态和 Scope，调用统一 ToolExecutionService。

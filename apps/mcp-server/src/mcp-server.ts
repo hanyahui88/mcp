@@ -81,7 +81,7 @@ const confirmationSchema = z.object({
  * 创建并注册完整的商标仓库 MCP Server。
  *
  * 参数：
- * - skills：已经从 skills 目录加载好的 Skill 集合，供 MCP 客户端发现和使用。
+ * - skills：官方 SkillsExtension；独立模式来自本地目录，SaaS 模式来自请求级远程 SkillSource。
  * - dependencies：可选依赖覆盖，主要用于自动化测试。
  *
  * 返回：

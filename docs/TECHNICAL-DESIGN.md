@@ -282,7 +282,7 @@ MCP Server 不访问数据库、Redis、KMS 或业务凭证。Runtime 不通过 
 - `skills`/`skill_versions` 保存平台/租户 Skill 元数据和不可变内容；发布只切换 `current_version`。
 - 平台 Skill 仅 Platform Admin 管理；租户 Skill 仅 Owner/Admin 写；RLS 隔离租户并隐藏平台 Draft。
 - 写入前扫描 Authorization/Token 赋值、已知 Key 前缀、私钥和 JWT；错误只报告行号。
-- `SkillRuntimeCatalog` 每次读取前复核成员关系，只返回已发布版本；MCP Server 的 filesystem Skills 路径保持不变。
+- `SkillRuntimeCatalog` 每次读取前复核成员关系，只返回已发布版本并验证内容摘要/大小；SaaS MCP Server 通过签名 Web 内部 API 和官方 `SkillsExtension` 读取远程目录，独立本地模式保留 filesystem Skills。
 - 详见 `docs/ADR/ADR-012-skill-versioning-and-runtime-visibility.md`。
 
 ### 7.6 任务、幂等与 Outbox（TASK-01）

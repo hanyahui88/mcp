@@ -78,7 +78,11 @@ test("BE-10 publishes Skill versions and exposes only published runtime content"
     assert.equal(loaded?.version, 1);
     assert.equal(loaded?.content, "# Order help v1");
     assert.equal(loaded?.contentDigest, skillContentDigest("# Order help v1"));
-    assert.equal((await catalog.listPublished(contextFor(tenantA, userA))).length, 1);
+    assert.equal(loaded?.contentSize, Buffer.byteLength("# Order help v1", "utf8"));
+    const listedA = await catalog.listPublished(contextFor(tenantA, userA));
+    assert.equal(listedA.length, 1);
+    assert.equal(listedA[0]?.contentDigest, skillContentDigest("# Order help v1"));
+    assert.equal(listedA[0]?.contentSize, Buffer.byteLength("# Order help v1", "utf8"));
     assert.equal((await catalog.listPublished(contextFor(tenantB, userB))).length, 0);
 
     // 平台 Skill 发布后对两个租户可见，但 Draft 不可见。
