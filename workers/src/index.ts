@@ -72,7 +72,7 @@ export async function startWorker(
       }),
       onDeadEvent: async (event) => {
         if (event.aggregateType !== "task" || !UUID.test(event.aggregateId)) return;
-        await withTenantContext(database, event.tenantId, (tx) =>
+        await withTenantContext(database.db, event.tenantId, (tx) =>
           new TaskRepository(tx, event.tenantId).failQueued(event.aggregateId, {
             code: "TASK_QUEUE_DISPATCH_FAILED",
             message: "任务未能进入队列"
