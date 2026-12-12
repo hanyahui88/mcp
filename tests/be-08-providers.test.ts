@@ -108,26 +108,46 @@ test("BE-08 fails closed on missing Provider Base URL and sanitizes adapter erro
   }
 });
 
-test("BE-08 resolves a short-lived key through the credential reader and never returns it", async () => {
+test("BE-08 zeroizes the BYOK Buffer even when a caller retains the Provider instance", async () => {
   const seen: Array<Record<string, unknown>> = [];
-  const reader: ProviderCredentialReader = {
-    withResolvedProviderCredentialForContext: async (_context, _configId, callback) => callback(
-      Buffer.from("short-lived-key"),
-      {
-        credentialId: "credential-1", scope: "personal",
-        config: runtimeConfig()
-      }
-    )
+  const authorizationHeaders: string[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => {
+    authorizationHeaders.push(new Headers(init?.headers).get("authorization") ?? "");
+    return new Response(JSON.stringify({
+      choices: [{ finish_reason: "stop", message: { content: "ok" } }]
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
   };
-  const service = new ProviderRuntimeService(reader);
-  const result = await service.withProvider(context(), null, async (provider, metadata) => {
-    seen.push(metadata as unknown as Record<string, unknown>);
-    assert.equal(provider.providerName, "openai-compatible");
-    return { ok: true };
-  });
-  assert.deepEqual(result, { ok: true });
-  assert.equal(JSON.stringify(seen).includes("short-lived-key"), false);
-  assert.equal(seen[0]?.credentialId, "credential-1");
+  const reader: ProviderCredentialReader = {
+    withResolvedProviderCredentialForContext: async (_context, _configId, callback) => {
+      const secret = Buffer.from("short-lived-key");
+      try {
+        return await callback(secret, {
+          credentialId: "credential-1", scope: "personal",
+          config: runtimeConfig()
+        });
+      } finally {
+        secret.fill(0);
+      }
+    }
+  };
+  try {
+    const service = new ProviderRuntimeService(reader);
+    const retainedProvider = await service.withProvider(context(), null, async (provider, metadata) => {
+      seen.push(metadata as unknown as Record<string, unknown>);
+      assert.equal(provider.providerName, "openai-compatible");
+      await provider.generate({ messages: [{ role: "user", content: "ping" }], tools: [] });
+      return provider;
+    });
+
+    assert.equal(authorizationHeaders[0], "Bearer short-lived-key");
+    await retainedProvider.generate({ messages: [{ role: "user", content: "ping" }], tools: [] });
+    assert.equal(authorizationHeaders[1], "Bearer ");
+    assert.equal(authorizationHeaders.some((header) => header.includes("short-lived-key")), true);
+    assert.equal(seen[0]?.credentialId, "credential-1");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("BE-08 propagates credential resolution failures without falling back", async () => {
