@@ -425,8 +425,8 @@
 - **测试要求：** MCP 协议 Smoke Test、Token 错误/撤销、Scope/Audience、内部服务认证、工具发现过滤和工具调用转发。
 - **前置依赖任务：** API-02、AUTH-01、BE-06、BE-07。
 - **当前状态：** [进行中] 已按用户确认的 Auth0 Namespaced Claims 约定实现 tenant/user/authorization 映射；OAuth 中间件将已验证身份传给 MCP SDK 的每请求 Server Factory。每个请求创建独立 MCP Server，先通过 Web 内部 API 检查授权撤销状态，再加载当前租户工具快照；动态 tools/list 与 tools/call 已转发至 Web Tool Registry / ToolExecutionService。生产配置要求 MCP OAuth 与 Web 内部 API 同时启用。
-- **当前交付：** Auth0 Claims 验证、请求级租户隔离、Web 内部 API 动态工具注册/执行、在线授权 introspection、生产配置 fail-closed、MCP 使用指南及协议集成测试。
-- **当前边界：** CI 和 Auth0 测试租户真实 Token Claims/撤销 E2E 尚待验证；Claude Code、Claude Desktop、ChatGPT 等客户端联调仍属于 AUTH-01 真实客户端验收。不得将本任务标记为生产就绪，直到 Required CI 与真实 Auth0 撤销测试通过。
+- **当前交付：** Auth0 Claims 验证、请求级租户隔离、Web 内部 API 动态工具注册/执行、在线授权 introspection、生产配置 fail-closed、MCP 使用指南及协议集成测试。 已补充租户授权记录查询/撤销 API；Owner/Admin 与成员自助权限已覆盖，并由在线 introspection 即时执行撤销。
+- **当前边界：** 本地数据库授权撤销已可即时阻断 Access Token；Auth0 Refresh Token Family / Grant 的供应商侧撤销仍待 Management API 接入。CI 和 Auth0 测试租户真实 Token Claims/撤销 E2E 尚待验证；Claude Code、Claude Desktop、ChatGPT 等客户端联调仍属于 AUTH-01 真实客户端验收。不得将本任务标记为生产就绪，直到 Required CI 与真实 Auth0 撤销测试通过。
 
 ### F. 用户认证与权限
 

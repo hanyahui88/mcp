@@ -16,7 +16,7 @@
 4. 按 MCP Authorization、RFC 8414 和 RFC 9728 实现元数据发现和资源服务器校验。
 5. 身份唯一键为 issuer + subject，不使用 email 作为身份主键。
 6. OAuth Token 校验 Issuer、Audience、Scope、有效期和撤销状态。
-7. TenantContext 由服务端根据已验证身份、授权和租户成员关系构造。
+7. TenantContext 由服务端根据已验证身份、授权和租户成员关系构造。\n8. 本地 oauth_authorizations 记录是 MCP Access Token 的在线撤销门禁；撤销后每次 MCP 请求 introspection 都必须失败。Auth0 Refresh Token Family / Grant 的实际撤销仍由 Auth0 Management API 负责，不能仅凭本地记录声称刷新令牌已撤销。
 8. 若同一身份平台缺少 MCP 所需的资源元数据、Audience、Scope、客户端注册或撤销能力，再评估独立 OAuth Authorization Server。
 
 ## 不选择

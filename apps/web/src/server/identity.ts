@@ -15,6 +15,7 @@ import { SkillRuntimeCatalog, SkillService } from "@/modules/skills";
 import { DatabaseOpenApiImportAuthorizer, OpenApiImportService } from "@/modules/openapi";
 import { ToolRegistryService } from "@/modules/tools/registry";
 import { TaskService } from "@/modules/tasks";
+import { McpAuthorizationService } from "@/modules/authorization";
 import { InternalServiceAuthenticator } from "@mcp/contracts";
 import { getInternalReplayProtectionStore } from "@/server/redis-replay-store";
 import { assertMcpAuthorization } from "@/server/internal-api";
@@ -265,6 +266,13 @@ export async function findInternalMcpAuthorization(
   return withTenantContext(getDatabase(), claims.tenantId, (tx) =>
     new McpAuthorizationRepository(tx, claims.tenantId)
       .findActiveAuthorization(authorizationId, claims.userId));
+}
+
+/** MCP OAuth 授权记录管理；撤销状态由在线 introspection 实时读取。 */
+export async function withMcpAuthorizationRuntime<T>(
+  fn: (runtime: { authorizations: McpAuthorizationService }) => Promise<T>
+): Promise<T> {
+  return fn({ authorizations: new McpAuthorizationService(getDatabase()) });
 }
 
 /** API-02/03：工具注册表应用服务。 */
