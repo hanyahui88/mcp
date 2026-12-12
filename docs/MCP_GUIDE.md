@@ -62,6 +62,7 @@ Token 保存在服务端本机数据目录，不通过工具参数、Prompt 或�
 - `MCP_SERVER_URL`、`MCP_BEARER_TOKEN`、`MODEL_PROVIDER` 及 Provider API Key 属于独立 Runtime 配置，不是 MCP Server 的模型密钥配置。
 - SaaS 模式必须配置 `MCP_WEB_INTERNAL_URL` 与至少 32 字节的 `INTERNAL_SERVICE_SECRET`；生产环境缺少任一配置会拒绝启动。
 - `MCP_AUTH_RESOURCE_URL` 必须与 MCP 客户端请求的 Resource Audience 完全一致；统一域名部署使用 `https://mcp.duxijnglab.com/mcp`。
+- 统一域名的反向代理应将 `/mcp` 与 `/.well-known/oauth-protected-resource/mcp` 转发到 MCP Server，将 `/internal/v1/mcp/*` 和其他 Web 页面/API 转发到 Web；须保留 `Host`、`Authorization`、`X-Request-ID`，并允许 MCP Streamable HTTP 所需的请求方法和流式响应。
 - Auth0 Access Token Action 必须添加 `https://mcp.duxijnglab.com/claims/tenant_id`、`https://mcp.duxijnglab.com/claims/user_id`、`https://mcp.duxijnglab.com/claims/authorization_id` 三个 Namespaced Claims。tenant/user 必须为平台 UUID；authorization 必须指向当前 MCP 授权记录。
 - 每个 MCP HTTP 请求创建独立 Server 实例；网关先通过 Web 内部 API introspect 当前授权，再按当前租户/用户加载工具快照。`tools/list` 与 `tools/call` 均由 Web 端重新校验成员关系、授权状态和 Scope，调用统一 ToolExecutionService。
 - 配置 SaaS 内部 API 后，旧的本机商标 Token 导入工具不再注册；商标业务能力应通过 Web Tool Registry 和统一执行服务发布。独立本地模式仍保留原有工具供开发兼容。
