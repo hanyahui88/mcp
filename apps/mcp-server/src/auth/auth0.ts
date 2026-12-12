@@ -32,6 +32,7 @@ export interface VerifiedAccessToken {
   issuer: string;
   subject: string;
   clientId: string;
+  resource: string;
   tenantId: string;
   userId: string;
   authorizationId: string;
@@ -203,6 +204,7 @@ export function createAuth0TokenVerifier(
         issuer: issuerUrl,
         subject: claims.sub,
         clientId,
+        resource: config.resourceUrl,
         tenantId,
         userId,
         authorizationId,

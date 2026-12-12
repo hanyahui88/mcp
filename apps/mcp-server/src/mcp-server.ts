@@ -319,7 +319,7 @@ export async function createMcpServer(
     const remoteTools = await dependencies.internalApiClient.listTools(identity);
     const registeredNames = new Set(["ping", "import_trademark_excel"]);
     for (const tool of remoteTools) {
-      if (!tool || typeof tool.name !== "string" || !/^[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)+$/.test(tool.name) ||
+      if (!tool || typeof tool.name !== "string" || !/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+$/.test(tool.name) ||
           tool.name.length > 128 || registeredNames.has(tool.name) ||
           !tool.inputSchema || typeof tool.inputSchema !== "object" || Array.isArray(tool.inputSchema)) {
         throw new Error("Web Tool Registry 返回了无效或冲突的 MCP 工具定义。");
