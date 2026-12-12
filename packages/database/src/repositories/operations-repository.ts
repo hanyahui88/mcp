@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, lte, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, lte, min, or } from "drizzle-orm";
 import type { TenantTransaction } from "../tenant-context.js";
 import {
   tasks, taskAttempts, storedFiles, idempotencyRecords, outboxEvents,
@@ -127,6 +127,75 @@ export class TaskRepository {
   }
 }
 
+/**
+ * Outbox 全局分发仓储。
+ *
+ * 必须只通过专用 outbox dispatcher 数据库账号使用；该账号仅有 outbox_events
+ * 表的列级 SELECT/UPDATE 权限并绕过该表 RLS，不得授予其他业务表权限。
+ * Worker 的常规 DATABASE_URL 仍使用带 RLS 的应用账号。
+ */
+export class OutboxDispatchRepository {
+  constructor(private readonly db: Database) {}
+
+  listReadyTenantIds(now = new Date(), staleBefore = new Date(now.getTime() - 60_000), limit = 100) {
+    const oldestAvailable = min(outboxEvents.availableAt);
+    return this.db.select({ tenantId: outboxEvents.tenantId, oldestAvailable })
+      .from(outboxEvents).where(or(
+        and(eq(outboxEvents.status, "pending"), lte(outboxEvents.availableAt, now)),
+        and(eq(outboxEvents.status, "processing"),
+          or(isNull(outboxEvents.lockedAt), lte(outboxEvents.lockedAt, staleBefore)))
+      )).groupBy(outboxEvents.tenantId).orderBy(asc(oldestAvailable))
+      .limit(Math.min(Math.max(limit, 1), 1000));
+  }
+
+  listReadyForTenant(tenantId: string, now = new Date(),
+    staleBefore = new Date(now.getTime() - 60_000), limit = 100) {
+    return this.db.select({
+      id: outboxEvents.id, tenantId: outboxEvents.tenantId,
+      aggregateType: outboxEvents.aggregateType, aggregateId: outboxEvents.aggregateId,
+      eventType: outboxEvents.eventType, payload: outboxEvents.payload,
+      attempts: outboxEvents.attempts, availableAt: outboxEvents.availableAt
+    }).from(outboxEvents).where(and(eq(outboxEvents.tenantId, tenantId), or(
+      and(eq(outboxEvents.status, "pending"), lte(outboxEvents.availableAt, now)),
+      and(eq(outboxEvents.status, "processing"),
+        or(isNull(outboxEvents.lockedAt), lte(outboxEvents.lockedAt, staleBefore)))
+    ))).orderBy(asc(outboxEvents.availableAt)).limit(Math.min(Math.max(limit, 1), 500));
+  }
+
+  claim(id: string, tenantId: string, now = new Date(),
+    staleBefore = new Date(now.getTime() - 60_000)) {
+    return this.db.update(outboxEvents).set({ status: "processing", lockedAt: now })
+      .where(and(eq(outboxEvents.id, id), eq(outboxEvents.tenantId, tenantId), lte(outboxEvents.availableAt, now),
+        or(eq(outboxEvents.status, "pending"),
+          and(eq(outboxEvents.status, "processing"),
+            or(isNull(outboxEvents.lockedAt), lte(outboxEvents.lockedAt, staleBefore))))))
+      .returning({ id: outboxEvents.id });
+  }
+
+  markPublished(id: string, tenantId: string, now = new Date()) {
+    return this.db.update(outboxEvents).set({
+      status: "published", publishedAt: now, lockedAt: null
+    }).where(and(eq(outboxEvents.id, id), eq(outboxEvents.tenantId, tenantId),
+      eq(outboxEvents.status, "processing"))).returning({ id: outboxEvents.id });
+  }
+
+  markFailed(id: string, tenantId: string, message: string, retryAt: Date,
+    attempts: number, maxAttempts = 10) {
+    return this.db.update(outboxEvents).set({
+      status: attempts >= maxAttempts ? "dead" : "pending",
+      attempts, lastError: message.slice(0, 240), availableAt: retryAt, lockedAt: null
+    }).where(and(eq(outboxEvents.id, id), eq(outboxEvents.tenantId, tenantId),
+      eq(outboxEvents.status, "processing"))).returning({ id: outboxEvents.id });
+  }
+
+  markDead(id: string, tenantId: string, message: string) {
+    return this.db.update(outboxEvents).set({
+      status: "dead", lastError: message.slice(0, 240), lockedAt: null
+    }).where(and(eq(outboxEvents.id, id), eq(outboxEvents.tenantId, tenantId),
+      eq(outboxEvents.status, "processing"))).returning({ id: outboxEvents.id });
+  }
+}
+
 /** 文件元数据仓储；对象存储上传/删除由 Storage Adapter 执行，不在数据库事务内进行网络 I/O。 */
 export class FileRepository {
   constructor(private readonly tx: TenantTransaction, private readonly tenantId: string) {}
@@ -198,17 +267,17 @@ export class OutboxRepository {
     )).orderBy(asc(outboxEvents.availableAt)).limit(Math.min(Math.max(limit, 1), 500));
   }
   claim(id: string, now = new Date()) {
-    return this.tx.update(outboxEvents).set({ status: "processing" })
+    return this.tx.update(outboxEvents).set({ status: "processing", lockedAt: now })
       .where(and(eq(outboxEvents.id, id), eq(outboxEvents.tenantId, this.tenantId),
         eq(outboxEvents.status, "pending"), lte(outboxEvents.availableAt, now))).returning();
   }
   markPublished(id: string) {
-    return this.tx.update(outboxEvents).set({ status: "published", publishedAt: new Date() })
+    return this.tx.update(outboxEvents).set({ status: "published", publishedAt: new Date(), lockedAt: null })
       .where(and(eq(outboxEvents.id, id), eq(outboxEvents.tenantId, this.tenantId), eq(outboxEvents.status, "processing"))).returning();
   }
   markFailed(id: string, message: string, retryAt: Date, attempts: number, maxAttempts = 10) {
     return this.tx.update(outboxEvents).set({
-      status: attempts >= maxAttempts ? "dead" : "pending", attempts, lastError: message, availableAt: retryAt
+      status: attempts >= maxAttempts ? "dead" : "pending", attempts, lastError: message, availableAt: retryAt, lockedAt: null
     }).where(and(eq(outboxEvents.id, id), eq(outboxEvents.tenantId, this.tenantId), eq(outboxEvents.status, "processing"))).returning();
   }
 }

@@ -1,4 +1,4 @@
-import { createDatabase, IdentityRepository, McpAuthorizationRepository, PlatformAdminRepository, TenantRepository, UserSessionRepository, withTenantContext } from "@mcp/database";
+import { createDatabase, IdentityRepository, McpAuthorizationRepository, PlatformAdminRepository, TenantRepository, UserSessionRepository, TaskRepository, ToolRepository, withTenantContext } from "@mcp/database";
 import { IdentityService } from "@/modules/identity/identity-service";
 import { OidcProviderAdapter, parseOidcConfig } from "@/modules/identity/oidc-provider";
 import { ConnectionService } from "@/modules/connections/connection-service";
@@ -272,6 +272,49 @@ export async function withToolRegistryRuntime<T>(
   const db = getDatabase();
   const tenants = new TenantRepository(db);
   return fn({ registry: new ToolRegistryService(db, tenants, new PlatformAdminRepository(db)) });
+}
+
+/** Worker 内部任务执行的可信快照；身份与业务参数一律从数据库任务记录读取。 */
+export async function loadWorkerTaskForExecution(tenantId: string, taskId: string, userId: string) {
+  return withTenantContext(getDatabase(), tenantId, async (tx) => {
+    const [task] = await new TaskRepository(tx, tenantId).getById(taskId);
+    if (!task || task.status !== "running" || task.createdBy !== userId) {
+      throw Object.assign(new Error("Worker task is not active for this identity"), {
+        code: "TASK_NOT_EXECUTABLE", status: 409
+      });
+    }
+    const tools = new ToolRepository(tx, tenantId);
+    const [tenantTool] = await tools.getTenantTool(task.toolId);
+    let selectedTool = tenantTool;
+    if (!selectedTool) {
+      const [platformTool] = await tools.getPlatformTool(task.toolId);
+      selectedTool = platformTool;
+    }
+    if (!selectedTool || selectedTool.status !== "published") {
+      throw Object.assign(new Error("Task tool is no longer published"), {
+        code: "TASK_TOOL_NOT_PUBLISHED", status: 409
+      });
+    }
+    const [published] = await tools.findVisibleByName(selectedTool.namespace, selectedTool.externalName);
+    if (!published || published.id !== task.toolId || published.versionId !== task.toolVersionId) {
+      throw Object.assign(new Error("Task tool version is no longer current"), {
+        code: "TASK_TOOL_VERSION_CHANGED", status: 409
+      });
+    }
+    if (task.connectionId && task.connectionId !== published.connectionId) {
+      throw Object.assign(new Error("Task connection does not match the published tool"), {
+        code: "TASK_CONNECTION_MISMATCH", status: 409
+      });
+    }
+    if (!task.input || typeof task.input !== "object" || Array.isArray(task.input)) {
+      throw Object.assign(new Error("Task input is invalid"), { code: "TASK_INPUT_INVALID", status: 400 });
+    }
+    return {
+      taskId: task.id,
+      toolName: `${published.namespace}.${published.externalName}`,
+      input: task.input as Record<string, unknown>
+    };
+  });
 }
 
 /** API-02/03：任务应用服务。 */

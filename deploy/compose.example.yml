@@ -33,7 +33,7 @@ services:
       NODE_ENV: production
       PORT: "3000"
       DATABASE_URL: postgres://app_user:CHANGE_ME@postgres:5432/mcp
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       INTERNAL_SERVICE_SECRET: "${INTERNAL_SERVICE_SECRET:?set INTERNAL_SERVICE_SECRET}"
       INTERNAL_SERVICE_AUDIENCE: mcp-web-internal
       CREDENTIAL_ENCRYPTION_PROVIDER: openbao-transit
@@ -66,13 +66,20 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: postgres://app_user:CHANGE_ME@postgres:5432/mcp
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      OUTBOX_DATABASE_URL: ${OUTBOX_DATABASE_URL:?set dedicated OUTBOX_DATABASE_URL}
+      WEB_INTERNAL_URL: ${WEB_INTERNAL_URL:-https://mcp.duxijnglab.com}
       QUEUE_NAME: mcp-tasks
       QUEUE_CONCURRENCY: "5"
+      OUTBOX_POLL_INTERVAL_MS: "1000"
+      OUTBOX_LEASE_MS: "60000"
       INTERNAL_SERVICE_SECRET: "${INTERNAL_SERVICE_SECRET:?set INTERNAL_SERVICE_SECRET}"
+      INTERNAL_SERVICE_AUDIENCE: mcp-web-internal
+      INTERNAL_SERVICE_ISSUER: mcp-server
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
+      web: { condition: service_started }
 
 volumes:
   postgres-data:

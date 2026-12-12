@@ -31,6 +31,7 @@ export interface TaskProcessorContext {
   readonly tenant: TenantContext;
   readonly task: TaskRow;
   readonly attemptNumber: number;
+  readonly workerId: string;
 }
 
 export interface TaskProcessor {
@@ -40,6 +41,7 @@ export interface TaskProcessor {
 export interface TaskConsumerDependencies {
   readonly database: Database;
   readonly processors: ReadonlyMap<string, TaskProcessor>;
+  readonly defaultProcessor?: TaskProcessor;
   readonly workerId: string;
   readonly maxAttempts?: number;
   readonly now?: () => Date;
@@ -137,7 +139,7 @@ export class TaskConsumer {
     if (!membership) {
       throw Object.assign(new Error("membership revoked"), { code: "TASK_TENANT_MEMBERSHIP_REVOKED" });
     }
-    const processor = this.deps.processors.get(task.toolId);
+    const processor = this.deps.processors.get(task.toolId) ?? this.deps.defaultProcessor;
     if (!processor) throw Object.assign(new Error("processor not found"), { code: "TASK_PROCESSOR_NOT_FOUND" });
     const now = this.now();
     const tenant = createTenantContext({
@@ -146,7 +148,7 @@ export class TaskConsumer {
       scopes: [], requestId: `worker-${task.id}-${attemptNumber}`,
       expiresAt: now.getTime() + 5 * 60 * 1000
     });
-    const output = await processor.execute({ tenant, task, attemptNumber });
+    const output = await processor.execute({ tenant, task, attemptNumber, workerId: this.deps.workerId });
     await withTenantContext(this.deps.database, tenantId, async (tx) => {
       const tasks = new TaskRepository(tx, tenantId);
       await tasks.complete(task.id, output);

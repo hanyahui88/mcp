@@ -42,7 +42,7 @@
 
 - 正面：DB 与消息之间无静默丢失；重复请求与重复消费安全；重试可观测。
 - 负面：多一次 Outbox 分发；任务状态与队列状态不是同一事务。
-- 技术债务：跨租户 Outbox 扫描需要受控 Worker 租户注册表/专用权限路径；running 任务协作取消未实现。
+- 跨租户 Outbox 扫描使用独立 BYPASSRLS 登录角色，但该角色只获授 outbox_events 指定列权限；Worker 普通 DATABASE_URL 保留 RLS。\n- running 任务协作取消未实现；本阶段由 Task 状态和执行前检查保护，正在执行中的上游请求不保证即时中断。
 - 后续影响：API-02 实现任务路由；TASK-02 处理器注册表接入 BE-09/文件等处理器。
 
 ## 6. 实施要求与验证
@@ -52,12 +52,12 @@
 | I-001 | TaskService/幂等/Outbox/Dispatcher | 已完成 |
 | I-002 | 队列 Port、BullMQ/InMemory Adapter、Worker 生命周期 | 已完成 |
 | I-003 | TaskConsumer 可信上下文、重试、死信 | 已完成 |
-| I-004 | 真实 Redis/BullMQ 部署联调 | 待部署验证 |
+| I-004 | Worker Outbox 周期扫描、租约恢复与 BullMQ 发布 | 已实现，待真实 Redis 验证 |\n| I-005 | Worker 默认 Tool Processor → Web ToolExecutionService | 已实现，待真实业务连接验收 |\n| I-006 | 专用 Outbox DB 登录与列级权限 | 已提供 SQL，待目标数据库管理员执行 |
 
 - [x] 幂等摘要/状态/退避单元测试。
 - [x] 任务创建/重放/冲突/取消/分发/认领数据库集成测试（CI 执行）。
 - [x] 消费者成功/重试/伪造租户数据库集成测试（CI 执行）。
-- [ ] Redis 真实队列与多实例部署验证。
+- [ ] Redis 真实队列与多实例部署验证。\n- [x] Outbox 租约过期恢复、重复 jobId 与跨租户待投递发现测试。\n- [x] Worker 内部服务身份和 ToolExecutionService 转发契约测试。\n- [ ] 生产专用 Outbox 登录角色和真实 Redis/HTTPS 联调。
 
 ## 7. 相关文档
 
