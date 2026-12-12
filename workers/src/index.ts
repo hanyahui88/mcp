@@ -1,48 +1,109 @@
 /**
- * Worker 进程入口。
- *
- * 只消费队列任务并在可信租户上下文中调用应用服务；不注册任何业务处理器时，
- * 任务会以 TASK_PROCESSOR_NOT_FOUND 失败，避免“启动成功但静默丢弃”的假象。
+ * Worker 进程入口：BullMQ 消费、PostgreSQL Outbox 分发和统一 Tool Processor。
+ * Worker 常规数据库账号保留 RLS；全租户 Outbox 扫描只使用列权限受限的专用账号。
  */
 import { pathToFileURL } from "node:url";
-import { createDatabase, type DatabaseConnection } from "@mcp/database";
+import { createDatabase, OutboxDispatchRepository, TaskRepository, withTenantContext, type DatabaseConnection } from "@mcp/database";
 import {
   BullMqQueueConsumer,
+  BullMqQueuePublisher,
   parseQueueConfig,
   type QueueRuntimeOptions
 } from "@mcp/queue";
 import { logger, shutdownTelemetry } from "@mcp/observability";
 import { TaskConsumer, type TaskProcessor } from "./consumers/task-consumer.js";
+import { OutboxDispatcher } from "./consumers/outbox-dispatcher.js";
+import {
+  parseWorkerInternalApiConfig,
+  WorkerInternalApiClient
+} from "./internal-api/task-execution-client.js";
+import { createToolExecutionTaskProcessor } from "./processors/tool-execution.js";
+import { logWorkerStartup } from "./bootstrap.js";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export interface WorkerRuntime {
   readonly close: () => Promise<void>;
 }
 
-/** 处理器按 task.toolId 注册；未知处理器明确失败而不是跳过任务。 */
+/** 可按 toolId 覆盖默认 SaaS Tool Processor；未知 toolId 仍走统一执行入口。 */
 export type WorkerProcessors = ReadonlyMap<string, TaskProcessor>;
 
 export async function startWorker(
-  options: { processors?: WorkerProcessors; workerId?: string } = {}
+  options: {
+    processors?: WorkerProcessors;
+    defaultProcessor?: TaskProcessor;
+    internalApiClient?: WorkerInternalApiClient;
+    workerId?: string;
+  } = {}
 ): Promise<WorkerRuntime> {
   const queueConfig = parseQueueConfig();
-  const database = createDatabase();
   const workerId = options.workerId ?? `worker-${process.pid}`;
-  const consumer = new BullMqQueueConsumer(queueOptions(queueConfig));
+  const pollIntervalMs = positiveEnv("OUTBOX_POLL_INTERVAL_MS", 1_000, 100, 60_000);
+  const batchSize = positiveEnv("OUTBOX_BATCH_SIZE", 100, 1, 500);
+  const leaseMs = positiveEnv("OUTBOX_LEASE_MS", 60_000, 5_000, 600_000);
+  const defaultProcessor = options.defaultProcessor ?? createToolExecutionTaskProcessor(
+    options.internalApiClient ?? new WorkerInternalApiClient(parseWorkerInternalApiConfig())
+  );
+  const outboxUrl = requireOutboxDatabaseUrl();
+  const database = createDatabase();
+  const outboxDatabase = createDatabase({
+    ...process.env, DATABASE_URL: outboxUrl, DB_POOL_MAX: "2"
+  });
+  const queueOptions = createQueueOptions(queueConfig);
+  const publisher = new BullMqQueuePublisher(queueOptions);
+  const consumer = new BullMqQueueConsumer(queueOptions);
   const taskConsumer = new TaskConsumer({
     database: database.db,
     processors: options.processors ?? new Map(),
+    defaultProcessor,
     workerId,
     onError: (error) => logger.error("task processing error", {
       errorName: error instanceof Error ? error.name : "unknown"
     })
   });
-  await consumer.start((job) => taskConsumer.handle(job));
-  logger.info("worker started", { workerId, queue: queueConfig.queueName });
+  const dispatcher = new OutboxDispatcher(
+    new OutboxDispatchRepository(outboxDatabase.db),
+    publisher,
+    {
+      pollIntervalMs, batchSize, leaseMs,
+      onError: (error) => logger.error("outbox dispatcher error", {
+        errorName: error instanceof Error ? error.name : "unknown"
+      }),
+      onDeadEvent: async (event) => {
+        if (event.aggregateType !== "task" || !UUID.test(event.aggregateId)) return;
+        await withTenantContext(database.db, event.tenantId, (tx) =>
+          new TaskRepository(tx, event.tenantId).failQueued(event.aggregateId, {
+            code: "TASK_QUEUE_DISPATCH_FAILED",
+            message: "任务未能进入队列"
+          }));
+      }
+    }
+  );
+
+  try {
+    await consumer.start((job) => taskConsumer.handle(job));
+    dispatcher.start();
+    logWorkerStartup();
+    logger.info("worker started", {
+      workerId, queue: queueConfig.queueName, outboxPolling: true, processors: "tool-execution"
+    });
+  } catch (error) {
+    await dispatcher.stop().catch(() => undefined);
+    await consumer.close().catch(() => undefined);
+    await publisher.close().catch(() => undefined);
+    await outboxDatabase.close().catch(() => undefined);
+    await database.close().catch(() => undefined);
+    throw error;
+  }
 
   let closing: Promise<void> | undefined;
   const close = (): Promise<void> => {
     closing ??= (async () => {
+      await dispatcher.stop();
       await consumer.close();
+      await publisher.close();
+      await outboxDatabase.close();
       await database.close();
     })();
     return closing;
@@ -50,7 +111,35 @@ export async function startWorker(
   return { close };
 }
 
-function queueOptions(config: ReturnType<typeof parseQueueConfig>): QueueRuntimeOptions {
+function requireOutboxDatabaseUrl(): string {
+  const value = process.env.OUTBOX_DATABASE_URL?.trim();
+  if (!value) throw new Error("Missing OUTBOX_DATABASE_URL; use the dedicated outbox-only database role");
+  let outbox: URL;
+  let application: URL;
+  try {
+    outbox = new URL(value);
+    application = new URL(process.env.DATABASE_URL ?? "");
+  } catch {
+    throw new Error("DATABASE_URL or OUTBOX_DATABASE_URL is invalid");
+  }
+  if (!["postgres:", "postgresql:"].includes(outbox.protocol) ||
+      !outbox.username || outbox.username === application.username) {
+    throw new Error("OUTBOX_DATABASE_URL must use a dedicated PostgreSQL login, different from DATABASE_URL");
+  }
+  return value;
+}
+
+function positiveEnv(name: string, fallback: number, min: number, max: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new Error(`${name} must be an integer between ${min} and ${max}`);
+  }
+  return value;
+}
+
+function createQueueOptions(config: ReturnType<typeof parseQueueConfig>): QueueRuntimeOptions {
   return {
     redisUrl: config.redisUrl,
     queueName: config.queueName,

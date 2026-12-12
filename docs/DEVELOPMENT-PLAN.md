@@ -338,9 +338,9 @@
 - **验收标准：** Worker 可安全启动/停止；失败任务按策略重试；任务状态和尝试记录一致；非法/过期/跨租户任务被拒绝。
 - **测试要求：** 重试、退避、并发、优雅关闭、重复消费、伪造 tenantId、任务取消和死信处理。
 - **前置依赖任务：** TASK-01。
-- **当前状态：** [进行中] BullMQ/Redis 队列 Port 与 Adapter、Worker 生命周期、可信任务上下文重建、原子认领、重试 Outbox 回写和处理器注册已完成；无 Redis 环境，真实 BullMQ 联调待部署验证。
-- **当前交付：** `packages/queue`（QueuePublisher/Consumer、BullMQ、InMemoryQueue、配置校验）；`workers/src/consumers/task-consumer.ts`；`workers/src/index.ts` 启动与优雅关闭；任务重试/死信上限；TASK-02 单元测试与数据库集成测试。
-- **当前边界：** 处理器按 `toolId` 注册，当前未注册业务处理器；Outbox 周期分发器和 Redis 多实例共享限流待部署/后续任务；任务取消只支持 queued，running 协作取消待扩展。
+- **当前状态：** [进行中] 已补齐 Worker Outbox 周期扫描、租约原子认领/过期恢复、BullMQ 稳定 Job ID、失败退避/死信、默认 SaaS Tool Processor 和 Web 内部执行边界；写操作以 Task ID 作为稳定幂等键，未配置幂等策略的写工具 fail-closed；CI 单元/数据库集成待 Required CI Gate 验证。真实 Redis/BullMQ、多实例及专用 Outbox 账号仍待部署联调。
+- **当前交付：** `packages/queue`（QueuePublisher/Consumer、BullMQ、InMemory Adapter）；`OutboxDispatchRepository` 与 `0010_outbox_dispatch_lease` 迁移；`workers/src/consumers/outbox-dispatcher.ts` 周期分发；`workers/src/internal-api/task-execution-client.ts` 与默认 `tool-execution` Processor；`/internal/v1/tasks/execute` 仅接收 taskId、由 Web 重读 Task/Tool/发布版本并调用 ToolExecutionService；专用 Outbox DB 账号列级权限脚本；租约、重复投递、内部服务认证和 Worker Processor 测试。
+- **当前边界：** 生产必须先执行 `deploy/postgres/worker-outbox-role.sql` 并注入独立 `OUTBOX_DATABASE_URL`；Worker 常规 `DATABASE_URL` 仍保留 RLS。真实 Redis ACL/TLS、Web 内部 HTTPS 路由和多实例部署待目标环境验收；running 任务协作取消及 Task attempt 异常退出后的自动租约恢复尚未实现，需监控长时间 running 任务并作为后续可靠性增强；BE-09 OpenAPI 导入 Processor 后续接入。
 
 #### OBJ-01：ObjectStorage Port 与 Provider Adapter
 

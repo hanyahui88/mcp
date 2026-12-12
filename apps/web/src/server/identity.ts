@@ -1,4 +1,4 @@
-import { createDatabase, IdentityRepository, McpAuthorizationRepository, PlatformAdminRepository, TenantRepository, UserSessionRepository, withTenantContext } from "@mcp/database";
+import { createDatabase, IdentityRepository, McpAuthorizationRepository, PlatformAdminRepository, TenantRepository, UserSessionRepository, TaskRepository, ToolRepository, withTenantContext } from "@mcp/database";
 import { IdentityService } from "@/modules/identity/identity-service";
 import { OidcProviderAdapter, parseOidcConfig } from "@/modules/identity/oidc-provider";
 import { ConnectionService } from "@/modules/connections/connection-service";
@@ -272,6 +272,78 @@ export async function withToolRegistryRuntime<T>(
   const db = getDatabase();
   const tenants = new TenantRepository(db);
   return fn({ registry: new ToolRegistryService(db, tenants, new PlatformAdminRepository(db)) });
+}
+
+/** Worker 内部任务执行的可信快照；身份、执行尝试和业务参数均从数据库重建。 */
+export async function loadWorkerTaskForExecution(
+  tenantId: string, taskId: string, userId: string, workerId: string
+) {
+  return withTenantContext(getDatabase(), tenantId, async (tx) => {
+    const tasks = new TaskRepository(tx, tenantId);
+    const [task] = await tasks.getById(taskId);
+    if (!task || task.status !== "running" || task.createdBy !== userId) {
+      throw Object.assign(new Error("Worker task is not active for this identity"), {
+        code: "TASK_NOT_EXECUTABLE", status: 409
+      });
+    }
+    if (task.expiresAt && task.expiresAt <= new Date()) {
+      throw Object.assign(new Error("Worker task has expired"), { code: "TASK_EXPIRED", status: 409 });
+    }
+    const [attempt] = await tasks.listAttempts(taskId);
+    if (!attempt || attempt.status !== "running" || attempt.workerId !== workerId) {
+      throw Object.assign(new Error("Worker does not own the running task attempt"), {
+        code: "TASK_ATTEMPT_NOT_OWNED", status: 403
+      });
+    }
+    const tools = new ToolRepository(tx, tenantId);
+    const [tenantTool] = await tools.getTenantTool(task.toolId);
+    let selectedTool = tenantTool;
+    if (!selectedTool) {
+      const [platformTool] = await tools.getPlatformTool(task.toolId);
+      selectedTool = platformTool;
+    }
+    if (!selectedTool || selectedTool.status !== "published") {
+      throw Object.assign(new Error("Task tool is no longer published"), {
+        code: "TASK_TOOL_NOT_PUBLISHED", status: 409
+      });
+    }
+    const [published] = await tools.findVisibleByName(selectedTool.namespace, selectedTool.externalName);
+    if (!published || published.id !== task.toolId || published.versionId !== task.toolVersionId) {
+      throw Object.assign(new Error("Task tool version is no longer current"), {
+        code: "TASK_TOOL_VERSION_CHANGED", status: 409
+      });
+    }
+    if (task.connectionId && task.connectionId !== published.connectionId) {
+      throw Object.assign(new Error("Task connection does not match the published tool"), {
+        code: "TASK_CONNECTION_MISMATCH", status: 409
+      });
+    }
+    const executionConfig = published.executionConfig;
+    const method = executionConfig !== null && typeof executionConfig === "object" &&
+      !Array.isArray(executionConfig) && "method" in executionConfig &&
+      typeof executionConfig.method === "string" ? executionConfig.method.toUpperCase() : "";
+    if (!method) {
+      throw Object.assign(new Error("Published tool execution method is invalid"), {
+        code: "TASK_TOOL_EXECUTION_CONFIG_INVALID", status: 409
+      });
+    }
+    const idempotencyPolicy = published.idempotencyPolicy;
+    const idempotencyEnabled = idempotencyPolicy !== null && typeof idempotencyPolicy === "object" &&
+      "enabled" in idempotencyPolicy && idempotencyPolicy.enabled === true;
+    if (["POST", "PUT", "PATCH", "DELETE"].includes(method) && !idempotencyEnabled) {
+      throw Object.assign(new Error("Async write tools require an enabled idempotency policy"), {
+        code: "TASK_TOOL_IDEMPOTENCY_REQUIRED", status: 409
+      });
+    }
+    if (!task.input || typeof task.input !== "object" || Array.isArray(task.input)) {
+      throw Object.assign(new Error("Task input is invalid"), { code: "TASK_INPUT_INVALID", status: 400 });
+    }
+    return {
+      taskId: task.id,
+      toolName: `${published.namespace}.${published.externalName}`,
+      input: task.input as Record<string, unknown>
+    };
+  });
 }
 
 /** API-02/03：任务应用服务。 */

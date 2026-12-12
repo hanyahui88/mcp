@@ -108,11 +108,12 @@ export const outboxEvents = pgTable("outbox_events", {
   status: varchar("status", { length: 24 }).notNull().default("pending"),
   attempts: integer("attempts").notNull().default(0),
   availableAt: timestamp("available_at", { withTimezone: true }).notNull().defaultNow(),
+  lockedAt: timestamp("locked_at", { withTimezone: true }),
   publishedAt: timestamp("published_at", { withTimezone: true }),
   lastError: text("last_error"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 }, (t) => [
-  index("outbox_events_dispatch_idx").on(t.status, t.availableAt),
+  index("outbox_events_dispatch_idx").on(t.status, t.availableAt, t.lockedAt),
   index("outbox_events_tenant_created_idx").on(t.tenantId, t.createdAt),
   check("outbox_events_status_check", sql`${t.status} in ('pending','processing','published','dead')`),
   check("outbox_events_attempts_check", sql`${t.attempts} >= 0`),

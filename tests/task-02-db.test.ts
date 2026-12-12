@@ -71,6 +71,33 @@ test("TASK-02 consumes tasks idempotently and retries only retryable failures", 
     assert.deepEqual(executed, [successTask]);
     assert.equal((await taskStatus(connection.db, tenantId, successTask)), "succeeded");
 
+    // 未单独注册 toolId 时，Worker 的默认 SaaS Processor 仍可接管已认领任务。
+    const fallbackExecuted: string[] = [];
+    const fallbackConsumer = new TaskConsumer({
+      database: connection.db,
+      processors: new Map(),
+      defaultProcessor: {
+        execute: async ({ task }) => {
+          fallbackExecuted.push(task.id);
+          return { fallback: true };
+        }
+      },
+      workerId: "worker-default",
+      onError: () => undefined
+    });
+    const fallbackTask = await insertTask(connection.db, { tenantId, userId, toolId, toolVersionId });
+    await fallbackConsumer.handle(job(tenantId, fallbackTask));
+    assert.deepEqual(fallbackExecuted, [fallbackTask]);
+    assert.equal((await taskStatus(connection.db, tenantId, fallbackTask)), "succeeded");
+
+    const dispatchFailedTask = await insertTask(connection.db, { tenantId, userId, toolId, toolVersionId });
+    await withTenantContext(connection.db, tenantId, (tx) =>
+      new TaskRepository(tx, tenantId).failQueued(dispatchFailedTask, {
+        code: "TASK_QUEUE_DISPATCH_FAILED",
+        message: "任务未能进入队列"
+      }));
+    assert.equal((await taskStatus(connection.db, tenantId, dispatchFailedTask)), "failed");
+
     // 可重试失败回到 queued，写 Outbox；延迟到期后第二次处理成功。
     retryTaskId = await insertTask(connection.db, { tenantId, userId, toolId, toolVersionId });
     await consumer.handle(job(tenantId, retryTaskId));

@@ -16,7 +16,7 @@ export {
   LogicalReferenceNotFoundError
 } from "./integrity.js";
 export type { OrphanReferenceCount } from "./integrity.js";
-export { BusinessConnectionRepository, ToolRepository, SkillRepository, TaskRepository, FileRepository, IdempotencyRepository, OutboxRepository, AuditLogRepository, UsageRepository, QuotaRepository, ConnectionCredentialRepository, ModelProviderRepository, McpAuthorizationRepository, IdentityRepository, UserSessionRepository, PlatformAdminRepository, TenantRepository } from "./repositories/index.js";
+export { BusinessConnectionRepository, ToolRepository, SkillRepository, TaskRepository, FileRepository, IdempotencyRepository, OutboxRepository, OutboxDispatchRepository, AuditLogRepository, UsageRepository, QuotaRepository, ConnectionCredentialRepository, ModelProviderRepository, McpAuthorizationRepository, IdentityRepository, UserSessionRepository, PlatformAdminRepository, TenantRepository } from "./repositories/index.js";
 export type { SkillLifecycleStatus, SkillOwnerScope, SkillVersionInput } from "./repositories/index.js";
 export type { VerifiedOidcIdentity, ResolvedPlatformUser } from "./repositories/identity-repository.js";
 export type { TenantMembership } from "./repositories/tenant-repository.js";
