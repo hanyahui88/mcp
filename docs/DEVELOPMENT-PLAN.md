@@ -398,9 +398,9 @@
 - **验收标准：** 外部与内部 API 的认证/授权边界可验证；MCP Server 无数据库直连能力。
 - **测试要求：** 内部服务身份伪造/过期/重放、Audience 错误、授权撤销、错误响应契约和租户隔离。
 - **前置依赖任务：** API-01、BE-02、BE-03。
-- **当前状态：** [代码验收完成，待生产联调] 统一成功/错误信封、requestId、内部服务 HMAC 短时令牌（method/path/body 绑定 + jti 防重放）、内部 MCP list/call/introspect 路由、MCP Server 签名客户端和统一授权包装已实现；Redis `SET NX EX` 跨实例重放缓存与 Redis 故障 fail-closed 测试通过。生产 Redis TLS/ACL、mTLS、密钥轮换和真实 Web/MCP HTTPS 部署联调仍待完成。
+- **当前状态：** [代码验收完成，待生产联调] 统一成功/错误信封、requestId、内部服务 HMAC 短时令牌（method/path/body 绑定 + jti 防重放）、内部 MCP list/call/introspect 路由、MCP Server 签名客户端和统一授权包装已实现；Redis `SET NX EX` 跨实例重放缓存与 Redis 故障 fail-closed 测试通过。生产 Web 与 Worker 均在启动时强制要求 `rediss://` 和密码认证；目标 Redis 服务端 ACL、TLS 证书、网络白名单、mTLS、密钥轮换和真实 Web/MCP HTTPS 部署联调仍待完成。
 - **当前交付：** `apps/web/src/server/api-response.ts`、`api-handler.ts`、`internal-api.ts`；`packages/contracts/src/internal-service-auth.ts`；`apps/web/src/app/internal/v1/mcp/*`；ADR-016。
-- **当前边界：** 生产必须配置共享 `REDIS_URL`；Redis 不可用时内部认证 fail-closed。Redis TLS/ACL 和 mTLS 仍待部署验收；cancel 明确返回 `REQUEST_NOT_CANCELLABLE`；现有 `/api/v1` 旧路由响应尚未全部迁移到新信封。
+- **当前边界：** 生产必须配置带 TLS 和密码认证的共享 `REDIS_URL`；Redis 不可用时内部认证 fail-closed。Redis 服务端 ACL 最小权限、TLS 证书和网络白名单、mTLS 仍待部署验收；cancel 明确返回 `REQUEST_NOT_CANCELLABLE`；现有 `/api/v1` 旧路由响应尚未全部迁移到新信封。
 
 #### API-03：业务模块 REST API 交付
 

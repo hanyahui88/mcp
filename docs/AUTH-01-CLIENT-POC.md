@@ -1,6 +1,6 @@
 # AUTH-01：Auth0 MCP 客户端兼容性 PoC 方案
 
-- 状态：标准 MCP SDK Client 正向真实 OAuth 联调已通过；资源服务器负向自动化测试已合并；真实客户端负向测试、撤销语义和其他客户端兼容性仍待验证
+- 状态：标准 MCP SDK Client 正向真实 OAuth 联调已通过；MCP 每请求在线查询本地授权记录，撤销后后续请求 fail-closed；真实 Auth0 撤销 E2E、供应商 Grant/Refresh Token Family 撤销和其他客户端兼容性仍待验证
 - 身份平台候选：Auth0（托管 SaaS）
 - MCP 协议基线：2026-07-28 Authorization / Client Registration
 - 标准 SDK 基线：`@modelcontextprotocol/client@2.4.0`
@@ -106,7 +106,7 @@ GET http://127.0.0.1:8081/.well-known/oauth-protected-resource/mcp
 
 - 当前资源服务器验证支持 Auth0 RS256 JWT Access Token；不接受 ID Token，因为其 Audience 不匹配 MCP Resource。
 - JWKS 缓存有过期时间，遇到未知 `kid` 会刷新一次，以支持密钥轮换。
-- 尚未接入在线 Introspection / 即时撤销状态复核；JWT 自包含令牌的撤销行为需要在真实 Auth0 PoC 中验证。
+- MCP Server 在每个 HTTP 请求的请求级 Server Factory 中调用 Web 内部 `authorization/introspect`；Web 根据 `oauth_authorizations` 当前数据库状态复核 tenant/user/client/Scope/过期/撤销状态。撤销本地授权后，后续 MCP 请求立即被拒绝，即使 Auth0 签发的 JWT 在密码学层面尚未过期。
 - 当前 Scope 校验覆盖 MCP `tools/list` 与 `tools/call`；后续 AUTH-02 / MCP-01 需进一步统一资源、提示词和其他协议方法的授权矩阵。
 - 真实客户端的 CIMD 支持不能由 Auth0 Dashboard 开关推断，必须检查 AS Metadata 声明并逐个客户端执行。
 
@@ -202,10 +202,10 @@ bun run auth01:sdk-client
 
 ### 12.1 尚未完成的撤销测试与设计限制
 
-当前资源服务器只对自包含 JWT 执行本地签名、Issuer、Audience、时间和 Scope 校验，未接入 Auth0 在线 Introspection，也没有本地 JWT denylist / session revocation store。因此，不能声称 Auth0 撤销用户授权后，已经签发且尚未过期的 Access Token 会立即失效；当前实现下它可能持续有效到 Token 过期。PR #29 未测试、也未实现即时撤销。
+当前资源服务器先验证 Auth0 JWT 签名、Issuer、Audience、时间和 Scope，再由 MCP Server 请求 Web 在线 introspection 查询本地 `oauth_authorizations`。本地记录撤销后，后续 MCP 请求必须被拒绝；该门禁由 `tests/mcp-01-internal-client.test.ts` 和 `tests/oauth-authorization-service.test.ts` 覆盖。该机制撤销的是平台 MCP 授权，不等于 Auth0 供应商侧 Refresh Token Family / Grant 已撤销：目前 `oauth_authorizations` 尚未持久化 Auth0 external grant ID，也未调用 Auth0 Management API `DELETE /api/v2/grants/{id}`。因此，Auth0 仍可能签发新的 JWT，但只要其 `authorization_id` 仍绑定已撤销的本地记录，MCP 资源服务器就会拒绝后续访问。
 
-要满足“撤销授权后再次调用必须被拒绝”的验收项，后续必须单独设计并实现可验证的撤销机制（例如受控的在线状态复核或平台侧授权版本/撤销记录），明确缓存窗口、不可用时的 fail-closed 行为、延迟与可用性成本，并用独立 Auth0 测试租户做真实撤销 E2E。不得将本地 Mock 测试冒充真实撤销验证。
+本地在线撤销门禁已实现并通过自动化测试；剩余工作是使用独立 Auth0 测试租户执行真实撤销 E2E，确认 Auth0 Action 在 Refresh Token 续期后仍将同一 authorization_id 绑定到已撤销记录。若要同时终止 Auth0 Refresh Token Family / Grant，需先在授权记录中可靠保存外部 grant ID，再通过受限 Management API 凭证调用供应商撤销接口；在该映射和凭证尚未配置前，不得宣称供应商侧授权已撤销。不得将本地 Mock 测试冒充真实 Auth0 撤销验证。
 
 ### 12.2 AUTH-01 当前结论
 
-资源服务器本地负向验证逻辑已通过自动化回归；但撤销语义尚未实现/验证，Claude Code、Claude Desktop、ChatGPT 尚未逐个完成真实客户端联调，Auth0 CIMD 当前 Early Access / GA 状态仍需重新核验。因此 AUTH-01 保持进行中，不是整体完成，也不具备生产就绪结论。
+资源服务器本地负向验证逻辑、Web 在线授权撤销门禁和自动化测试已实现；仍待独立 Auth0 测试租户撤销 E2E、Auth0 Management API Grant/Refresh Token Family 撤销（如需彻底终止供应商授权）、Claude Code、Claude Desktop、ChatGPT 真实客户端联调，以及 Auth0 CIMD 当前 Early Access / GA 状态复核。因此 AUTH-01 保持进行中，不是整体完成，也不具备生产就绪结论。

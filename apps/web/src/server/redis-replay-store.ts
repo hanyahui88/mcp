@@ -9,6 +9,32 @@ const KEY_PREFIX = "mcp:internal-service:replay:";
 let redisClient: Redis | undefined;
 let replayStore: InternalReplayProtectionStore | undefined;
 
+/**
+ * 验证内部防重放 Redis 连接。生产环境必须使用 TLS 和密码认证；
+ * 不允许把认证凭证或 jti 通过明文 TCP 暴露在服务网络中。
+ */
+export function validateInternalReplayRedisUrl(
+  redisUrl: string,
+  environment = process.env.NODE_ENV
+): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(redisUrl);
+  } catch {
+    throw new InternalServiceAuthError("INTERNAL_REPLAY_REDIS_URL_INVALID", 503, "内部防重放 Redis URL 不合法");
+  }
+  if (!["redis:", "rediss:"].includes(parsed.protocol) || !parsed.hostname) {
+    throw new InternalServiceAuthError("INTERNAL_REPLAY_REDIS_URL_INVALID", 503, "内部防重放 Redis URL 不合法");
+  }
+  if (environment === "production" && parsed.protocol !== "rediss:") {
+    throw new InternalServiceAuthError("INTERNAL_REPLAY_REDIS_TLS_REQUIRED", 503, "生产环境内部防重放 Redis 必须启用 TLS");
+  }
+  if (environment === "production" && !parsed.password) {
+    throw new InternalServiceAuthError("INTERNAL_REPLAY_REDIS_AUTH_REQUIRED", 503, "生产环境内部防重放 Redis 必须配置密码认证");
+  }
+  return redisUrl;
+}
+
 /** 使用 Redis SET NX EX 原子消费 jti；所有 Web 实例共享同一重放状态。 */
 export class RedisInternalReplayStore implements InternalReplayProtectionStore {
   constructor(
@@ -38,8 +64,8 @@ export class RedisInternalReplayStore implements InternalReplayProtectionStore {
 export function getInternalReplayProtectionStore(
   env: NodeJS.ProcessEnv = process.env
 ): InternalReplayProtectionStore | undefined {
-  const redisUrl = env.REDIS_URL?.trim();
-  if (!redisUrl) {
+  const configuredRedisUrl = env.REDIS_URL?.trim();
+  if (!configuredRedisUrl) {
     if (env.NODE_ENV === "production") {
       throw new InternalServiceAuthError(
         "INTERNAL_REPLAY_STORE_UNAVAILABLE", 503, "生产环境必须配置 REDIS_URL"
@@ -47,6 +73,7 @@ export function getInternalReplayProtectionStore(
     }
     return undefined;
   }
+  const redisUrl = validateInternalReplayRedisUrl(configuredRedisUrl, env.NODE_ENV);
 
   if (!redisClient) {
     redisClient = new Redis(redisUrl, {

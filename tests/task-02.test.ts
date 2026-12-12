@@ -16,6 +16,19 @@ test("TASK-02 validates Redis/queue configuration instead of using implicit defa
   });
   assert.throws(() => parseQueueConfig({}), /REDIS_URL/);
   assert.throws(() => parseQueueConfig({ REDIS_URL: "http://redis.example.test" }), /redis/);
+  assert.throws(() => parseQueueConfig({
+    NODE_ENV: "production", REDIS_URL: "redis://default:secret@redis.example.test:6379"
+  }), /rediss/);
+  assert.throws(() => parseQueueConfig({
+    NODE_ENV: "production", REDIS_URL: "rediss://redis.example.test:6379"
+  }), /密码/);
+  assert.deepEqual(parseQueueConfig({
+    NODE_ENV: "production", REDIS_URL: "rediss://default:secret@redis.example.test:6379"
+  }), {
+    redisUrl: "rediss://default:secret@redis.example.test:6379",
+    queueName: "mcp-tasks",
+    concurrency: 5
+  });
   assert.throws(() => parseQueueConfig({ REDIS_URL: "redis://localhost:6379", QUEUE_CONCURRENCY: "0" }),
     /QUEUE_CONCURRENCY/);
   assert.throws(() => parseQueueConfig({ REDIS_URL: "redis://localhost:6379", QUEUE_NAME: "bad name" }),
