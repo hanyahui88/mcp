@@ -40,11 +40,11 @@ Token 保存在服务端本机数据目录，不通过工具参数、Prompt 或�
 
 ### Resources
 
-- `trademark://import-guide`：商标 Excel 上传和导入流程说明。
+- 独立本地兼容模式提供 `trademark://import-guide`；SaaS 模式不发布旧的本地直连导入说明。
 
 ### Prompts
 
-- `trademark_excel_import`：引导用户按上传、取得 fileId、确认和导入的顺序完成工作流。
+- 独立本地兼容模式提供 `trademark_excel_import`；SaaS 模式的业务工作流由 Web Tool Registry 发布。
 
 ### Skills
 
