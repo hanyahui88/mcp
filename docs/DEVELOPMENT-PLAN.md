@@ -268,7 +268,7 @@
 - **验收标准：** 一个工具可按已发布定义执行；MCP 与 Runtime 复用同一应用服务；工具执行不绕过平台授权、租户隔离和业务系统最终授权。
 - **测试要求：** 正常/非法参数/越权/凭证缺失/失效/上游错误/超时/限流/幂等/敏感字段不回显。
 - **前置依赖任务：** BE-05、BE-06、SEC-01。
-- **当前状态：** [进行中] 已完成统一 ToolExecutionService、REST 执行引擎、数据库目录/授权/审计适配器和 Web 运行时组合；单元测试通过，PostgreSQL 集成测试已添加但本地无数据库实例，待 Required CI Gate 验证后更新为完成。
+- **当前状态：** [代码验收完成，待真实业务 E2E 与生产联调] PR #39 已合并统一 ToolExecutionService、REST 执行引擎及 Web 运行时组合；PR #40 完成 MCP 网关接线；PR #41/#42 接入 Outbox/Worker 工具处理并收紧 Outbox 读取权限；PR #46 完成一次性高风险操作确认；PR #50 补充授权撤销 fail-closed 协议测试；PR #52 完成 Worker Attempt 租约恢复与迟到结果隔离。代码已进入 `main`，后续仍需真实业务系统端到端调用、真实 MCP 客户端确认交互和生产部署验收；不得将代码验收等同于生产就绪。
 - **当前交付：** `apps/web/src/modules/tools/execution` 统一执行入口、受限 Tool 参数 Schema 校验、`namespace.externalName` 解析、连接与凭证解析、确认/幂等策略、响应映射与敏感字段脱敏、稳定上游错误码、执行审计；`ToolRepository.findVisibleByName`；`CredentialService.withResolvedCredentialForContext`；ADR-009 执行契约。
 - **当前边界：** 默认确认器拒绝所有高风险执行，确认记录存储/交互待后续任务；平台侧幂等重放待 TASK-01；MCP 内部 API 与 Runtime 入口接线分别在 API-02/BE-08 完成；OpenAPI/Adapter Tool 执行在 BE-09 及后续任务接入。
 
@@ -296,7 +296,7 @@
 - **验收标准：** 支持规范范围内 OpenAPI 3.x 文档解析；候选 API 可筛选；Draft Schema 可预览、编辑和测试。
 - **测试要求：** 合法/不合法文档、循环引用、远程 $ref、超大文档、恶意 URL、部分解析失败和重复导入。
 - **前置依赖任务：** BE-07、TASK-01、DB-04。
-- **当前状态：** [代码验收完成，待真实业务 E2E] 同步解析、候选筛选、受限 Draft 生成、Connector URL 拉取和 Registry 校验已完成；租户隔离的 `openapi_imports`、事务内 Outbox、BullMQ 稳定事件 ID、Worker Processor、签名 Web 内部处理接口、状态查询和有限重试均已实现。PostgreSQL 集成测试验证创建/Outbox/Worker 处理/结果读取/源文档脱敏/不自动发布；Required CI Gate Run #48965153611 通过。原始文档仅供处理，解析结果保存为可审核 Draft，不自动创建/发布工具。
+- **当前状态：** [代码验收完成，待真实业务 E2E] PR #47 已将 OpenAPI 3.x 解析、受限 Draft 生成、租户隔离导入记录、事务内 Outbox、BullMQ Worker Processor、签名 Web 内部处理、状态查询和有限重试合并；Required CI Gate Run #48965153611 通过。PostgreSQL 集成测试覆盖创建/Outbox/Worker 处理/结果读取/源文档脱敏/不自动发布。原始文档仅供处理，结果只保存为可审核 Draft；真实业务系统导入与部署环境 E2E 仍待验证。
 - **当前交付：** `adapters/openapi`（JSON/YAML 解析、本地引用/循环检测、远程 $ref 拒绝、Schema 收敛、Draft 生成与命名去重）；`apps/web/src/modules/openapi`（成员/连接复核、Connector URL 拉取、Draft 注册表校验）；单元测试和 ADR-011。
 - **异步交付：** `openapi_imports` RLS 表与迁移；`OpenApiImportJobService`；`POST/GET /api/v1/openapi/imports`；Outbox → BullMQ → Worker → 签名 Web 内部处理；状态、结果和失败信息持久化。
 - **当前边界：** `workers/src/processors/openapi-import`、`openapi_imports` 状态持久化和原始文档暂存于租户隔离的 PostgreSQL 导入记录，后续可迁移到 ObjectStorage；OpenAPI `securitySchemes` 不自动映射，认证由调用方选择已配置 Connection；写操作的 Query/Header 参数和组合 Schema 暂不支持。
@@ -311,7 +311,7 @@
 - **验收标准：** 现有商标 Skill 运行不回退；Skill 管理、版本和权限规则有效。
 - **测试要求：** Skill 加载、版本切换、权限过滤、恶意内容和敏感信息扫描。
 - **前置依赖任务：** BE-03、DB-04、BE-06。
-- **当前状态：** [代码验收完成，待真实 Auth0 客户端 Skills E2E] SaaS MCP Server 已切换为请求级远程 SkillSource，通过签名 Web 内部 API 读取 SkillRuntimeCatalog；只返回已发布平台/租户 Skills，复核 tools:read 授权、成员关系、版本摘要和内容长度。独立 `platform_audit_logs`、平台管理员 RLS 和平台 Skill 创建/版本/发布/禁用事务内审计已实现；Required CI Gate Run #48965153611 通过。独立本地模式继续使用 filesystem Skills。
+- **当前状态：** [代码验收完成，待真实 Auth0 客户端 Skills E2E] PR #48 已将 SaaS MCP Server 请求级远程 SkillSource、签名 Web 内部 API、SkillRuntimeCatalog 和平台/租户 Skill 发布运行时合并；PR #51 完成 OpenAPI/Skills 集成审计。运行时仅返回已发布平台/租户 Skills，并复核 tools:read 授权、成员关系、版本摘要和内容长度；独立 `platform_audit_logs`、平台管理员 RLS 及 Skill 版本/发布/禁用事务内审计已实现。Required CI Gate Run #48965153611 通过；真实 Auth0 客户端 Skills E2E 仍待验证。独立本地模式继续使用 filesystem Skills。
 - **当前交付：** `skills`/`skill_versions` 表与 RLS；`SkillRepository`；`apps/web/src/modules/skills`（输入校验、凭证扫描、版本摘要、管理服务、SkillRuntimeCatalog）；ADR-012。
 - **运行时接线：** `/internal/v1/mcp/skills/list`、`/skills/read`；MCP Server `createSaasSkillExtension`；官方 SDK `SkillsExtension`、`skill://saas/{name}/SKILL.md`；SHA-256/size 校验与私有零 TTL 缓存。
 - **当前边界：** 平台 Skill 写入审计现由独立 `platform_audit_logs` 记录，RLS 仅允许 active Platform Admin 读取/追加且不提供 UPDATE/DELETE；审计元数据不保存 Skill 正文。`trademark-import` 依赖本地文件上传/旧工具，保留在独立本地模式，待 EXT-01 商标 Adapter 接入后迁移 SaaS 版本。
@@ -328,7 +328,7 @@
 - **验收标准：** DB 提交与消息投递之间无静默丢失；重复请求返回同一任务或明确冲突；Outbox 可重放。
 - **测试要求：** DB 成功队列失败、重复发布、重复消费、并发状态变更、幂等键冲突和恢复测试。
 - **前置依赖任务：** DB-04、INF-03。
-- **当前状态：** [进行中] 任务应用服务、幂等摘要、Outbox 事务写入、分发确认、原子认领和取消已完成；单元测试通过，PostgreSQL 集成测试已添加，待 Required CI Gate 验证。
+- **当前状态：** [代码验收完成，待生产环境验收] PR #39、#41、#42、#44 已将任务/幂等/Outbox 事务写入、Outbox 原子认领与投递确认、受限 Dispatcher 数据权限及 Redis/BullMQ 集成测试合并到 `main`；Worker 消费重复投递安全、稳定 Job ID 和任务状态以 PostgreSQL 为权威。生产数据库专用 Outbox 账号配置、Redis ACL/TLS 服务端验收及真实部署演练仍是上线门禁。
 - **当前交付：** `apps/web/src/modules/tasks`（TaskService、OutboxDispatcher、稳定摘要与退避）；`TaskRepository.claimForExecution/complete/fail/requeue/cancel/expire`；`IdempotencyRepository.findAny/fail`；ADR-013。
 - **当前边界：** 平台级跨租户 Outbox 分发需要受控 Worker 租户注册表/专用权限路径；任务 HTTP 路由属于 API-02。
 
@@ -342,7 +342,7 @@
 - **验收标准：** Worker 可安全启动/停止；失败任务按策略重试；任务状态和尝试记录一致；非法/过期/跨租户任务被拒绝。
 - **测试要求：** 重试、退避、并发、优雅关闭、重复消费、伪造 tenantId、任务取消和死信处理。
 - **前置依赖任务：** TASK-01。
-- **当前状态：** [代码验收完成，待生产联调] Worker Outbox 周期扫描、租约原子认领/过期恢复、BullMQ 稳定 Job ID、失败退避/死信、默认 SaaS Tool Processor、OpenAPI Import Consumer、Task Attempt 心跳与崩溃恢复、旧 Worker 迟到结果保护和 Web 内部执行边界已实现；写操作以 Task ID 作为稳定幂等键，未配置幂等策略的写工具 fail-closed。CI Redis 7 集成覆盖两个 Worker Consumer 并发消费、稳定 Job ID 去重和正常关闭；PostgreSQL 集成覆盖 Task Attempt 过期恢复、重试上限和旧 Worker 迟到结果隔离。真实部署 Redis ACL/TLS、多机多实例、专用 Outbox 登录和 Web HTTPS 联调仍待生产环境验收。
+- **当前状态：** [代码验收完成，待生产联调] PR #41/#42 完成 Outbox Dispatcher、Worker Tool Processor 及路由元数据最小权限；PR #44 增加 Redis 7/BullMQ 并发消费、稳定 Job ID 去重和优雅关闭集成测试；PR #52 完成 Task Attempt 租约过期恢复、重试上限及旧 Worker 迟到结果隔离；PR #53 强制生产 Redis URL 使用 `rediss://` 与密码认证。Worker Outbox 周期扫描、失败退避/死信、SaaS Tool Processor、OpenAPI Import Consumer、心跳和崩溃恢复均已合并。生产 Redis 服务端 TLS/ACL、网络白名单、多机多实例、专用 Outbox 登录和 Web HTTPS 联调仍待部署验收。
 - **当前交付：** `packages/queue`（QueuePublisher/Consumer、BullMQ、InMemory Adapter）；`OutboxDispatchRepository` 与 `0010_outbox_dispatch_lease` 迁移；`workers/src/consumers/outbox-dispatcher.ts` 周期分发；`workers/src/internal-api/task-execution-client.ts` 与默认 `tool-execution` Processor；独立 `openapi-import` Consumer；Task Attempt 心跳/租约恢复和旧 Worker 写回保护；`/internal/v1/tasks/execute` 仅接收 taskId、由 Web 重读 Task/Tool/发布版本并调用 ToolExecutionService；专用 Outbox DB 账号列级权限脚本；租约、重复投递、崩溃恢复、内部服务认证和 Worker Processor 测试。
 - **当前边界：** 生产必须先执行 `deploy/postgres/worker-outbox-role.sql` 并注入独立 `OUTBOX_DATABASE_URL`；Worker 常规 `DATABASE_URL` 仍保留 RLS。真实 Redis ACL/TLS、Web 内部 HTTPS 路由和多实例部署待目标环境验收；running 任务协作取消尚未实现。Task Attempt 自动租约恢复已通过 PostgreSQL 集成测试；生产仍需验证 Redis stalled-job 重投、多机多实例与长任务心跳。BE-09 OpenAPI Import Processor 已由独立 Consumer 接入。
 
@@ -414,7 +414,7 @@
 - **验收标准：** 每组 API 具备契约、实现、授权矩阵、错误码和测试；无仅有路由但业务逻辑缺失的空接口。
 - **测试要求：** 按模块执行接口集成测试、契约测试、权限矩阵、租户隔离和敏感数据脱敏。
 - **前置依赖任务：** API-01、API-02、对应 BE/DB 任务。
-- **当前状态：** [分批交付] 已交付 Providers、Skills、Tasks、Tools 的统一信封和授权包装；新增 `/api/v1/me`、租户列表/创建/详情/更新，以及成员/邀请/租户切换 API 的统一成功/错误信封。连接/凭证、Files、审计、用量、MCP Client/OAuth 与 API-DESIGN 中完整 OpenAPI Import 管理路由仍需后续批次。
+- **当前状态：** [分批交付] PR #49 已将身份与租户管理 API 统一为成功/错误信封，并交付 `/api/v1/me`、租户列表/创建/详情/更新、成员管理、邀请和租户切换 API；Providers、Skills、Tasks、Tools 相关 API 已有统一信封与授权包装。连接/凭证、Files、审计、用量、MCP Client/OAuth 的完整管理 API 仍需后续批次；OpenAPI Import 的实际路由以已实现的 `/api/v1/openapi/imports` 为准，需继续核对 API-DESIGN 中旧路径并统一契约。
 - **当前交付：** `apps/web/src/app/api/v1/{providers,provider-credentials,skills,tasks,tools}`；服务层复用既有业务模块，Route Handler 不承载业务规则。
 - **身份租户 API：** `/me`、`/tenants`、`/tenants/{tenantId}`、`/tenant-context`、成员/邀请/切换；租户资料更新在 Repository 事务内重验 Owner/Admin。
 - **当前边界：** Files 上传/下载、审计查询、用量统计、MCP Client/OAuth 管理、Tool 在线测试及 OpenAPI Import 的 candidates/selection/drafts/cancel 管理接口待后续批次；连接/凭证旧路由仍需统一信封迁移。
