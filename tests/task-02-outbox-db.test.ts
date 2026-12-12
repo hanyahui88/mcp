@@ -44,7 +44,7 @@ test("TASK-02 discovers tenant Outbox rows and recovers expired dispatch leases"
       (${eventA}, ${tenantA}, 'task', ${taskA}, 'task.queued',
         ${JSON.stringify({ taskId: taskA })}::jsonb, 'pending', 0, ${now.toISOString()}::timestamptz),
       (${eventB}, ${tenantB}, 'task', ${taskB}, 'task.queued',
-        ${JSON.stringify({ taskId: taskB })}::jsonb, 'pending', 0, ${now})`);
+        ${JSON.stringify({ taskId: taskB })}::jsonb, 'pending', 0, ${now.toISOString()}::timestamptz)`);
 
     const repository = new OutboxDispatchRepository(connection.db);
     const tenants = await repository.listReadyTenantIds(now, new Date(now.getTime() - 60_000), 10);
