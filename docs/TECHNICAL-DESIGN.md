@@ -252,6 +252,93 @@ Next.js Runtime
 
 MCP Server 不访问数据库、Redis、KMS 或业务凭证。Runtime 不通过 MCP Server 调用自身工具。Worker 如需执行 Tool，也必须经同一应用服务和可信任务上下文。
 
+### 7.2 REST Tool 执行契约（BE-07）
+
+- Tool 名称固定为 `namespace.externalName`；namespace 由平台保留清单约束，租户工具不能覆盖。
+- `execution_config` 仅支持 `connectionId`、`method`、`path`、`timeoutMs`、`maxResponseBytes`、`contentType`。方法限制为 GET/HEAD/POST/PUT/PATCH/DELETE，Content-Type 仅支持 JSON 和表单。
+- `path` 的 `{name}` 占位符消费同名参数；GET/HEAD/DELETE 剩余参数进入 Query，POST/PUT/PATCH 剩余参数进入 JSON/表单 Body。
+- `response_mapping` 支持 `bodyFormat`、`path` 和 `sensitiveFields`；默认按字段名屏蔽凭证类字段，并丢弃原型污染键。
+- 高风险工具或 `confirmation_policy.required=true` 时必须由服务端确认记录批准；默认确认器拒绝，模型不能自行确认。
+- `idempotency_policy.enabled=true` 的写操作必须提供幂等键，并以受控 `idempotency-key` Header 传递。
+- Tool/Connection 只能收紧部署层 Connector 的超时和响应上限；上游错误只返回稳定错误码。
+- 决策细节与后续扩展边界见 `docs/ADR/ADR-009-unified-tool-execution-and-rest-contract.md`。
+
+### 7.3 模型 Provider 与 BYOK 运行时（BE-08）
+
+- Qwen、DeepSeek、Claude、OpenAI-compatible 适配器由 `adapters/model-providers` 共享；根目录 `src/providers/*` 仅做兼容 re-export。
+- `apps/web/src/modules/providers` 负责配置校验、能力声明、`ProviderRuntimeService` 和 Adapter 工厂；MCP Server 不进入该依赖图。
+- BYOK 解析只接受可信 `TenantContext`：个人 Key 有效时优先；个人 Key 不存在且策略允许时才回退共享 Key；失效/过期/撤销不回退。
+- 能力差异显式声明；当前 tokenUsage 为 false，流式/工具调用/取消均声明为 true。
+- Provider 管理 HTTP 接口和 Token 用量统计不在本阶段。
+
+### 7.4 OpenAPI 3.x 导入（BE-09）
+
+- `adapters/openapi` 是纯解析/生成适配器；URL 拉取必须由 `apps/web/src/modules/openapi` 经 SEC-01 Connector 完成。
+- 只支持 OpenAPI 3.x 和 BE-07 可执行子集：Path 参数、GET/HEAD/DELETE Query、写操作 JSON/表单 Object Body。
+- 远程 `$ref` 默认拒绝；本地引用检测循环；单操作失败记录 JSON Pointer，不阻断整份文档。
+- 导入只生成 Draft，并通过 BE-06 `validateToolDefinition` 二次校验，绝不自动发布。
+- 异步 Worker、导入状态持久化和原始文档存储依赖 TASK-01/TASK-02/OBJ-01。
+- 详见 `docs/ADR/ADR-011-openapi-import-and-draft-generation.md`。
+
+### 7.5 Skills 版本与运行时（BE-10）
+
+- `skills`/`skill_versions` 保存平台/租户 Skill 元数据和不可变内容；发布只切换 `current_version`。
+- 平台 Skill 仅 Platform Admin 管理；租户 Skill 仅 Owner/Admin 写；RLS 隔离租户并隐藏平台 Draft。
+- 写入前扫描 Authorization/Token 赋值、已知 Key 前缀、私钥和 JWT；错误只报告行号。
+- `SkillRuntimeCatalog` 每次读取前复核成员关系，只返回已发布版本；MCP Server 的 filesystem Skills 路径保持不变。
+- 详见 `docs/ADR/ADR-012-skill-versioning-and-runtime-visibility.md`。
+
+### 7.6 任务、幂等与 Outbox（TASK-01）
+
+- PostgreSQL 是任务状态唯一权威；创建任务、幂等记录和 Outbox 事件在同一事务提交。
+- 幂等摘要绑定租户/操作/工具/输入/时间字段；相同键不同摘要返回 `IDEMPOTENCY_CONFLICT`。
+- Outbox Dispatcher 逐事件条件认领，投递成功标记 published，失败指数退避并最终进入 dead。
+- Worker 使用 `claimForExecution` 行锁 + 条件更新原子认领，重复消息被安全忽略。
+- 详见 `docs/ADR/ADR-013-task-outbox-and-queue-boundaries.md`。
+
+### 7.7 BullMQ Worker 运行框架（TASK-02）
+
+- `packages/queue` 只暴露 QueuePublisher/QueueConsumer Port；BullMQ 是调度投递实现，不承载业务状态。
+- Worker 从消息的 `tenantId` 提示进入 RLS 上下文读取任务行，再以任务记录的 `createdBy/tenantId` 重建可信 TenantContext；消息 tenantId 不作为身份来源。
+- 可重试失败写回 queued + Outbox，由 Outbox 重新投递；达到上限进入 failed。
+- Worker 支持 SIGTERM/SIGINT 优雅关闭；未注册处理器明确失败，不静默丢弃。
+
+### 7.8 对象存储与迁移（OBJ-01/02）
+
+- 业务层只依赖 ObjectStorage Port；OSS、S3、R2 与 Local 实现位于 `packages/storage`。
+- 上传记录 provider/bucket/objectKey/checksum；凭证由 Secret Manager/KMS 注入，不写入源码。
+- 迁移逐对象校验源/目标 SHA-256；校验失败不切换读取路径。Provider 切换与历史对象迁移是两个独立动作。
+- 详见 `docs/ADR/ADR-014-object-storage-and-migration.md`。
+
+### 7.9 API 机器契约（API-01）
+
+- `packages/contracts/openapi/saas-v1.json` 是已排期 API 的机器契约；新增端点必须先登记 operationId、请求/响应 Schema、错误码和幂等行为。
+- 成功响应统一 `{code:0,message,data}`，错误响应 `{code,message,requestId}`；内部 MCP 端点使用独立服务身份。
+- Zod 请求契约位于 `packages/contracts/src/saas-api.ts`，与 OpenAPI 测试交叉校验。
+- 详见 `docs/ADR/ADR-015-api-contract-normalization.md`。
+
+### 7.10 内部 MCP API 服务身份（API-02）
+
+- `/internal/v1/mcp/*` 只接受短期 HMAC 服务令牌；生产优先 mTLS。
+- 令牌绑定 method/path/body 摘要并使用 jti 防重放；Web 重新验证租户成员、MCP 授权数据库状态和 Scope。
+- 内部工具调用只走统一 ToolExecutionService；MCP Server 不直连数据库、Redis、KMS、对象存储或业务凭证。
+- 取消入口当前明确返回 `REQUEST_NOT_CANCELLABLE`，待执行服务支持取消信号后实现。
+- 详见 `docs/ADR/ADR-016-internal-service-identity.md`。
+
+### 7.11 管理端基础（FE-01）
+
+- Next.js App Router + Ant Design 6；`AppProviders` 集中主题/语言 Token，业务页面不散落样式魔法值。
+- `(dashboard)` 布局在服务端解析会话与当前租户角色，未登录重定向登录页；导航过滤仅用于体验，API 仍逐请求授权。
+- 提供 Dashboard、登录页、响应式侧栏、跳过链接、加载/空/错误状态；页面默认 Server Component，交互外壳为最小 Client Component。
+- 其余管理页面在 FE-02..05 交付。
+
+### 7.12 部署单元（OPS-01）
+
+- Web 与 MCP Server 使用独立镜像；Worker 使用独立镜像并可独立扩缩容，三者共享同版本代码与数据模型。
+- 镜像使用 Node 24 + Bun 构建、非 root 运行、健康检查；MCP Server 镜像不包含数据库/Redis/KMS 客户端权限。
+- `deploy/compose.example.yml` 提供 PostgreSQL、Redis、Web、MCP、Worker 的本地/预发拓扑与占位配置；真实密钥由编排平台/Secret Manager 注入。
+- 容器构建与启动验证待具备 Alpine 包仓库/目标编排环境的 CI 执行。
+
 ## 8. 核心业务流程
 
 ### 8.1 登录和租户切换

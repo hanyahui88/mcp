@@ -29,11 +29,13 @@ function rejectReservedKeys(value: unknown, path: Array<string | number>, contex
 }
 
 export const ToolExecutionCommandSchema = z.object({
-  toolName: z.string().trim().min(1).max(160),
+  toolName: z.string().trim().min(1).max(261),
   arguments: z.record(z.string(), z.unknown()).superRefine((value, context) => {
     rejectReservedKeys(value, [], context);
   }),
-  idempotencyKey: z.string().trim().min(1).max(200).optional()
+  idempotencyKey: z.string().trim().min(1).max(200).optional(),
+  /** 服务端确认记录引用；是否有效由 ToolExecutionService 的 ConfirmationVerifier 判定。 */
+  confirmationId: z.string().trim().min(1).max(200).optional()
 }).strict();
 
 export const ToolExecutionResultSchema = z.object({

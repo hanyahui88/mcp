@@ -10,13 +10,16 @@
     "start": "next start"
   },
   "dependencies": {
+    "@ant-design/icons": "^6.3.4",
     "@mcp/config": "workspace:*",
+    "@mcp/contracts": "workspace:*",
+    "@mcp/core": "workspace:*",
+    "@mcp/database": "workspace:*",
     "@mcp/observability": "workspace:*",
+    "antd": "^6.7.3",
     "next": "^16.0.0",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0",
-    "@mcp/database": "workspace:*",
-    "@mcp/core": "workspace:*"
+    "react-dom": "^19.2.0"
   },
   "devDependencies": {
     "@types/node": "24.19.4",

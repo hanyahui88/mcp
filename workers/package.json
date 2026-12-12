@@ -5,10 +5,15 @@
   "type": "module",
   "description": "后台 Worker 进程边界",
   "scripts": {
-    "build": "tsc -p tsconfig.json"
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js"
   },
   "dependencies": {
     "@mcp/config": "workspace:*",
-    "@mcp/observability": "workspace:*"
+    "@mcp/core": "workspace:*",
+    "@mcp/database": "workspace:*",
+    "@mcp/observability": "workspace:*",
+    "@mcp/queue": "workspace:*",
+    "@mcp/storage": "workspace:*"
   }
 }

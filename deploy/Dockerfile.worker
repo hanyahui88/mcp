@@ -1,0 +1,42 @@
+# 队列 Worker 镜像；构建上下文必须是仓库根目录。
+FROM node:24-alpine AS build
+ARG BUN_VERSION=1.4.5
+RUN apk add --no-cache bash curl unzip
+ENV BUN_INSTALL=/root/.bun
+ENV PATH="${BUN_INSTALL}/bin:${PATH}"
+RUN curl -fsSL https://bun.com/install | bash -s "bun-v${BUN_VERSION}" && test "$(bun --version)" = "${BUN_VERSION}"
+WORKDIR /app
+COPY package.json bun.lock .bun-version ./
+COPY apps/web/package.json ./apps/web/package.json
+COPY apps/mcp-server/package.json ./apps/mcp-server/package.json
+COPY packages/config/package.json ./packages/config/package.json
+COPY packages/contracts/package.json ./packages/contracts/package.json
+COPY packages/core/package.json ./packages/core/package.json
+COPY packages/database/package.json ./packages/database/package.json
+COPY packages/observability/package.json ./packages/observability/package.json
+COPY packages/queue/package.json ./packages/queue/package.json
+COPY packages/storage/package.json ./packages/storage/package.json
+COPY workers/package.json ./workers/package.json
+RUN bun install --frozen-lockfile
+COPY tsconfig.json ./
+COPY packages ./packages
+COPY workers ./workers
+RUN bun run --cwd packages/config build \
+ && bun run --cwd packages/contracts build \
+ && bun run --cwd packages/observability build \
+ && bun run --cwd packages/core build \
+ && bun run build:database \
+ && bun run --cwd packages/queue build \
+ && bun run --cwd packages/storage build \
+ && bun run --cwd workers build
+
+FROM node:24-alpine AS runtime
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=build /app/package.json /app/bun.lock ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/packages ./packages
+COPY --from=build /app/workers ./workers
+RUN chown -R node:node /app
+USER node
+CMD ["node","workers/dist/index.js"]

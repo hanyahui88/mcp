@@ -1,0 +1,75 @@
+# 本地/预发部署示例；真实密钥必须由 Secret Manager 或编排平台注入。
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: app_user
+      POSTGRES_PASSWORD: CHANGE_ME
+      POSTGRES_DB: mcp
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app_user -d mcp"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DATABASE_URL: postgres://app_user:CHANGE_ME@postgres:5432/mcp
+      REDIS_URL: redis://redis:6379
+      INTERNAL_SERVICE_SECRET: CHANGE_ME_AT_LEAST_32_BYTES
+      INTERNAL_SERVICE_AUDIENCE: mcp-web-internal
+      CREDENTIAL_ENCRYPTION_PROVIDER: openbao-transit
+    ports: ["3000:3000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  mcp:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    environment:
+      NODE_ENV: production
+      MCP_WEB_INTERNAL_URL: http://web:3000
+      INTERNAL_SERVICE_SECRET: CHANGE_ME_AT_LEAST_32_BYTES
+      INTERNAL_SERVICE_AUDIENCE: mcp-web-internal
+    ports: ["8081:8081"]
+    depends_on:
+      web: { condition: service_started }
+
+  worker:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.worker
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://app_user:CHANGE_ME@postgres:5432/mcp
+      REDIS_URL: redis://redis:6379
+      QUEUE_NAME: mcp-tasks
+      QUEUE_CONCURRENCY: "5"
+      INTERNAL_SERVICE_SECRET: CHANGE_ME_AT_LEAST_32_BYTES
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+volumes:
+  postgres-data:
+  redis-data:

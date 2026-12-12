@@ -65,7 +65,11 @@ const mcpSchema = baseSchema.extend({
   UPLOAD_FILE_TTL_MS: positiveInteger.default(7200000),
   UPLOAD_CLEANUP_INTERVAL_MS: positiveInteger.default(600000),
   MCP_AUTH_ISSUER_URL: z.string().url().refine((value) => new URL(value).protocol === "https:", "必须使用 HTTPS").optional(),
-  MCP_AUTH_RESOURCE_URL: z.string().url().optional()
+  MCP_AUTH_RESOURCE_URL: z.string().url().optional(),
+  MCP_WEB_INTERNAL_URL: z.string().url().optional(),
+  INTERNAL_SERVICE_SECRET: z.string().min(32).optional(),
+  INTERNAL_SERVICE_AUDIENCE: z.string().trim().min(1).max(120).default("mcp-web-internal"),
+  MCP_SERVICE_ID: z.string().trim().min(1).max(80).default("mcp-server")
 }).superRefine((value, context) => {
   const hasIssuer = Boolean(value.MCP_AUTH_ISSUER_URL);
   const hasResource = Boolean(value.MCP_AUTH_RESOURCE_URL);
@@ -82,6 +86,23 @@ const mcpSchema = baseSchema.extend({
       path: ["MCP_AUTH_ISSUER_URL"],
       message: "生产环境必须启用 MCP OAuth Resource Server 认证"
     });
+  }
+  if (Boolean(value.MCP_WEB_INTERNAL_URL) !== Boolean(value.INTERNAL_SERVICE_SECRET)) {
+    context.addIssue({
+      code: "custom",
+      path: [value.MCP_WEB_INTERNAL_URL ? "INTERNAL_SERVICE_SECRET" : "MCP_WEB_INTERNAL_URL"],
+      message: "内部 API 模式必须同时配置 URL 与共享服务密钥"
+    });
+  }
+  if (value.MCP_WEB_INTERNAL_URL) {
+    const url = new URL(value.MCP_WEB_INTERNAL_URL);
+    if (url.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(url.hostname)) {
+      context.addIssue({
+        code: "custom",
+        path: ["MCP_WEB_INTERNAL_URL"],
+        message: "内部 API URL 必须使用 HTTPS（本机回环除外）"
+      });
+    }
   }
 });
 
@@ -118,6 +139,14 @@ export function parseMcpServerConfig(env: NodeJS.ProcessEnv = process.env, cwd =
         issuerUrl: new URL(value.MCP_AUTH_ISSUER_URL).toString(),
         resourceUrl: new URL(value.MCP_AUTH_RESOURCE_URL).toString(),
         requiredScopes: ["tools:read", "tools:call"] as const
+      }
+      : null,
+    internalApi: value.MCP_WEB_INTERNAL_URL && value.INTERNAL_SERVICE_SECRET
+      ? {
+        baseUrl: new URL(value.MCP_WEB_INTERNAL_URL).toString().replace(/\/$/, ""),
+        secret: value.INTERNAL_SERVICE_SECRET,
+        audience: value.INTERNAL_SERVICE_AUDIENCE,
+        serviceId: value.MCP_SERVICE_ID
       }
       : null,
     upload: {

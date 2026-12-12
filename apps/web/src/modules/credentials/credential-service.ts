@@ -1,21 +1,42 @@
 import { randomUUID } from "node:crypto";
-import type { TenantContext } from "@mcp/core";
+import { assertTenantContextActive, type TenantContext } from "@mcp/core";
 import {
   AuditLogRepository, BusinessConnectionRepository, ConnectionCredentialRepository,
-  type Database, TenantRepository, withTenantContext
+  type Database, type TenantRepository, withTenantContext
 } from "@mcp/database";
-import type { PlatformSession } from "../identity/identity-service.js";
-import { TenantAccessError, TenantService } from "../tenant/tenant-service.js";
-import { chooseCredential } from "./credential-resolver.js";
+import type { PlatformSession } from "../identity/identity-service";
+import { TenantAccessError, TenantService } from "../tenant/tenant-service";
+import { chooseCredential, CredentialResolutionError } from "./credential-resolver";
+import { buildCredentialAuthContext } from "./connector-credential-validator";
+import type { ConnectorAuthContext } from "@mcp/core";
 import {
   decryptCredential, encryptCredential, rewrapCredentialDataKey, type CredentialKeyContext,
   type KeyEncryptionPort
-} from "./credential-crypto.js";
+} from "./credential-crypto";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_SECRET_BYTES = 64 * 1024;
 
 export type CredentialScope = "personal" | "tenant_shared";
+
+/** 解密所需的凭证字段子集；密文只在受信任服务端模块内流转。 */
+interface SelectedCredential {
+  readonly connection: { readonly fallbackPolicy: string };
+  readonly credential: {
+    readonly tenantId: string;
+    readonly connectionId: string;
+    readonly id: string;
+    readonly credentialScope: string;
+    readonly ownerUserId: string | null;
+    readonly secretCiphertext: Buffer;
+    readonly secretNonce: Buffer;
+    readonly secretTag: Buffer;
+    readonly encryptedDek: Buffer;
+    readonly kmsKeyId: string;
+    readonly keyVersion: string;
+    readonly algorithmVersion: string;
+  };
+}
 
 export interface CredentialValidationPort {
   /** 必须通过 SEC-01 Connector 执行无副作用认证探测；不得记录或回显 secret。 */
@@ -211,17 +232,64 @@ export class CredentialService {
     requestId: string
   ): Promise<T> {
     const { actor } = await this.authorize(session, tenantId, requestId);
-    const selected = await this.repository(tenantId, async (credentials, connections) => {
+    const selected = await this.resolveCredentialRecord(tenantId, actor.userId, connectionId);
+    return this.useDecryptedCredential(selected, callback);
+  }
+
+  /**
+   * 统一工具执行使用的凭证解析入口。
+   *
+   * 调用方（ToolExecutionService）必须在调用前复核租户成员关系；本方法只依据
+   * 可信 TenantContext 中的 tenantId/userId 选择凭证，并把认证 Header 限制在
+   * 回调期间，避免明文进入 Tool 参数、模型上下文或审计日志。
+   */
+  async withResolvedCredentialForContext<T>(
+    context: TenantContext,
+    connectionId: string,
+    authType: string,
+    callback: (auth: ConnectorAuthContext, metadata: { credentialId: string; scope: CredentialScope }) => Promise<T>
+  ): Promise<T> {
+    if (!UUID.test(connectionId)) fail("VALIDATION_FAILED", 400);
+    assertTenantContextActive(context);
+    let selected: SelectedCredential;
+    try {
+      selected = await this.resolveCredentialRecord(context.tenantId, context.userId, connectionId);
+    } catch (error) {
+      if (error instanceof CredentialServiceError) throw new CredentialResolutionError(error.code);
+      throw error;
+    }
+    return this.useDecryptedCredential(selected, async (secret, metadata) => {
+      let auth: ConnectorAuthContext;
+      try {
+        auth = buildCredentialAuthContext(authType, secret);
+      } catch {
+        // 认证类型与凭证格式不匹配时 fail-closed，不泄漏凭证正文。
+        throw new CredentialResolutionError("CREDENTIAL_INVALID");
+      }
+      return callback(auth, metadata);
+    });
+  }
+
+  /** 按 user_first 策略选择当前用户可用的凭证记录；不在事务内解密或调用网络。 */
+  private resolveCredentialRecord(tenantId: string, userId: string, connectionId: string) {
+    return this.repository(tenantId, async (credentials, connections) => {
       const [connection] = await connections.getById(connectionId);
       if (!connection || connection.status !== "active") fail("CONNECTION_NOT_FOUND", 404);
-      const [personal] = await credentials.findLatestPersonal(connectionId, actor.userId);
+      const [personal] = await credentials.findLatestPersonal(connectionId, userId);
       if (personal?.status === "active") {
-        const binding = await credentials.hasActivePersonalBinding(connectionId, actor.userId, personal.id);
+        const binding = await credentials.hasActivePersonalBinding(connectionId, userId, personal.id);
         if (!binding.length) fail("PERSONAL_CREDENTIAL_UNAVAILABLE", 409);
       }
       const [shared] = await credentials.findActiveShared(connectionId);
       try {
-        return { connection, credential: chooseCredential(personal ? { ...personal, credentialScope: personal.credentialScope as CredentialScope } : null, shared ? { ...shared, credentialScope: shared.credentialScope as CredentialScope } : null, connection.fallbackPolicy as "user_only" | "user_then_tenant_shared") };
+        return {
+          connection,
+          credential: chooseCredential(
+            personal ? { ...personal, credentialScope: personal.credentialScope as CredentialScope } : null,
+            shared ? { ...shared, credentialScope: shared.credentialScope as CredentialScope } : null,
+            connection.fallbackPolicy as "user_only" | "user_then_tenant_shared"
+          )
+        };
       } catch (error) {
         if (error && typeof error === "object" && "code" in error && typeof error.code === "string") {
           fail(error.code, 409);
@@ -229,19 +297,30 @@ export class CredentialService {
         throw error;
       }
     });
+  }
+
+  /** 解密凭证并把明文限制在回调生命周期内；任何 KMS/解密错误均不回退。 */
+  private async useDecryptedCredential<T>(
+    selected: SelectedCredential,
+    callback: (secret: Buffer, metadata: { credentialId: string; scope: CredentialScope }) => Promise<T>
+  ): Promise<T> {
     const record = selected.credential;
     const context = keyContext({
-      tenantId, connectionId, credentialId: record.id,
+      tenantId: record.tenantId, connectionId: record.connectionId, credentialId: record.id,
       credentialScope: record.credentialScope as CredentialScope,
       ownerUserId: record.ownerUserId
     });
-    const encrypted = {
-      secretCiphertext: record.secretCiphertext, secretNonce: record.secretNonce,
-      secretTag: record.secretTag, encryptedDek: record.encryptedDek,
-      kmsKeyId: record.kmsKeyId, keyVersion: record.keyVersion,
-      algorithmVersion: record.algorithmVersion
-    };
-    const plaintext = await decryptCredential(encrypted, context, this.keyEncryption);
+    let plaintext: Buffer;
+    try {
+      plaintext = await decryptCredential({
+        secretCiphertext: record.secretCiphertext, secretNonce: record.secretNonce,
+        secretTag: record.secretTag, encryptedDek: record.encryptedDek,
+        kmsKeyId: record.kmsKeyId, keyVersion: record.keyVersion,
+        algorithmVersion: record.algorithmVersion
+      }, context, this.keyEncryption);
+    } catch {
+      throw new CredentialResolutionError("CREDENTIAL_UNAVAILABLE");
+    }
     try {
       return await callback(plaintext, {
         credentialId: record.id, scope: record.credentialScope as CredentialScope

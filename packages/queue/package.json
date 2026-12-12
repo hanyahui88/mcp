@@ -1,0 +1,20 @@
+{
+  "name": "@mcp/queue",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "BullMQ 队列 Port、Adapter 与生命周期封装",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "bullmq": "^5.0.0",
+    "ioredis": "^5.4.0"
+  }
+}
