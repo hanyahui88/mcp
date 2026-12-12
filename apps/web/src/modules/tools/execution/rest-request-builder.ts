@@ -142,7 +142,7 @@ function parseResponseMapping(value: unknown): ResponseMapping {
 }
 
 /** 与工具发现保持同一确认策略判定；风险高或显式 required 均需要用户确认。 */
-export function isConfirmationRequired(tool: Pick<ExecutableTool, "riskLevel" | "confirmationPolicy">): boolean {
+export function isConfirmationRequired(tool: { riskLevel: string; confirmationPolicy: unknown }): boolean {
   return parseConfirmationPolicy(tool.confirmationPolicy) || tool.riskLevel === "high";
 }
 
