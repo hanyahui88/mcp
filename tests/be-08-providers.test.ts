@@ -150,6 +150,45 @@ test("BE-08 zeroizes the BYOK Buffer even when a caller retains the Provider ins
   }
 });
 
+test("BE-08 zeroizes the same credential Buffer for Claude streaming adapters", async () => {
+  const headers: string[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => {
+    headers.push(new Headers(init?.headers).get("x-api-key") ?? "");
+    return new Response(JSON.stringify({
+      stop_reason: "end_turn",
+      content: [{ type: "text", text: "ok" }]
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  const reader: ProviderCredentialReader = {
+    withResolvedProviderCredentialForContext: async (_context, _configId, callback) => {
+      const secret = Buffer.from("claude-short-lived-key");
+      try {
+        return await callback(secret, {
+          credentialId: "credential-claude", scope: "personal",
+          config: runtimeConfig({ provider: "claude", baseUrl: "https://api.example.test" })
+        });
+      } finally {
+        secret.fill(0);
+      }
+    }
+  };
+  try {
+    const retainedProvider = await new ProviderRuntimeService(reader).withProvider(
+      context(), null, async (provider) => {
+        assert.equal(provider.providerName, "claude");
+        await provider.generate({ messages: [{ role: "user", content: "ping" }], tools: [] });
+        return provider;
+      }
+    );
+    assert.equal(headers[0], "claude-short-lived-key");
+    await retainedProvider.generate({ messages: [{ role: "user", content: "ping" }], tools: [] });
+    assert.equal(headers[1], "");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("BE-08 propagates credential resolution failures without falling back", async () => {
   const reader: ProviderCredentialReader = {
     withResolvedProviderCredentialForContext: async () => {
