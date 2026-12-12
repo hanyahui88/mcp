@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ToolExecutionService } from "../apps/web/src/modules/tools/execution/tool-execution-service.js";
-import type { ToolExecutionCandidate } from "../apps/web/src/modules/tools/execution/execution-types.js";
 import { validateToolArguments } from "../apps/web/src/modules/tools/execution/tool-argument-validator.js";
 import {
   buildRestRequest,
