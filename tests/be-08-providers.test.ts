@@ -150,11 +150,19 @@ test("BE-08 zeroizes the BYOK Buffer even when a caller retains the Provider ins
   }
 });
 
-test("BE-08 zeroizes the same credential Buffer for Claude streaming adapters", async () => {
+test("BE-08 zeroizes the same credential Buffer for retained Claude streaming adapters", async () => {
   const headers: string[] = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (_url, init) => {
     headers.push(new Headers(init?.headers).get("x-api-key") ?? "");
+    const request = JSON.parse(String(init?.body ?? "{}")) as { stream?: boolean };
+    if (request.stream) {
+      return new Response([
+        'event: message_start\\ndata: {"type":"message_start","message":{"id":"m1"}}\\n\\n',
+        'event: message_delta\\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}\\n\\n',
+        'event: message_stop\\ndata: {"type":"message_stop"}\\n\\n'
+      ].join(""), { status: 200, headers: { "Content-Type": "text/event-stream" } });
+    }
     return new Response(JSON.stringify({
       stop_reason: "end_turn",
       content: [{ type: "text", text: "ok" }]
@@ -177,7 +185,11 @@ test("BE-08 zeroizes the same credential Buffer for Claude streaming adapters", 
     const retainedProvider = await new ProviderRuntimeService(reader).withProvider(
       context(), null, async (provider) => {
         assert.equal(provider.providerName, "claude");
-        await provider.generate({ messages: [{ role: "user", content: "ping" }], tools: [] });
+        await provider.stream({
+          messages: [{ role: "user", content: "ping" }],
+          tools: [],
+          onEvent: () => undefined
+        });
         return provider;
       }
     );
