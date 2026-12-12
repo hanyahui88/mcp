@@ -30,6 +30,7 @@
 8. 异步写操作以 Task ID 作为稳定 Idempotency-Key；未声明幂等策略的写工具拒绝进入异步执行，避免不确定结果自动重试造成重复副作用。
 9. Outbox 达到最大投递次数时进入 dead；Worker 使用普通 RLS 数据库连接，将仍处于 queued 的对应 Task 标记为 failed，避免任务永久停留在 queued。
 10. Worker 未注册特定 toolId 处理器时使用默认 SaaS Tool Processor；显式缺少默认处理器时明确失败，不静默丢弃。
+11. Task Attempt 使用 `heartbeat_at` 维护执行租约；BullMQ stalled job 重新投递后，Worker 在 Task/Attempt 行锁下恢复过期 Attempt 并创建下一次尝试。成功/失败写回必须验证 Attempt 仍为 running，旧 Worker 的迟到结果不得覆盖新 Attempt。
 
 ## 4. 数据库权限边界
 
@@ -43,7 +44,7 @@
 - 正面：Task/Outbox/Queue 之间的投递窗口可恢复；重复 jobId 可安全重投；任务执行经过统一授权、凭证、确认和审计边界。
 - 负面：多一次 Outbox 分发；业务数据库与队列状态不在同一事务中。
 - running 任务的协作取消尚未实现；已在执行的上游请求不保证即时中断。
-- Worker 进程在任务执行中异常退出后，Task attempt 的自动租约恢复尚未实现；需作为后续可靠性增强项，生产运行需监控长时间 running 任务。
+- Task Attempt 依赖 BullMQ stalled-job 检测触发重新投递；若 Redis 长时间不可用或 Job 超过 BullMQ stalled 重投上限，仍需监控队列和长时间 running 任务。运行中任务的协作取消尚未实现。
 - 真实 Redis ACL/TLS、多实例 Worker、Web 内部 HTTPS 路由和专用 Outbox 登录角色仍需目标环境验收。
 
 ## 6. 实施状态
@@ -64,7 +65,7 @@
 - [x] Worker 内部服务身份和 ToolExecutionService 转发契约测试。
 - [x] CI Redis 7 真实队列集成：两个 BullMQ Worker Consumer 实例、稳定 Job ID 去重、重复投递只执行一次及关闭。\n- [ ] 生产 Redis ACL/TLS 与多机多实例部署验证。
 - [ ] 生产专用 Outbox 登录角色和真实 Redis/HTTPS 联调。
-- [ ] Task attempt 自动租约恢复。
+- [x] Task Attempt 心跳、过期租约恢复、重试上限及旧 Worker 迟到结果保护（PostgreSQL 集成测试）。
 
 ## 7. 相关文档
 

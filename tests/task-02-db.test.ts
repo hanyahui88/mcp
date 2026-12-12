@@ -113,6 +113,94 @@ test("TASK-02 consumes tasks idempotently and retries only retryable failures", 
     await consumer.handle(job(tenantId, retryTaskId));
     assert.equal((await taskStatus(connection.db, tenantId, retryTaskId)), "succeeded");
 
+    // 模拟 Worker 崩溃：过期心跳在 stalled job 重投后恢复为下一次 attempt。
+    const crashedTask = await insertTask(connection.db, { tenantId, userId, toolId, toolVersionId });
+    await withTenantContext(connection.db, tenantId, (tx) =>
+      new TaskRepository(tx, tenantId).claimForExecution(
+        crashedTask, "worker-crashed", new Date(nowMs), new Date(nowMs - 45_000), 3
+      ));
+    nowMs += 60_000;
+    const recoveredConsumer = new TaskConsumer({
+      database: connection.db,
+      processors: new Map([[toolId, { execute: async () => ({ recovered: true }) }]]),
+      workerId: "worker-recovery",
+      maxAttempts: 3,
+      leaseMs: 45_000,
+      heartbeatIntervalMs: 10_000,
+      now: () => new Date(nowMs),
+      onError: () => undefined
+    });
+    await recoveredConsumer.handle(job(tenantId, crashedTask));
+    const recoveredAttempts = await withTenantContext(connection.db, tenantId, (tx) =>
+      new TaskRepository(tx, tenantId).listAttempts(crashedTask));
+    assert.equal(recoveredAttempts.length, 2);
+    assert.equal(recoveredAttempts[1]?.status, "failed");
+    assert.equal(recoveredAttempts[1]?.errorCode, "TASK_WORKER_LEASE_EXPIRED");
+    assert.equal(recoveredAttempts[0]?.status, "succeeded");
+    assert.equal((await taskStatus(connection.db, tenantId, crashedTask)), "succeeded");
+
+    // 旧 Worker 即使在租约被回收后才返回，也不能覆盖新 attempt 的成功结果。
+    const staleTask = await insertTask(connection.db, { tenantId, userId, toolId, toolVersionId });
+    let releaseStale!: (value: unknown) => void;
+    let markStaleStarted!: () => void;
+    const staleStarted = new Promise<void>((resolve) => { markStaleStarted = resolve; });
+    const staleResult = new Promise<unknown>((resolve) => { releaseStale = resolve; });
+    const staleConsumer = new TaskConsumer({
+      database: connection.db,
+      processors: new Map([[toolId, { execute: async () => { markStaleStarted(); return staleResult; } }]]),
+      workerId: "worker-stale",
+      leaseMs: 45_000,
+      heartbeatIntervalMs: 10_000,
+      now: () => new Date(nowMs),
+      onError: () => undefined
+    });
+    const staleRun = staleConsumer.handle(job(tenantId, staleTask));
+    await staleStarted;
+    await connection.db.execute(sql`update task_attempts
+      set heartbeat_at = now() - interval '2 minutes'
+      where task_id = ${staleTask} and status = 'running'`);
+    const recoveryConsumer = new TaskConsumer({
+      database: connection.db,
+      processors: new Map([[toolId, { execute: async () => ({ worker: "recovery" }) }]]),
+      workerId: "worker-recovery-2",
+      leaseMs: 45_000,
+      heartbeatIntervalMs: 10_000,
+      now: () => new Date(nowMs),
+      onError: () => undefined
+    });
+    await recoveryConsumer.handle(job(tenantId, staleTask));
+    releaseStale({ worker: "stale" });
+    await staleRun;
+    const [staleTaskRow] = await withTenantContext(connection.db, tenantId, (tx) =>
+      new TaskRepository(tx, tenantId).getById(staleTask));
+    assert.deepEqual(staleTaskRow?.output, { worker: "recovery" });
+    const staleAttempts = await withTenantContext(connection.db, tenantId, (tx) =>
+      new TaskRepository(tx, tenantId).listAttempts(staleTask));
+    assert.deepEqual(staleAttempts.map((item) => item.status), ["succeeded", "failed"]);
+
+    // 达到最大执行次数的崩溃任务进入 failed，不再无限重投。
+    const exhaustedTask = await insertTask(connection.db, { tenantId, userId, toolId, toolVersionId });
+    await withTenantContext(connection.db, tenantId, (tx) =>
+      new TaskRepository(tx, tenantId).claimForExecution(
+        exhaustedTask, "worker-crashed-final", new Date(nowMs), new Date(nowMs - 45_000), 1
+      ));
+    nowMs += 60_000;
+    const exhaustedConsumer = new TaskConsumer({
+      database: connection.db,
+      processors: new Map([[toolId, { execute: async () => { assert.fail("exhausted task must not execute"); } }]]),
+      workerId: "worker-recovery-final",
+      maxAttempts: 1,
+      leaseMs: 45_000,
+      heartbeatIntervalMs: 10_000,
+      now: () => new Date(nowMs),
+      onError: () => undefined
+    });
+    await exhaustedConsumer.handle(job(tenantId, exhaustedTask));
+    assert.equal((await taskStatus(connection.db, tenantId, exhaustedTask)), "failed");
+    const exhaustedAttempts = await withTenantContext(connection.db, tenantId, (tx) =>
+      new TaskRepository(tx, tenantId).listAttempts(exhaustedTask));
+    assert.equal(exhaustedAttempts[0]?.errorCode, "TASK_WORKER_LEASE_EXPIRED");
+
     // 伪造租户提示不能读取/执行其他租户任务。
     const before = executed.length;
     await consumer.handle(job(otherTenantId, retryTaskId));

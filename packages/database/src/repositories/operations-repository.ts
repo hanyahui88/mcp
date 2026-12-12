@@ -46,33 +46,130 @@ export class TaskRepository {
    * 原子认领任务：行锁 + 条件更新保证同一任务同一时刻只有一个 Worker 执行。
    * 认领和尝试记录在同一事务内完成，重复消费不会产生两个 running 尝试。
    */
-  async claimForExecution(id: string, workerId: string) {
-    const [task] = await this.tx.select().from(tasks).where(and(
+  /**
+   * Atomic claim with stale-attempt recovery.
+   */
+  async claimForExecution(
+    id: string,
+    workerId: string,
+    now = new Date(),
+    staleBefore = new Date(now.getTime() - 45_000),
+    maxAttempts = 5
+  ) {
+    let [task] = await this.tx.select().from(tasks).where(and(
       eq(tasks.id, id), eq(tasks.tenantId, this.tenantId)
     )).for("update").limit(1);
     if (!task) return null;
+    if (task.status === "running") {
+      const [activeAttempt] = await this.tx.select().from(taskAttempts).where(and(
+        eq(taskAttempts.taskId, id), eq(taskAttempts.tenantId, this.tenantId),
+        eq(taskAttempts.status, "running")
+      )).orderBy(desc(taskAttempts.attemptNumber)).for("update").limit(1);
+      if (!activeAttempt) return { task, attempt: null, claimed: false } as const;
+      const lastHeartbeat = activeAttempt.heartbeatAt ?? activeAttempt.startedAt;
+      if (lastHeartbeat > staleBefore) return { task, attempt: null, claimed: false } as const;
+      await this.tx.update(taskAttempts).set({
+        status: "failed", finishedAt: now, heartbeatAt: now,
+        errorCode: "TASK_WORKER_LEASE_EXPIRED", errorMessage: "Worker execution lease expired"
+      }).where(and(eq(taskAttempts.id, activeAttempt.id), eq(taskAttempts.tenantId, this.tenantId),
+        eq(taskAttempts.status, "running")));
+      if (activeAttempt.attemptNumber >= maxAttempts) {
+        const [failed] = await this.tx.update(tasks).set({
+          status: "failed", errorCode: "TASK_ATTEMPTS_EXHAUSTED",
+          errorMessage: "任务执行次数已达上限", completedAt: now, updatedAt: now
+        }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId),
+          eq(tasks.status, "running"))).returning();
+        return { task: failed ?? task, attempt: null, claimed: false } as const;
+      }
+      const [queued] = await this.tx.update(tasks).set({
+        status: "queued", scheduledAt: now, startedAt: null, updatedAt: now
+      }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId),
+        eq(tasks.status, "running"))).returning();
+      if (!queued) return { task, attempt: null, claimed: false } as const;
+      task = queued;
+    }
     if (task.status !== "queued") return { task, attempt: null, claimed: false } as const;
     const [latest] = await this.tx.select({ attemptNumber: taskAttempts.attemptNumber }).from(taskAttempts)
       .where(and(eq(taskAttempts.taskId, id), eq(taskAttempts.tenantId, this.tenantId)))
       .orderBy(desc(taskAttempts.attemptNumber)).limit(1);
-    const now = new Date();
     const [updated] = await this.tx.update(tasks).set({
       status: "running", startedAt: now, updatedAt: now
     }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "queued"))).returning();
     if (!updated) return { task, attempt: null, claimed: false } as const;
     const [attempt] = await this.tx.insert(taskAttempts).values({
       tenantId: this.tenantId, taskId: id, attemptNumber: (latest?.attemptNumber ?? 0) + 1,
-      workerId, status: "running", startedAt: now
+      workerId, status: "running", startedAt: now, heartbeatAt: now
     }).returning();
     return { task: updated, attempt: attempt ?? null, claimed: true } as const;
   }
 
-  /** 成功完成；只允许从 running 迁移，避免取消后被覆盖。 */
-  complete(id: string, output: unknown) {
+  heartbeatAttempt(id: string, now = new Date()) {
+    return this.tx.update(taskAttempts).set({ heartbeatAt: now })
+      .where(and(eq(taskAttempts.id, id), eq(taskAttempts.tenantId, this.tenantId),
+        eq(taskAttempts.status, "running"))).returning({ id: taskAttempts.id });
+  }
+
+  async completeAttempt(taskId: string, attemptId: string, output: unknown) {
+    const [task] = await this.tx.select().from(tasks).where(and(
+      eq(tasks.id, taskId), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "running")
+    )).for("update").limit(1);
+    if (!task) return [];
+    const [attempt] = await this.tx.select({ id: taskAttempts.id }).from(taskAttempts).where(and(
+      eq(taskAttempts.id, attemptId), eq(taskAttempts.taskId, taskId),
+      eq(taskAttempts.tenantId, this.tenantId), eq(taskAttempts.status, "running")
+    )).for("update").limit(1);
+    if (!attempt) return [];
     const now = new Date();
-    return this.tx.update(tasks).set({
+    const [completed] = await this.tx.update(tasks).set({
       status: "succeeded", output, completedAt: now, updatedAt: now, errorCode: null, errorMessage: null
-    }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "running"))).returning();
+    }).where(and(eq(tasks.id, taskId), eq(tasks.tenantId, this.tenantId),
+      eq(tasks.status, "running"))).returning();
+    if (!completed) return [];
+    await this.tx.update(taskAttempts).set({
+      status: "succeeded", finishedAt: now, heartbeatAt: now, errorCode: null, errorMessage: null
+    }).where(and(eq(taskAttempts.id, attemptId), eq(taskAttempts.tenantId, this.tenantId),
+      eq(taskAttempts.status, "running")));
+    return [completed];
+  }
+
+  async failAttempt(
+    taskId: string,
+    attemptId: string,
+    error: { code: string; message: string },
+    retryAt?: Date
+  ): Promise<boolean> {
+    const [task] = await this.tx.select().from(tasks).where(and(
+      eq(tasks.id, taskId), eq(tasks.tenantId, this.tenantId), eq(tasks.status, "running")
+    )).for("update").limit(1);
+    if (!task) return false;
+    const [attempt] = await this.tx.select({ id: taskAttempts.id }).from(taskAttempts).where(and(
+      eq(taskAttempts.id, attemptId), eq(taskAttempts.taskId, taskId),
+      eq(taskAttempts.tenantId, this.tenantId), eq(taskAttempts.status, "running")
+    )).for("update").limit(1);
+    if (!attempt) return false;
+    const now = new Date();
+    await this.tx.update(taskAttempts).set({
+      status: "failed", finishedAt: now, heartbeatAt: now,
+      errorCode: error.code, errorMessage: error.message
+    }).where(and(eq(taskAttempts.id, attemptId), eq(taskAttempts.tenantId, this.tenantId),
+      eq(taskAttempts.status, "running")));
+    if (retryAt) {
+      await this.tx.update(tasks).set({
+        status: "queued", scheduledAt: retryAt, startedAt: null, updatedAt: now
+      }).where(and(eq(tasks.id, taskId), eq(tasks.tenantId, this.tenantId),
+        eq(tasks.status, "running")));
+      await new OutboxRepository(this.tx, this.tenantId).enqueue({
+        aggregateType: "task", aggregateId: taskId, eventType: "task.queued",
+        payload: { taskId }, availableAt: retryAt
+      });
+    } else {
+      await this.tx.update(tasks).set({
+        status: "failed", errorCode: error.code, errorMessage: error.message,
+        completedAt: now, updatedAt: now
+      }).where(and(eq(tasks.id, taskId), eq(tasks.tenantId, this.tenantId),
+        eq(tasks.status, "running")));
+    }
+    return true;
   }
 
   /** Outbox 投递进入死信时，终结尚未被 Worker 认领的 queued 任务。 */

@@ -38,6 +38,7 @@ export const taskAttempts = pgTable("task_attempts", {
   workerId: varchar("worker_id", { length: 160 }),
   status: varchar("status", { length: 24 }).notNull().default("running"),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }),
   finishedAt: timestamp("finished_at", { withTimezone: true }),
   errorCode: varchar("error_code", { length: 80 }),
   errorMessage: text("error_message"),
@@ -45,6 +46,7 @@ export const taskAttempts = pgTable("task_attempts", {
 }, (t) => [
   uniqueIndex("task_attempts_tenant_task_number_uidx").on(t.tenantId, t.taskId, t.attemptNumber),
   index("task_attempts_tenant_task_started_idx").on(t.tenantId, t.taskId, t.startedAt),
+  index("task_attempts_running_lease_idx").on(t.status, t.heartbeatAt),
   check("task_attempts_number_check", sql`${t.attemptNumber} > 0`),
   check("task_attempts_status_check", sql`${t.status} in ('running','succeeded','failed','cancelled')`),
   check("task_attempts_finish_check", sql`${t.status} = 'running' or ${t.finishedAt} is not null`)
