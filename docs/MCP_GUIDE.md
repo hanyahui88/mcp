@@ -111,6 +111,9 @@ bun audit
 - 业务 Token 和 Provider Key 由 Web/Worker 凭证模块管理。生产凭证使用 OpenBao Transit 包装 DEK；OpenBao Token 只注入可信 Web/Worker，绝不能注入 MCP Server。
 - Tool Registry 的发现权限不等于执行权限；工具执行时仍须经过统一 ToolExecutionService 的授权、参数校验、凭证解析、Connector 和审计流程。
 - MCP Server 不得绕过私有内部 API 边界直接读取 SaaS 数据库或凭证。
+- Worker 启动必须配置 `REDIS_URL`（支持 `redis://` 和 `rediss://`）、`WEB_INTERNAL_URL`、至少 32 字节的 `INTERNAL_SERVICE_SECRET`、普通 RLS `DATABASE_URL` 和独立 `OUTBOX_DATABASE_URL`；后者必须使用 `deploy/postgres/worker-outbox-role.sql` 创建的最小权限账号。不得复用 Web/Worker 普通数据库账号作为 Outbox 全租户扫描账号。
+- Outbox PostgreSQL 记录是任务投递权威；Redis/BullMQ 只负责调度。队列消息仅携带 taskId 与非可信 tenantId 查询提示，Worker 必须回查 PostgreSQL 并由 Web 再次校验任务、成员、工具版本和幂等策略。
+- Worker 可通过 `QUEUE_NAME`、`QUEUE_CONCURRENCY`、`OUTBOX_POLL_INTERVAL_MS`、`OUTBOX_BATCH_SIZE` 和 `OUTBOX_LEASE_MS` 调整运行参数。生产 Redis 应启用 ACL、TLS、持久化和网络白名单；不得将 Redis 凭证提交到仓库。
 
 具体实现状态、未完成集成和生产部署门禁，以 [开发任务计划](./DEVELOPMENT-PLAN.md) 为准。
 

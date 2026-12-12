@@ -53,7 +53,7 @@
 | I-001 | TaskService/幂等/Outbox/Dispatcher 基础 | 已完成 |
 | I-002 | Queue Port、BullMQ/InMemory Adapter、Worker 生命周期 | 已完成 |
 | I-003 | TaskConsumer 可信上下文、原子认领、重试与死信 | 已完成 |
-| I-004 | Worker Outbox 周期扫描、租约恢复与 BullMQ 发布 | 代码已实现，待真实 Redis 验证 |
+| I-004 | Worker Outbox 周期扫描、租约恢复与 BullMQ 发布 | 代码及 CI Redis 7 集成验证完成；待生产 Redis ACL/TLS 与多机部署验收 |
 | I-005 | Worker 默认 Tool Processor → Web ToolExecutionService | 代码已实现，待真实业务连接验收 |
 | I-006 | 专用 Outbox DB 登录与列级权限 | 已提供 SQL，待目标数据库管理员执行 |
 
@@ -62,7 +62,7 @@
 - [x] 消费者成功/重试/伪造租户数据库集成测试。
 - [x] Outbox 租约过期恢复、重复 jobId 与跨租户待投递发现测试。
 - [x] Worker 内部服务身份和 ToolExecutionService 转发契约测试。
-- [ ] Redis 真实队列与多实例部署验证。
+- [x] CI Redis 7 真实队列集成：两个 BullMQ Worker Consumer 实例、稳定 Job ID 去重、重复投递只执行一次及关闭。\n- [ ] 生产 Redis ACL/TLS 与多机多实例部署验证。
 - [ ] 生产专用 Outbox 登录角色和真实 Redis/HTTPS 联调。
 - [ ] Task attempt 自动租约恢复。
 
