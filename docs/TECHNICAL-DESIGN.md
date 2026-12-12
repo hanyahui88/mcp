@@ -289,16 +289,17 @@ MCP Server 不访问数据库、Redis、KMS 或业务凭证。Runtime 不通过 
 
 - PostgreSQL 是任务状态唯一权威；创建任务、幂等记录和 Outbox 事件在同一事务提交。
 - 幂等摘要绑定租户/操作/工具/输入/时间字段；相同键不同摘要返回 `IDEMPOTENCY_CONFLICT`。
-- Outbox Dispatcher 逐事件条件认领，投递成功标记 published，失败指数退避并最终进入 dead。
-- Worker 使用 `claimForExecution` 行锁 + 条件更新原子认领，重复消息被安全忽略。
+- Outbox Dispatcher 逐事件条件认领，投递成功标记 published，失败指数退避并最终进入 dead；专用 Dispatcher 仅读取路由和投递所需元数据，不读取业务命令或凭证。
+- Worker 使用 `claimForExecution` 行锁 + 条件更新原子认领，重复消息被安全忽略；任务、幂等记录和 Outbox 事件仍由 PostgreSQL 事务保证一致性。
 - 详见 `docs/ADR/ADR-013-task-outbox-and-queue-boundaries.md`。
 
 ### 7.7 BullMQ Worker 运行框架（TASK-02）
 
 - `packages/queue` 只暴露 QueuePublisher/QueueConsumer Port；BullMQ 是调度投递实现，不承载业务状态。
-- Worker 从消息的 `tenantId` 提示进入 RLS 上下文读取任务行，再以任务记录的 `createdBy/tenantId` 重建可信 TenantContext；消息 tenantId 不作为身份来源。
-- 可重试失败写回 queued + Outbox，由 Outbox 重新投递；达到上限进入 failed。
-- Worker 支持 SIGTERM/SIGINT 优雅关闭；未注册处理器明确失败，不静默丢弃。
+- BullMQ 消息只携带任务路由所需标识；Worker 进入 RLS 上下文读取任务行，再以数据库任务记录的 `createdBy/tenantId` 重建可信 TenantContext，消息中的 tenantId 不作为身份来源。
+- Worker 使用 Task Attempt 租约、心跳和尝试代次保护并发执行；可安全证明尚未触达上游的过期尝试可重新排队，已越过上游执行边界且结果不确定的尝试不得自动重放；旧 Worker 的迟到结果不能覆盖新尝试。
+- 可重试失败写回 queued + Outbox，由 Outbox 重新投递；达到上限进入 failed。Worker 支持 SIGTERM/SIGINT 优雅关闭；未注册处理器明确失败，不静默丢弃。
+- 生产环境 Worker Redis 配置必须使用 `rediss://` 并启用密码/ACL 认证；应用启动校验不替代 Redis 服务端 ACL、证书和网络白名单验收。
 
 ### 7.8 对象存储与迁移（OBJ-01/02）
 
@@ -457,7 +458,7 @@ Next.js 路由：`GET /api/auth/login`、`GET /api/auth/callback`、`GET /api/au
 - 每请求超时默认 10 秒；请求体/响应体默认各 1 MiB、最大配置 10 MiB；全局并发默认 20、等待队列默认 100；租户默认 120 次/分钟。
 - 不读取代理环境变量、不自动代理、不自动重试；写请求遇到重定向直接拒绝。响应 Header 仅返回白名单字段，Cookie 等敏感响应头不回传。
 
-限流和并发当前是单进程保护；多实例全局限流必须在 Redis Adapter 接入后才能验收。Connector Port 与实现已建立，但业务请求是否全部经过该 Port，须在 BE-04/BE-07 接入时继续验证；未完成接入前不得宣称全链路 SSRF 防护已经完成。
+限流和并发当前是单进程保护，多实例全局限流仍需后续 Redis 共享实现与验收。BE-04 连接测试及 BE-07 REST Tool 执行路径已接入 Connector；OpenAPI URL 拉取也通过 Connector 执行 SSRF 校验。仍须持续核对新增 Adapter/业务出站请求是否统一经过该 Port；不得将单进程限流描述为多实例全局保护。
 
 ## 11. 日志与可观测性
 
