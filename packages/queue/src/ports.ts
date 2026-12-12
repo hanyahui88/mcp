@@ -42,6 +42,12 @@ export function parseQueueConfig(env: NodeJS.ProcessEnv = process.env): {
   let parsed: URL;
   try { parsed = new URL(redisUrl); } catch { throw new Error("REDIS_URL 不合法"); }
   if (!["redis:", "rediss:"].includes(parsed.protocol)) throw new Error("REDIS_URL 必须使用 redis:// 或 rediss://");
+  if (env.NODE_ENV === "production" && parsed.protocol !== "rediss:") {
+    throw new Error("生产环境 REDIS_URL 必须使用 rediss://（TLS）");
+  }
+  if (env.NODE_ENV === "production" && !parsed.password) {
+    throw new Error("生产环境 REDIS_URL 必须配置 Redis ACL 密码");
+  }
   const queueName = env.QUEUE_NAME?.trim() || "mcp-tasks";
   if (!/^[a-zA-Z0-9:_-]{1,80}$/.test(queueName)) throw new Error("QUEUE_NAME 不合法");
   const concurrency = Number(env.QUEUE_CONCURRENCY ?? "5");

@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { test } from "node:test";
 import { createDatabase, runMigrations, sql } from "../packages/database/src/index.js";
 import { McpAuthorizationService } from "../apps/web/src/modules/authorization/mcp-authorization-service.js";
+import { assertMcpAuthorization } from "../apps/web/src/server/internal-api.js";
 
 const databaseUrl = process.env.DATABASE_URL_TEST;
 
@@ -68,7 +69,27 @@ test("SEC lists tenant OAuth authorizations by role and revokes them immediately
     const service = new McpAuthorizationService(connection.db);
     const owner = session(ownerId);
     const member = session(memberId);
+    const memberClaims = {
+      iss: "mcp-server",
+      aud: "mcp-web-internal",
+      serviceId: "mcp-server",
+      tenantId,
+      userId: memberId,
+      issuer: "https://auth.example.test/",
+      subject: `auth0|${memberId}`,
+      clientId: "auth0-test-client",
+      authorizationId: memberAuthorizationId,
+      scopes: ["tools:read"],
+      requestId: "oauth-revocation-introspection-test",
+      method: "POST",
+      path: "/internal/v1/mcp/authorization/introspect",
+      bodySha256: "a".repeat(64),
+      iat: Math.floor(Date.now() / 1000),
+      exp: Math.floor(Date.now() / 1000) + 60,
+      jti: randomUUID()
+    };
 
+    await assertMcpAuthorization(connection.db, memberClaims, "tools:read");
     assert.equal((await service.list(owner, tenantId)).length, 3);
     assert.equal((await service.list(member, tenantId)).length, 2);
 
@@ -81,6 +102,11 @@ test("SEC lists tenant OAuth authorizations by role and revokes them immediately
     const selfRevoked = await service.revoke(member, tenantId, memberAuthorizationId, "oauth-self-revoke");
     assert.equal(selfRevoked.active, false);
     assert.ok(selfRevoked.revokedAt instanceof Date);
+    await assert.rejects(
+      assertMcpAuthorization(connection.db, memberClaims, "tools:read"),
+      (error: unknown) => error instanceof Error && "code" in error &&
+        error.code === "AUTHORIZATION_REVOKED"
+    );
 
     const ownerRevoked = await service.revoke(owner, tenantId, secondMemberAuthorizationId, "oauth-owner-revoke");
     assert.equal(ownerRevoked.active, false);

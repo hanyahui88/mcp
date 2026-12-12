@@ -5,7 +5,7 @@ import {
   InternalServiceAuthenticator,
   type InternalReplayProtectionStore
 } from "../packages/contracts/src/internal-service-auth.js";
-import { RedisInternalReplayStore } from "../apps/web/src/server/redis-replay-store.js";
+import { RedisInternalReplayStore, validateInternalReplayRedisUrl } from "../apps/web/src/server/redis-replay-store.js";
 
 const secret = "redis-replay-test-secret-at-least-32-bytes";
 const tenantId = "00000000-0000-4000-8000-000000000001";
@@ -39,6 +39,27 @@ class SharedRedisFake {
     return "OK";
   }
 }
+
+test("SEC production replay Redis requires TLS and password authentication", () => {
+  assert.equal(
+    validateInternalReplayRedisUrl("rediss://default:secret@redis.example.test:6379", "production"),
+    "rediss://default:secret@redis.example.test:6379"
+  );
+  assert.throws(
+    () => validateInternalReplayRedisUrl("redis://default:secret@redis.example.test:6379", "production"),
+    (error: unknown) => error instanceof InternalServiceAuthError &&
+      error.code === "INTERNAL_REPLAY_REDIS_TLS_REQUIRED"
+  );
+  assert.throws(
+    () => validateInternalReplayRedisUrl("rediss://redis.example.test:6379", "production"),
+    (error: unknown) => error instanceof InternalServiceAuthError &&
+      error.code === "INTERNAL_REPLAY_REDIS_AUTH_REQUIRED"
+  );
+  assert.equal(
+    validateInternalReplayRedisUrl("redis://127.0.0.1:6379", "development"),
+    "redis://127.0.0.1:6379"
+  );
+});
 
 test("SEC replay protection shares one-time jti consumption across Web instances", async () => {
   const redis = new SharedRedisFake();

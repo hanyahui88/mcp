@@ -116,7 +116,7 @@ bun audit
 - 业务 Token 和 Provider Key 由 Web/Worker 凭证模块管理。生产凭证使用 OpenBao Transit 包装 DEK；OpenBao Token 只注入可信 Web/Worker，绝不能注入 MCP Server。
 - Tool Registry 的发现权限不等于执行权限；工具执行时仍须经过统一 ToolExecutionService 的授权、参数校验、凭证解析、Connector 和审计流程。
 - MCP Server 不得绕过私有内部 API 边界直接读取 SaaS 数据库或凭证。
-- Worker 启动必须配置 `REDIS_URL`（支持 `redis://` 和 `rediss://`）、`WEB_INTERNAL_URL`、至少 32 字节的 `INTERNAL_SERVICE_SECRET`、普通 RLS `DATABASE_URL` 和独立 `OUTBOX_DATABASE_URL`；后者必须使用 `deploy/postgres/worker-outbox-role.sql` 创建的最小权限账号。不得复用 Web/Worker 普通数据库账号作为 Outbox 全租户扫描账号。
+- Worker 启动必须配置 `REDIS_URL`、`WEB_INTERNAL_URL`、至少 32 字节的 `INTERNAL_SERVICE_SECRET`、普通 RLS `DATABASE_URL` 和独立 `OUTBOX_DATABASE_URL`；后者必须使用 `deploy/postgres/worker-outbox-role.sql` 创建的最小权限账号。生产环境 `REDIS_URL` 必须使用 `rediss://` 且包含 Redis ACL 密码；Web 内部防重放 Redis 与 Worker BullMQ 队列均在启动时拒绝明文或未认证的生产 Redis URL。不得复用 Web/Worker 普通数据库账号作为 Outbox 全租户扫描账号。
 - Outbox PostgreSQL 记录是任务投递权威；Redis/BullMQ 只负责调度。队列消息仅携带 taskId 与非可信 tenantId 查询提示，Worker 必须回查 PostgreSQL 并由 Web 再次校验任务、成员、工具版本和幂等策略。
 - Worker 可通过 `QUEUE_NAME`、`QUEUE_CONCURRENCY`、`OUTBOX_POLL_INTERVAL_MS`、`OUTBOX_BATCH_SIZE` 和 `OUTBOX_LEASE_MS` 调整运行参数；Task Attempt 默认每 10 秒续租、45 秒过期，BullMQ stalled job 重新投递后由 PostgreSQL 原子接管过期 Attempt。旧 Worker 的迟到成功/失败结果不会覆盖当前 Attempt。可通过 `TASK_ATTEMPT_LEASE_MS` 和 `TASK_ATTEMPT_HEARTBEAT_MS` 调整租约与心跳，心跳间隔必须小于租约的一半。生产 Redis 应启用 ACL、TLS、持久化和网络白名单；不得将 Redis 凭证提交到仓库。
 - SaaS 高风险工具会在 Tool List 中标记 `requiresConfirmation`。MCP Server 必须通过 MCP Elicitation 请求用户明确确认，用户拒绝、未勾选或客户端不支持 Elicitation 时不得执行。确认记录由 Web 签发，5 分钟过期，只绑定当前 tenant/user/tool/version/参数 SHA-256 摘要，执行时在 PostgreSQL 中原子消费；数据库不保存原始业务参数。
