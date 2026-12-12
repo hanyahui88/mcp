@@ -23,7 +23,7 @@
 1. 创建任务时在同一 PostgreSQL 事务写 Task、幂等记录和 `task.queued` Outbox 事件。
 2. `TaskService` 用规范化 JSON 的 SHA-256 作为请求摘要；相同键不同摘要返回 `IDEMPOTENCY_CONFLICT`。
 3. `TaskRepository.claimForExecution` 使用行锁和条件更新原子认领，并创建 attempt。
-4. Worker Outbox Dispatcher 周期扫描待投递事件，按租约原子认领；过期的 processing 事件可被其他实例重新认领。
+4. Worker Outbox Dispatcher 周期扫描待投递事件，按租约原子认领；每次认领递增尝试计数，过期的 processing 事件可被其他实例重新认领，重复崩溃最终进入死信。
 5. `task.queued` 转为 BullMQ `task.execute`，BullMQ Job ID 固定为 Outbox Event ID；发布成功后才确认 Outbox。
 6. Worker 只把消息 `tenantId` 当作 RLS 查询提示，读取任务行后验证归属、状态和创建者，并以任务记录重建 `TenantContext`。
 7. 默认 Tool Processor 只向 Web 内部接口提交 `taskId`。Web 重新读取 Task、Tool、发布版本和输入，再调用统一 `ToolExecutionService`；Worker 不复制凭证、授权和 Connector 执行逻辑。

@@ -92,6 +92,11 @@ export class OutboxDispatcher {
           stats.skipped += 1;
           continue;
         }
+        // 租约过期后再次认领也计入尝试次数；反复崩溃不能绕过死信上限。
+        if (event.attempts >= this.maxAttempts) {
+          await this.markDeadOrRetry(event, "outbox dispatch retry limit reached", stats);
+          continue;
+        }
         if (event.eventType === "task.cancelled") {
           await this.repository.markPublished(event.id, tenantId, now);
           stats.published += 1;
