@@ -141,9 +141,12 @@ test("BE-08 zeroizes the BYOK Buffer even when a caller retains the Provider ins
     });
 
     assert.equal(authorizationHeaders[0], "Bearer short-lived-key");
-    await retainedProvider.generate({ messages: [{ role: "user", content: "ping" }], tools: [] });
-    assert.equal(authorizationHeaders[1], "Bearer ");
-    assert.equal(authorizationHeaders.some((header) => header.includes("short-lived-key")), true);
+    await assert.rejects(
+      retainedProvider.generate({ messages: [{ role: "user", content: "ping" }], tools: [] }),
+      /Provider credential scope has ended/
+    );
+    assert.equal(authorizationHeaders.length, 1);
+    assert.equal(authorizationHeaders[0], "Bearer short-lived-key");
     assert.equal(seen[0]?.credentialId, "credential-1");
   } finally {
     globalThis.fetch = originalFetch;
@@ -194,8 +197,12 @@ test("BE-08 zeroizes the same credential Buffer for retained Claude streaming ad
       }
     );
     assert.equal(headers[0], "claude-short-lived-key");
-    await retainedProvider.generate({ messages: [{ role: "user", content: "ping" }], tools: [] });
-    assert.equal(headers[1], "");
+    await assert.rejects(
+      retainedProvider.generate({ messages: [{ role: "user", content: "ping" }], tools: [] }),
+      /Provider credential scope has ended/
+    );
+    assert.equal(headers.length, 1);
+    assert.equal(headers[0], "claude-short-lived-key");
   } finally {
     globalThis.fetch = originalFetch;
   }
