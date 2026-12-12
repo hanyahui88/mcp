@@ -36,6 +36,20 @@ export interface RemoteTool {
   readonly requiresConfirmation: boolean;
 }
 
+export interface RemoteSkillSummary {
+  readonly skillId: string;
+  readonly name: string;
+  readonly description: string;
+  readonly version: number;
+  readonly ownerScope: string;
+  readonly contentDigest: string;
+  readonly contentSize: number;
+}
+
+export interface RemoteSkill extends RemoteSkillSummary {
+  readonly content: string;
+}
+
 export interface RemoteToolResult {
   readonly requestId: string;
   readonly status: "succeeded" | "failed";
@@ -77,6 +91,24 @@ export class WebInternalApiClient {
       identity
     );
     return data.tools;
+  }
+
+  async listSkills(identity: InternalApiIdentity): Promise<RemoteSkillSummary[]> {
+    const data = await this.request<{ skills: RemoteSkillSummary[] }>(
+      "/internal/v1/mcp/skills/list", "POST",
+      { requestId: identity.requestId, ...(identity.authorizationId ? { authorizationId: identity.authorizationId } : {}) },
+      identity
+    );
+    return data.skills;
+  }
+
+  async getSkill(identity: InternalApiIdentity, name: string): Promise<RemoteSkill> {
+    const data = await this.request<{ skill: RemoteSkill }>(
+      "/internal/v1/mcp/skills/read", "POST",
+      { requestId: identity.requestId, ...(identity.authorizationId ? { authorizationId: identity.authorizationId } : {}), name },
+      identity
+    );
+    return data.skill;
   }
 
   async confirmTool(identity: InternalApiIdentity, input: {

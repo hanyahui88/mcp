@@ -17,7 +17,6 @@ import {
   McpServer
 } from "@modelcontextprotocol/server";
 import type { CallToolResult, InputRequiredResult } from "@modelcontextprotocol/server";
-import type { SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
 import * as z from "zod/v4";
 import { fileStorage } from "./file-storage.js";
 import { warehouseImportClient } from "./warehouse-client.js";
@@ -59,6 +58,10 @@ interface TokenStoragePort {
   hasToken(): Promise<boolean>;
 }
 
+interface SkillsExtensionPort {
+  attach(server: McpServer): void;
+}
+
 interface McpServerDependencies {
   fileStorage?: FileStoragePort;
   warehouseImportClient?: WarehouseImportPort;
@@ -81,7 +84,7 @@ const confirmationSchema = z.object({
  * 创建并注册完整的商标仓库 MCP Server。
  *
  * 参数：
- * - skills：已经从 skills 目录加载好的 Skill 集合，供 MCP 客户端发现和使用。
+ * - skills：官方 SkillsExtension；独立模式来自本地目录，SaaS 模式来自请求级远程 SkillSource。
  * - dependencies：可选依赖覆盖，主要用于自动化测试。
  *
  * 返回：
@@ -91,7 +94,7 @@ const confirmationSchema = z.object({
  * HTTP 服务由 src/index.ts 创建，并把请求转交给这个 Server。
  */
 export async function createMcpServer(
-  skills: SkillCatalog,
+  skills: SkillsExtensionPort,
   dependencies: McpServerDependencies = {}
 ): Promise<McpServer> {
   // 如果调用方传入了测试替身，就使用测试替身；否则使用项目真实的业务依赖。

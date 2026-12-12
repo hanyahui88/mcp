@@ -15,6 +15,7 @@ import { randomUUID } from "node:crypto";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import { fileStorage } from "./file-storage.js";
 import { WebInternalApiClient, type InternalApiIdentity } from "./internal-api/client.js";
+import { createSaasSkillExtension } from "./internal-api/skills-catalog.js";
 import { createMcpServer } from "./mcp-server.js";
 import { tokenStorage } from "./token-storage.js";
 import { createAuth0TokenVerifier, createProtectedResourceMetadata } from "./auth/auth0.js";
@@ -159,7 +160,7 @@ app.post("/api/files", upload.single("file"), async (req, res, next) => {
 }
 
 const skillsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../skills");
-const skills = await loadSkills(skillsDirectory);
+const localSkills = config.internalApi ? null : await loadSkills(skillsDirectory);
 const internalApiClient = config.internalApi ? new WebInternalApiClient(config.internalApi) : null;
 
 function identityFromAuthInfo(authInfo: AuthInfo | undefined, requestInfo?: Request): InternalApiIdentity {
@@ -191,9 +192,10 @@ function identityFromAuthInfo(authInfo: AuthInfo | undefined, requestInfo?: Requ
 // createMcpHandler creates a fresh MCP Server for each HTTP request. This keeps
 // each tenant's tool registry and execution identity isolated per exchange.
 const mcpHandler = createMcpHandler(async ({ authInfo, requestInfo }) => {
-  if (!config.internalApi || !internalApiClient) return createMcpServer(skills);
+  if (!config.internalApi || !internalApiClient) return createMcpServer(localSkills!);
   const identity = identityFromAuthInfo(authInfo, requestInfo);
-  return createMcpServer(skills, { internalApiClient, identity });
+  const saasSkills = createSaasSkillExtension(internalApiClient, identity);
+  return createMcpServer(saasSkills, { internalApiClient, identity });
 });
 const nodeMcpHandler = toNodeHandler(mcpHandler);
 const mcpOAuthMiddleware: express.RequestHandler = config.mcpOAuth

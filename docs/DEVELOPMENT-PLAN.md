@@ -309,9 +309,10 @@
 - **验收标准：** 现有商标 Skill 运行不回退；Skill 管理、版本和权限规则有效。
 - **测试要求：** Skill 加载、版本切换、权限过滤、恶意内容和敏感信息扫描。
 - **前置依赖任务：** BE-03、DB-04、BE-06。
-- **当前状态：** [进行中] 0009 迁移、Skill 仓储/版本/发布、敏感内容扫描、管理服务、运行时已发布目录和组合根已完成；单元测试及现有商标 Skill 兼容测试通过，PostgreSQL 集成测试待 Required CI Gate 验证。
+- **当前状态：** [代码实现完成，待 Required CI Gate] SaaS MCP Server 已切换为请求级远程 SkillSource，通过签名 Web 内部 API 读取 SkillRuntimeCatalog；只返回已发布平台/租户 Skills，复核 tools:read 授权、成员关系、版本摘要和内容长度。独立本地模式继续使用 filesystem Skills。
 - **当前交付：** `skills`/`skill_versions` 表与 RLS；`SkillRepository`；`apps/web/src/modules/skills`（输入校验、凭证扫描、版本摘要、管理服务、SkillRuntimeCatalog）；ADR-012。
-- **当前边界：** `audit_logs.tenant_id` 不支持平台级审计，平台 Skill 写入暂未写审计；MCP Server 仍使用原有 filesystem Skills 加载路径，尚未切换到 SaaS Skill 目录。
+- **运行时接线：** `/internal/v1/mcp/skills/list`、`/skills/read`；MCP Server `createSaasSkillExtension`；官方 SDK `SkillsExtension`、`skill://saas/{name}/SKILL.md`；SHA-256/size 校验与私有零 TTL 缓存。
+- **当前边界：** `audit_logs.tenant_id` 不支持平台级审计，平台 Skill 写入暂未写审计；平台 Skill 写入审计仍待后续实现；`trademark-import` 依赖本地文件上传/旧工具，保留在独立本地模式，待 EXT-01 商标 Adapter 接入后迁移 SaaS 版本。
 
 ### D. 队列、任务与对象存储
 

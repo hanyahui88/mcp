@@ -21,7 +21,7 @@
 - 平台/租户 Skill 作用域清晰，租户之间不可见。
 - Skill 内容版本不可变，发布/回滚只切换 `current_version`。
 - 内容禁止包含业务 Token、模型 Key 或平台密钥。
-- 现有 `src/skills/runtime.ts` 和 `skills/trademark-import/SKILL.md` 行为不变。
+- 独立本地模式的 `skills/trademark-import/SKILL.md` 行为不变；SaaS 模式通过 Web `SkillRuntimeCatalog` 暴露已发布平台/租户 Skills，且不读取本地目录。
 
 ### 2.2 约束条件
 
@@ -29,7 +29,7 @@
 |---|---|
 | 技术约束 | 新增 `skills`/`skill_versions` 表，沿用 PostgreSQL RLS |
 | 业务约束 | 发布不代表模型自动执行，运行时仍需匹配/加载 |
-| 兼容性约束 | 不修改 MCP Server 的 filesystem Skills 加载路径 |
+| 兼容性约束 | 独立本地模式保留 filesystem Skills；SaaS 模式使用请求级远程 SkillSource，不共享租户缓存 |
 
 ## 3. 候选方案
 
@@ -39,7 +39,7 @@
 
 ### 方案 B：数据库 Skill 目录 + 独立运行时目录（最终选择）
 
-管理端写数据库；SaaS Runtime 通过 `SkillRuntimeCatalog` 读取已发布版本；MCP Server 保持原路径。
+管理端写数据库；SaaS Runtime 通过 `SkillRuntimeCatalog` 读取已发布版本，并由官方 SDK `SkillsExtension` 以请求级远程 `SkillSource` 暴露；独立本地模式继续使用 `loadSkills()`。
 
 ## 4. 决策结果
 
@@ -54,21 +54,23 @@
 3. 生命周期：Draft 可修改元数据并追加版本；发布切换 `current_version`；禁用保留版本；deprecated 不可逆。
 4. 回滚复用发布语义，把旧版本重新设为当前版本，不覆盖历史。
 5. RLS：平台 Draft 仅 Platform Admin 可见；普通租户只能读取已发布平台 Skill 和自有 Skill。
-6. 运行时 `SkillRuntimeCatalog` 每次读取前复核成员关系，只返回已发布版本；平台 Skill 优先于同名租户 Skill。
-7. 内容扫描拒绝 Authorization/Token 赋值、已知 Key 前缀、私钥和 JWT；错误只报告行号，不回显内容。
-8. 现有 filesystem Skill 解析测试保持通过，商标 Skill 正文通过敏感信息扫描。
+6. 运行时 `SkillRuntimeCatalog` 每次读取前复核成员关系，只返回已发布版本；平台 Skill 优先于同名租户 Skill，并验证 SHA-256 与字节长度。
+7. SaaS MCP Server 只通过签名 Web 内部 API 访问 Skill 目录，复用 `tools:read` OAuth Scope；每个 MCP HTTP 请求创建独立 SkillSource，使用 private/zero-TTL 缓存策略。
+8. 独立本地模式仍从 `skills/` 加载文件；`trademark-import` 继续保持本地兼容。该 Skill 依赖本地上传和旧工具，SaaS 版本待 EXT-01 商标 Adapter 接入后再迁移。
+9. 内容扫描拒绝 Authorization/Token 赋值、已知 Key 前缀、私钥和 JWT；错误只报告行号，不回显内容。
+10. 现有 filesystem Skill 解析测试保持通过，商标 Skill 正文通过敏感信息扫描。
 
 ## 5. 决策理由
 
 - 安全：敏感内容在写入前拒绝；运行时只读发布版本；RLS 隔离租户。
 - 可维护性：版本不可变 + 指针切换，发布/回滚简单且可审计。
-- 兼容性：MCP Server 的 SDK Skills 加载不受影响。
+- 兼容性：独立本地模式的 SDK filesystem Skills 加载不受影响；SaaS 模式使用同一官方 Skills 协议，但数据源改为 Web 远程目录。
 
 ## 6. 决策影响
 
 - 正面：Skill 管理与 SaaS 运行时目录可独立演进。
 - 负面：平台级审计通道尚不可用（audit_logs 要求 tenant_id），平台操作暂未写审计。
-- 技术债务：SaaS Runtime 与 MCP Server filesystem Skills 尚未统一；平台操作审计待后续任务。
+- 技术债务：平台 Skill 写入审计待后续任务；旧 `trademark-import` Skill 依赖尚未迁移的本地商标 Adapter，暂不进入 SaaS 目录。
 - 后续影响：Skill 运行时接入应由 BE-08/BE-10 后续入口调用 `SkillRuntimeCatalog`；MCP Server 可逐步切换。
 
 ## 7. 实施要求
@@ -79,14 +81,16 @@
 | I-002 | Skill 仓储、版本与发布 | SkillRepository | 已完成 |
 | I-003 | 内容校验、敏感扫描与管理服务 | `apps/web/src/modules/skills` | 已完成 |
 | I-004 | 运行时已发布目录 | SkillRuntimeCatalog | 已完成 |
-| I-005 | 平台审计通道与运行时接线 | 后续任务 | 待开始 |
+| I-005 | SaaS MCP 远程 SkillSource 与 SDK SkillsExtension 接线 | BE-10 | 已实现，待 Required CI Gate |
+| I-006 | 平台 Skill 写入审计通道 | 后续任务 | 待开始 |
 
 ## 8. 验证方式
 
 - [x] 名称/描述/内容校验和敏感信息扫描测试通过。
 - [x] 版本摘要、frontmatter 兼容和可见性过滤测试通过。
 - [x] 现有商标 Skill 正文通过扫描。
-- [ ] PostgreSQL 版本/发布/可见性集成测试在 CI 执行（本地无数据库）。
+- [x] PostgreSQL 版本/发布/可见性集成测试在 CI 执行。
+- [ ] SaaS MCP 与真实 Auth0 多租户客户端的 Skills 协议联调。
 
 ## 9. 相关文档与决策
 
@@ -102,5 +106,5 @@
 
 ## 11. 后续复审
 
-**触发条件：** 需要统一 MCP server filesystem Skills、增加平台审计或 Skill 运行时的版本绑定策略时。
-**复审结论：** 待确认。
+**触发条件：** 需要将 `trademark-import` 迁移到 SaaS 商标 Adapter，或增加平台 Skill 写入审计时。
+**复审结论：** SaaS 运行时接线已完成；本地与 SaaS 数据源按运行模式分离。
