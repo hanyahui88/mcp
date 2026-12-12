@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gt, isNull, lte, min, or } from "drizzle-orm";
+import type { Database } from "../client.js";
 import type { TenantTransaction } from "../tenant-context.js";
 import {
   tasks, taskAttempts, storedFiles, idempotencyRecords, outboxEvents,
