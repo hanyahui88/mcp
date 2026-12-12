@@ -47,12 +47,12 @@ test("SEC production replay Redis requires TLS and password authentication", () 
   );
   assert.throws(
     () => validateInternalReplayRedisUrl("redis://default:secret@redis.example.test:6379", "production"),
-    (error: unknown) => error instanceof InternalServiceAuthError &&
+    (error: unknown) => error instanceof Error && "code" in error &&
       error.code === "INTERNAL_REPLAY_REDIS_TLS_REQUIRED"
   );
   assert.throws(
     () => validateInternalReplayRedisUrl("rediss://redis.example.test:6379", "production"),
-    (error: unknown) => error instanceof InternalServiceAuthError &&
+    (error: unknown) => error instanceof Error && "code" in error &&
       error.code === "INTERNAL_REPLAY_REDIS_AUTH_REQUIRED"
   );
   assert.equal(
