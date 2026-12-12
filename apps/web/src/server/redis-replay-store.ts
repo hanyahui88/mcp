@@ -54,7 +54,7 @@ export function getInternalReplayProtectionStore(
       enableReadyCheck: true,
       maxRetriesPerRequest: 1,
       connectTimeout: 5_000,
-      retryStrategy: (attempt) => attempt > 3 ? null : Math.min(attempt * 250, 1_000)
+      retryStrategy: (attempt) => Math.min(attempt * 250, 5_000)
     });
     redisClient.on("error", (error: unknown) => {
       logger.warn("internal replay Redis connection error", {
