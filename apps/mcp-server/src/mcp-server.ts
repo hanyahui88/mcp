@@ -329,14 +329,14 @@ export async function createMcpServer(
         title: tool.name,
         description: typeof tool.description === "string" ? tool.description : "",
         inputSchema: fromJsonSchema(tool.inputSchema as never)
-      }, async (args) => {
+      }, async (args, _ctx) => {
         const result = await dependencies.internalApiClient!.callTool(identity, {
           toolName: tool.name,
           arguments: args as Record<string, unknown>
         });
         return {
-          content: result.content,
-          ...(result.status === "failed" ? { isError: true } : {})
+          content: [...result.content],
+          isError: result.status === "failed"
         };
       });
     }
