@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { apiError, ApiRequestError } from "@/server/api-response";
 import type { IdentityService, PlatformSession } from "@/modules/identity/identity-service";
-import { TenantAccessError } from "@/modules/tenant/tenant-service";
 
 /** 所有租户 API 从 HttpOnly Session Cookie 解析当前用户，不接受 userId 请求参数。 */
 export async function requirePlatformSession(request: NextRequest, identity: IdentityService): Promise<PlatformSession | null> {
@@ -15,7 +14,7 @@ export function getRequestId(request: NextRequest): string {
   return supplied && /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(supplied) ? supplied : randomUUID();
 }
 
-export function tenantErrorResponse(error: unknown, requestId = randomUUID()) {
+export function tenantErrorResponse(error: unknown, requestId: string = randomUUID()) {
   let mapped: unknown = error;
   if (error instanceof SyntaxError) {
     mapped = new ApiRequestError("VALIDATION_FAILED", 400, "请求体不是合法 JSON");
