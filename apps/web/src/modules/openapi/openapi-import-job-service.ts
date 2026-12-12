@@ -57,7 +57,13 @@ export class OpenApiImportJobService {
   async create(session: PlatformSession, tenantId: string, input: OpenApiImportCreateInput, requestId: string) {
     await this.authorize(session, tenantId);
     if (!input || typeof input !== "object" || !input.options ||
-        !/^[a-z][a-z0-9_-]{0,99}$/.test(input.options.namespace)) {
+        !/^[a-z][a-z0-9_-]{0,99}$/.test(input.options.namespace) ||
+        (input.options.includeOperations !== undefined &&
+          (!Array.isArray(input.options.includeOperations) || input.options.includeOperations.length > 500 ||
+            input.options.includeOperations.some((item) => typeof item !== "string" || item.length > 200))) ||
+        (input.options.excludeTags !== undefined &&
+          (!Array.isArray(input.options.excludeTags) || input.options.excludeTags.length > 100 ||
+            input.options.excludeTags.some((item) => typeof item !== "string" || item.length > 100)))) {
       fail("VALIDATION_FAILED", 400, "OpenAPI 导入选项不合法");
     }
     const source = validateSource(input);
@@ -102,6 +108,14 @@ export class OpenApiImportJobService {
       const [current] = await withTenantContext(this.database, tenantId, (tx) =>
         new OpenApiImportRepository(tx, tenantId).getById(importId));
       if (!current) fail("OPENAPI_IMPORT_NOT_FOUND", 404);
+      if (current.status === "processing" && current.lockedAt) {
+        const retryAt = new Date(current.lockedAt.getTime() + 5 * 60_000 + 1_000);
+        await withTenantContext(this.database, tenantId, (tx) =>
+          new OutboxRepository(tx, tenantId).enqueue({
+            aggregateType: "openapi_import", aggregateId: importId,
+            eventType: "openapi.import.queued", payload: { importId }, availableAt: retryAt
+          }));
+      }
       return { importId, status: current.status };
     }
     const context = createTenantContext({

@@ -7,6 +7,12 @@ export interface WorkerTaskExecutionInput {
   readonly workerId: string;
   readonly requestId: string;
 }
+export interface WorkerOpenApiImportInput {
+  readonly tenantId: string;
+  readonly importId: string;
+  readonly workerId: string;
+  readonly requestId: string;
+}
 export interface WorkerInternalApiConfig {
   readonly baseUrl: string;
   readonly secret: string;
@@ -54,6 +60,47 @@ export class WorkerInternalApiClient {
       secret: config.secret, audience: config.audience, issuer: config.issuer, ttlSeconds: 60
     });
   }
+  async executeOpenApiImport(input: WorkerOpenApiImportInput): Promise<unknown> {
+    const path = "/internal/v1/openapi/imports/execute";
+    const url = new URL(path, this.baseUrl);
+    const body = JSON.stringify({ importId: input.importId });
+    const token = this.authenticator.createToken({
+      serviceId: this.config.serviceId, tenantId: input.tenantId,
+      userId: "00000000-0000-4000-8000-000000000008",
+      issuer: "worker.internal", subject: `worker:${input.workerId}`,
+      scopes: ["openapi:import"], requestId: input.requestId, method: "POST", path, body
+    });
+    let response: Response;
+    try {
+      response = await this.fetcher(url, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+          "x-request-id": input.requestId
+        },
+        body,
+        signal: AbortSignal.timeout(this.config.timeoutMs),
+        redirect: "error"
+      });
+    } catch (error) {
+      const code = error instanceof Error && error.name === "TimeoutError"
+        ? "UPSTREAM_TIMEOUT" : "UPSTREAM_UNAVAILABLE";
+      throw new WorkerInternalApiError(code, true);
+    }
+    let envelope: unknown;
+    try { envelope = await response.json(); } catch {
+      throw new WorkerInternalApiError("WORKER_INTERNAL_RESPONSE_INVALID", response.status >= 500);
+    }
+    if (!response.ok || !isRecord(envelope) || envelope.code !== 0 ||
+        !isRecord(envelope.data) || typeof envelope.data.status !== "string") {
+      const code = isRecord(envelope) && typeof envelope.code === "string"
+        ? envelope.code : "WORKER_INTERNAL_IMPORT_FAILED";
+      throw new WorkerInternalApiError(code, response.status === 429 || response.status >= 500);
+    }
+    return envelope.data;
+  }
+
   async executeTask(input: WorkerTaskExecutionInput): Promise<unknown> {
     const path = "/internal/v1/tasks/execute";
     const url = new URL(path, this.baseUrl);

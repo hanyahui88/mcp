@@ -12,7 +12,7 @@ import {
   ProviderRuntimeService
 } from "@/modules/providers";
 import { SkillRuntimeCatalog, SkillService } from "@/modules/skills";
-import { DatabaseOpenApiImportAuthorizer, OpenApiImportService } from "@/modules/openapi";
+import { DatabaseOpenApiImportAuthorizer, OpenApiImportService, OpenApiImportJobService } from "@/modules/openapi";
 import { ToolRegistryService } from "@/modules/tools/registry";
 import { TaskService } from "@/modules/tasks";
 import { McpAuthorizationService } from "@/modules/authorization";
@@ -232,6 +232,16 @@ export async function withOpenApiImportRuntime<T>(
   fn: (runtime: { openapi: OpenApiImportService }) => Promise<T>
 ): Promise<T> {
   return fn({ openapi: getOpenApiImportRuntime() });
+}
+
+/** BE-09：异步导入 API 与 Worker 内部处理共享同一 Job Service。 */
+export async function withOpenApiImportJobRuntime<T>(
+  fn: (runtime: { imports: OpenApiImportJobService }) => Promise<T>
+): Promise<T> {
+  const db = getDatabase();
+  return fn({
+    imports: new OpenApiImportJobService(db, new TenantRepository(db), getOpenApiImportRuntime())
+  });
 }
 
 let internalAuthenticator: InternalServiceAuthenticator | undefined;

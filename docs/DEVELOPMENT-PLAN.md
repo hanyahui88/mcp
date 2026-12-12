@@ -294,9 +294,10 @@
 - **验收标准：** 支持规范范围内 OpenAPI 3.x 文档解析；候选 API 可筛选；Draft Schema 可预览、编辑和测试。
 - **测试要求：** 合法/不合法文档、循环引用、远程 $ref、超大文档、恶意 URL、部分解析失败和重复导入。
 - **前置依赖任务：** BE-07、TASK-01、DB-04。
-- **当前状态：** [进行中] 同步解析、候选筛选、受限 Draft 生成、Connector URL 拉取和 Registry 校验已完成；TASK-01/TASK-02 已实现，但异步导入 Worker 接线、导入记录和原始文档存储仍未完成。
+- **当前状态：** [代码实现完成，待 Required CI Gate] 同步解析、候选筛选、受限 Draft 生成、Connector URL 拉取和 Registry 校验已完成；新增租户隔离的 `openapi_imports`、事务内 Outbox、BullMQ 稳定事件 ID、Worker Processor、签名 Web 内部处理接口、状态查询和有限重试。原始文档仅供处理，解析结果保存为可审核 Draft，不自动创建/发布工具。
 - **当前交付：** `adapters/openapi`（JSON/YAML 解析、本地引用/循环检测、远程 $ref 拒绝、Schema 收敛、Draft 生成与命名去重）；`apps/web/src/modules/openapi`（成员/连接复核、Connector URL 拉取、Draft 注册表校验）；单元测试和 ADR-011。
-- **当前边界：** `workers/src/processors/openapi-import`、`openapi_imports` 状态持久化和原始文档存储可在 TASK-01/TASK-02/OBJ-01 基础上继续实现；OpenAPI `securitySchemes` 不自动映射，认证由调用方选择已配置 Connection；写操作的 Query/Header 参数和组合 Schema 暂不支持。
+- **异步交付：** `openapi_imports` RLS 表与迁移；`OpenApiImportJobService`；`POST/GET /api/v1/openapi/imports`；Outbox → BullMQ → Worker → 签名 Web 内部处理；状态、结果和失败信息持久化。
+- **当前边界：** `workers/src/processors/openapi-import`、`openapi_imports` 状态持久化和原始文档暂存于租户隔离的 PostgreSQL 导入记录，后续可迁移到 ObjectStorage；OpenAPI `securitySchemes` 不自动映射，认证由调用方选择已配置 Connection；写操作的 Query/Header 参数和组合 Schema 暂不支持。
 
 #### BE-10：Skills 管理与现有 Skills Runtime 兼容
 

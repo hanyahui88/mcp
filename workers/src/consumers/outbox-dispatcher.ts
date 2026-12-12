@@ -102,14 +102,25 @@ export class OutboxDispatcher {
           stats.published += 1;
           continue;
         }
-        if (event.eventType !== "task.queued" || event.aggregateType !== "task") {
+        const queueMessage = event.eventType === "task.queued" && event.aggregateType === "task"
+          ? {
+            name: "task.execute",
+            payload: { tenantId, taskId: event.aggregateId },
+            options: { jobId: event.id }
+          }
+          : event.eventType === "openapi.import.queued" && event.aggregateType === "openapi_import"
+            ? {
+              name: "openapi.import.execute",
+              payload: { tenantId, importId: event.aggregateId },
+              options: { jobId: event.id, attempts: 5, backoffMs: 5_000 }
+            }
+            : null;
+        if (!queueMessage) {
           await this.markDeadOrRetry(event, "unsupported or invalid outbox event", stats);
           continue;
         }
         try {
-          await this.publisher.publish("task.execute", {
-            tenantId, taskId: event.aggregateId
-          }, { jobId: event.id });
+          await this.publisher.publish(queueMessage.name, queueMessage.payload, queueMessage.options);
           await this.repository.markPublished(event.id, tenantId, this.now());
           stats.published += 1;
         } catch (error) {

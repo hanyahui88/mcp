@@ -122,3 +122,12 @@ bun audit
 ## 9. 兼容性约束
 
 SaaS 模式的商标业务能力由 Web Tool Registry 和 ToolExecutionService 提供；独立本地兼容模式保留旧的商标 Tools、Resources、Prompts、Elicitation 与本地文件上传。修改协议能力、端点、工具参数或 Skills 时，必须同步更新本指南和自动化测试。
+
+
+## SaaS OpenAPI 异步导入（BE-09）
+
+- 通过 `POST /api/v1/openapi/imports` 提交 `sourceUrl` 或 `document`（二选一）以及 `options.namespace`，可选绑定 `options.connectionId`。
+- 接口返回 HTTP 202 和 `importId`；通过 `GET /api/v1/openapi/imports/{importId}` 查询 `queued/processing/succeeded/failed` 状态、候选操作、Draft 预览和可定位错误。
+- 文档最大 1 MiB；远程 URL 必须 HTTPS，且只由 Web 的 SEC-01 Connector 拉取；远程 `$ref` 默认拒绝。
+- 导入结果只生成待审核 Draft 预览，不自动创建已发布工具。原始文档不会通过状态查询接口回显。
+- 处理链路：PostgreSQL `openapi_imports` + Outbox → BullMQ → Worker → 签名内部 API → OpenApiImportService。

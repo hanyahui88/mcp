@@ -48,6 +48,24 @@ test("TASK-02 publishes task.queued to task.execute with stable Outbox event job
   assert.deepEqual(store.state.published, [eventId]);
 });
 
+test("BE-09 dispatches openapi.import.queued through BullMQ with bounded transport retries", async () => {
+  const store = repository([event({
+    aggregateType: "openapi_import", eventType: "openapi.import.queued"
+  })]);
+  const published: unknown[][] = [];
+  const dispatcher = new OutboxDispatcher(store.port as never, {
+    async publish(...args: unknown[]) { published.push(args); return { jobId: eventId }; }
+  } as never, { now: () => now });
+  const result = await dispatcher.dispatchOnce();
+  assert.deepEqual(result, { published: 1, failed: 0, dead: 0, skipped: 0 });
+  assert.deepEqual(published, [[
+    "openapi.import.execute",
+    { tenantId, importId: taskId },
+    { jobId: eventId, attempts: 5, backoffMs: 5_000 }
+  ]]);
+  assert.deepEqual(store.state.published, [eventId]);
+});
+
 test("TASK-02 retries queue publication failures through Outbox with bounded backoff", async () => {
   const store = repository();
   const dispatcher = new OutboxDispatcher(store.port as never, {
