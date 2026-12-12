@@ -41,8 +41,8 @@ MCP Server 不直连数据库/KMS/业务凭证，只能通过 Web 内部 API 执
 ## 5. 决策影响
 
 - 正面：内部 API 有可测试的认证/重放边界；请求绑定防止令牌换用。
-- 负面：需要安全分发共享密钥或后续接入 mTLS；进程内重放缓存不支持多实例。
-- 技术债务：mTLS、Redis 重放缓存、MCP Server 侧签名客户端、执行取消未完成。
+- 负面：需要安全分发共享密钥或后续接入 mTLS；生产 Redis 必须启用 TLS/ACL 并监控可用性。
+- 技术债务：mTLS 与密钥轮换、生产 Redis TLS/ACL 验收、执行取消未完成。Redis 跨实例重放缓存和 MCP Server 侧签名客户端已实现。
 - 后续影响：MCP-01 需要接入内部 API 客户端并完成真实客户端联调；生产部署必须配置密钥轮换。
 
 ## 6. 实施要求与验证
@@ -52,12 +52,12 @@ MCP Server 不直连数据库/KMS/业务凭证，只能通过 Web 内部 API 执
 | I-001 | 令牌签发/验证/请求绑定/防重放 | 已完成 |
 | I-002 | 统一 API 信封与错误映射 | 已完成 |
 | I-003 | 内部 list/call/introspect 路由 | 已完成 |
-| I-004 | Redis 跨实例重放缓存 | 已实现并通过自动化测试；真实 Redis/TLS/ACL 待部署验收 |
+| I-004 | Redis 跨实例重放缓存 | 已实现并通过自动化集成测试；生产 Redis TLS/ACL 待部署验收 |
 | I-005 | mTLS 与密钥轮换 | 待后续任务 |
 
 - [x] 令牌伪造/过期/Audience/方法-路径-Body 不匹配/重放测试。
 - [x] 统一信封与未知错误脱敏测试。
-- [ ] 真实 MCP Server → Web 内部 API 联调（MCP-01）。
+- [x] MCP Server → Web 内部 API 签名调用与在线授权 Introspection 自动化联调（MCP-01）。
 - [x] Redis `SET NX EX` 共享重放缓存、跨实例重复令牌拒绝和 Redis 故障 fail-closed 测试。
 - [ ] 生产 Redis TLS/ACL、连接故障切换与 mTLS 验收。
 

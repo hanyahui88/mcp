@@ -1,7 +1,8 @@
 # ADR-014：高风险工具的用户确认凭证
 
-- 状态：Proposed
+- 状态：Accepted
 - 日期：2026-12-12
+- 代码验收：Required CI Gate Run #48934465295 通过；真实 MCP Client Elicitation 联调仍待完成。
 - 适用范围：SaaS MCP Tool Registry、MCP Server、Web ToolExecutionService、PostgreSQL
 
 ## 背景
