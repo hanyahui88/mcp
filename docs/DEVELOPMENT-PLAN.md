@@ -414,7 +414,7 @@
 - **验收标准：** 每组 API 具备契约、实现、授权矩阵、错误码和测试；无仅有路由但业务逻辑缺失的空接口。
 - **测试要求：** 按模块执行接口集成测试、契约测试、权限矩阵、租户隔离和敏感数据脱敏。
 - **前置依赖任务：** API-01、API-02、对应 BE/DB 任务。
-- **当前状态：** [分批交付] PR #49 已将身份与租户管理 API 统一为成功/错误信封，并交付 `/api/v1/me`、租户列表/创建/详情/更新、成员管理、邀请和租户切换 API；Providers、Skills、Tasks、Tools 相关 API 已有统一信封与授权包装。连接/凭证、Files、审计、用量、MCP Client/OAuth 的完整管理 API 仍需后续批次；OpenAPI Import 的实际路由以已实现的 `/api/v1/openapi/imports` 为准，需继续核对 API-DESIGN 中旧路径并统一契约。
+- **当前状态：** [分批交付] PR #49 已将身份与租户管理 API 统一为成功/错误信封，并交付 `/api/v1/me`、租户列表/创建/详情/更新、成员管理、邀请和租户切换 API；Providers、Skills、Tasks、Tools 相关 API 已有统一信封与授权包装。OpenAPI Import 当前已实现 `POST /api/v1/openapi/imports` 与 `GET /api/v1/openapi/imports/{importId}`，其余候选选择、Draft 操作和取消接口仍属后续能力；`docs/API-DESIGN.md` 已区分现有接口与目标契约。连接/凭证、Files、审计、用量、MCP Client/OAuth 的完整管理 API 仍需后续批次。
 - **当前交付：** `apps/web/src/app/api/v1/{providers,provider-credentials,skills,tasks,tools}`；服务层复用既有业务模块，Route Handler 不承载业务规则。
 - **身份租户 API：** `/me`、`/tenants`、`/tenants/{tenantId}`、`/tenant-context`、成员/邀请/切换；租户资料更新在 Repository 事务内重验 Owner/Admin。
 - **当前边界：** Files 上传/下载、审计查询、用量统计、MCP Client/OAuth 管理、Tool 在线测试及 OpenAPI Import 的 candidates/selection/drafts/cancel 管理接口待后续批次；连接/凭证旧路由仍需统一信封迁移。
