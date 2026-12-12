@@ -124,7 +124,7 @@ export class OpenApiImportJobService {
       return { importId, status: current.status };
     }
     const context = createTenantContext({
-      tenantId, userId: claimed.createdBy, issuer: "worker.internal",
+      tenantId, userId: claimed.createdBy, issuer: "https://worker.internal",
       platformSubject: `worker:${workerId}`, scopes: [], requestId,
       expiresAt: Date.now() + 10 * 60_000
     });
