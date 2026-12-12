@@ -18,10 +18,11 @@ type RedisConstructor = new (
   options: { maxRetriesPerRequest: number; connectTimeout: number }
 ) => RedisClient;
 const Redis = requireFromWeb("ioredis") as RedisConstructor;
+const redisConfigured = Boolean(process.env.REDIS_URL);
 const secret = "redis-real-replay-integration-secret-at-least-32-bytes";
 
 test("SEC verifies internal service jti replay protection across independent Redis-backed Web instances", {
-  skip: !redisUrl,
+  skip: !redisConfigured,
   timeout: 15_000
 }, async () => {
   const redisUrl = process.env.REDIS_URL;
