@@ -123,7 +123,9 @@ export class OutboxDispatcher {
     this.timer = setTimeout(() => {
       this.inFlight = this.dispatchOnce().then((stats) => {
         if (stats.published || stats.failed || stats.dead) {
-          logger.info("outbox dispatch cycle completed", stats);
+          logger.info("outbox dispatch cycle completed", {
+            published: stats.published, failed: stats.failed, dead: stats.dead, skipped: stats.skipped
+          });
         }
       }).catch((error: unknown) => {
         this.onError(error);
