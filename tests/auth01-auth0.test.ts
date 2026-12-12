@@ -281,6 +281,32 @@ test("attaches validated Auth0 tenant identity to MCP SDK authInfo", async () =>
   assert.equal(req.auth?.extra?.authorizationId, authorizationId);
 });
 
+test("attaches validated Auth0 tenant identity to MCP SDK authInfo", async () => {
+  const token = makeToken();
+  const verified = await createVerifier()(token);
+  const handler = createMcpOAuthMiddleware({
+    verifyAccessToken: async () => verified,
+    resourceMetadataUrl: "https://mcp.duxijnglab.com/.well-known/oauth-protected-resource/mcp"
+  });
+  const req = {
+    get: (name: string) => name.toLowerCase() === "authorization" ? "Bearer " + token : undefined,
+    body: { method: "initialize" }
+  } as { get(name: string): string | undefined; body: unknown; auth?: import("@modelcontextprotocol/server").AuthInfo };
+  let nextCalled = false;
+  const response = {
+    setHeader() { return this; },
+    status() { return this; },
+    json() { return this; }
+  };
+  await handler(req as never, response as never, (() => { nextCalled = true; }) as never);
+  assert.equal(nextCalled, true);
+  assert.equal(req.auth?.clientId, "mcp-test-client");
+  assert.equal(req.auth?.resource?.toString(), resource);
+  assert.equal(req.auth?.extra?.tenantId, tenantId);
+  assert.equal(req.auth?.extra?.userId, userId);
+  assert.equal(req.auth?.extra?.authorizationId, authorizationId);
+});
+
 test("rejects a missing bearer token with a metadata discovery challenge", async () => {
   const handler = createMcpOAuthMiddleware({
     verifyAccessToken: async () => { throw new Error("must not be called"); },
