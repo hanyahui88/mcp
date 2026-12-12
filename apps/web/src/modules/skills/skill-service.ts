@@ -238,8 +238,11 @@ export class SkillService {
       return await this.platformRepository(session, async (skills, audit, actorUserId) => {
         const published = await skills.publish(skillId, version, "platform");
         if (!published) fail("SKILL_OPERATION_FAILED", 500);
+        const versionRecord = (await skills.listVersions(skillId, "platform"))
+          .find((item) => item.version === version);
+        if (!versionRecord) fail("SKILL_OPERATION_FAILED", 500);
         await this.appendPlatformAudit(audit, actorUserId, requestId, "skill.published", skillId,
-          auditMetadata("platform", published.name, version, ""));
+          auditMetadata("platform", published.name, version, versionRecord.contentDigest));
         return published;
       });
     } catch (error) { mapSkillError(error); }
