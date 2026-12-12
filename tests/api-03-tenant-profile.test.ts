@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { TenantAccessError, TenantService } from "../apps/web/src/modules/tenant/tenant-service.js";
 import type { PlatformSession } from "../apps/web/src/modules/identity/identity-service.js";
 import type { TenantRepository } from "@mcp/database";
-import { tenantErrorResponse } from "../apps/web/src/server/tenant-http.js";
+import { apiError } from "../apps/web/src/server/api-response.js";
 
 const userId = "00000000-0000-4000-8000-000000000001";
 const tenantId = "00000000-0000-4000-8000-000000000002";
@@ -69,7 +69,7 @@ test("API-03 tenant update maps duplicate slug conflicts to a stable 409 code", 
 });
 
 test("API-03 tenant errors use the standard requestId error envelope", async () => {
-  const response = tenantErrorResponse(new TenantAccessError("AUTHORIZATION_DENIED", 403), "req-api-03");
+  const response = apiError(new TenantAccessError("AUTHORIZATION_DENIED", 403), "req-api-03");
   assert.equal(response.status, 403);
   assert.deepEqual(await response.json(), {
     code: "AUTHORIZATION_DENIED", message: "请求处理失败", requestId: "req-api-03"

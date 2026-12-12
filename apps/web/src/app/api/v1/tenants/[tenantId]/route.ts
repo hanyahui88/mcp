@@ -33,8 +33,8 @@ export async function PATCH(
     if (!body || typeof body !== "object" || Array.isArray(body) ||
         Object.keys(body).some((key) => !["name", "slug"].includes(key)) ||
         Object.keys(body).length === 0 ||
-        (Object.prototype.hasOwnProperty.call(body, "name") && typeof (body as Record<string, unknown>).name !== "string") ||
-        (Object.prototype.hasOwnProperty.call(body, "slug") && typeof (body as Record<string, unknown>).slug !== "string")) {
+        (Object.hasOwn(body, "name") && typeof (body as Record<string, unknown>).name !== "string") ||
+        (Object.hasOwn(body, "slug") && typeof (body as Record<string, unknown>).slug !== "string")) {
       throw new ApiRequestError("VALIDATION_FAILED", 400, "租户更新参数不合法");
     }
     return await withTenantRuntime(async ({ identity, tenants }) => {
