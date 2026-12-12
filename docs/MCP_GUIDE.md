@@ -64,6 +64,7 @@ Token 保存在服务端本机数据目录，不通过工具参数、Prompt 或�
 - `MCP_AUTH_RESOURCE_URL` 必须与 MCP 客户端请求的 Resource Audience 完全一致；统一域名部署使用 `https://mcp.duxijnglab.com/mcp`。
 - 统一域名的反向代理应将 `/mcp` 与 `/.well-known/oauth-protected-resource/mcp` 转发到 MCP Server，将 `/internal/v1/mcp/*` 和其他 Web 页面/API 转发到 Web；须保留 `Host`、`Authorization`、`X-Request-ID`，并允许 MCP Streamable HTTP 所需的请求方法和流式响应。 Worker 任务执行内部路径 `/internal/v1/tasks/execute` 也必须转发到 Web，且不得对公网开放为无认证接口。
 - Auth0 Access Token Action 必须添加 `https://mcp.duxijnglab.com/claims/tenant_id`、`https://mcp.duxijnglab.com/claims/user_id`、`https://mcp.duxijnglab.com/claims/authorization_id` 三个 Namespaced Claims。tenant/user 必须为平台 UUID；authorization 必须指向当前 MCP 授权记录。
+- 租户授权记录可通过 `GET /api/v1/oauth-authorizations` 查看，并通过 `POST /api/v1/oauth-authorizations/{authorizationId}/revoke` 撤销。Member 只能查看/撤销本人记录；Owner/Admin 可管理本租户记录。MCP 请求会在线复核该记录，撤销后已签发 Access Token 立即无法继续访问。该操作不等同于 Auth0 Refresh Token Family 撤销。
 - 每个 MCP HTTP 请求创建独立 Server 实例；网关先通过 Web 内部 API introspect 当前授权，再按当前租户/用户加载工具快照。`tools/list` 与 `tools/call` 均由 Web 端重新校验成员关系、授权状态和 Scope，调用统一 ToolExecutionService。
 - 配置 SaaS 内部 API 后，旧的本机商标 Token 导入工具不再注册；商标业务能力应通过 Web Tool Registry 和统一执行服务发布。独立本地模式仍保留原有工具供开发兼容。
 - 不得提交真实 Token、API Key、Cookie 或 OpenBao 凭证。

@@ -291,15 +291,72 @@ export class McpAuthorizationRepository {
     if (!client.length) throw new LogicalReferenceNotFoundError("oauth_authorizations.mcp_client_id");
     return this.tx.insert(oauthAuthorizations).values({ ...input, tenantId: this.tenantId }).returning();
   }
+  listAuthorizations(userId?: string, limit = 100) {
+    return this.tx.select({
+      id: oauthAuthorizations.id,
+      userId: oauthAuthorizations.userId,
+      mcpClientId: oauthAuthorizations.mcpClientId,
+      clientName: mcpClients.clientName,
+      externalClientId: mcpClients.externalClientId,
+      clientStatus: mcpClients.status,
+      authorizationServerIssuer: oauthAuthorizations.authorizationServerIssuer,
+      resourceAudience: oauthAuthorizations.resourceAudience,
+      scopes: oauthAuthorizations.scopes,
+      expiresAt: oauthAuthorizations.expiresAt,
+      revokedAt: oauthAuthorizations.revokedAt,
+      createdAt: oauthAuthorizations.createdAt
+    }).from(oauthAuthorizations).leftJoin(
+      mcpClients, eq(mcpClients.id, oauthAuthorizations.mcpClientId)
+    ).where(and(
+      eq(oauthAuthorizations.tenantId, this.tenantId),
+      ...(userId ? [eq(oauthAuthorizations.userId, userId)] : [])
+    )).orderBy(desc(oauthAuthorizations.createdAt)).limit(Math.min(Math.max(limit, 1), 200));
+  }
+
+  getAuthorization(id: string) {
+    return this.tx.select({
+      id: oauthAuthorizations.id,
+      userId: oauthAuthorizations.userId,
+      mcpClientId: oauthAuthorizations.mcpClientId,
+      clientName: mcpClients.clientName,
+      externalClientId: mcpClients.externalClientId,
+      clientStatus: mcpClients.status,
+      scopes: oauthAuthorizations.scopes,
+      expiresAt: oauthAuthorizations.expiresAt,
+      revokedAt: oauthAuthorizations.revokedAt,
+      createdAt: oauthAuthorizations.createdAt
+    }).from(oauthAuthorizations).leftJoin(
+      mcpClients, eq(mcpClients.id, oauthAuthorizations.mcpClientId)
+    ).where(and(
+      eq(oauthAuthorizations.id, id),
+      eq(oauthAuthorizations.tenantId, this.tenantId)
+    )).limit(1);
+  }
+
   revokeAuthorization(id: string) {
     return this.tx.update(oauthAuthorizations).set({ revokedAt: new Date() })
-      .where(and(eq(oauthAuthorizations.id, id), eq(oauthAuthorizations.tenantId, this.tenantId))).returning();
+      .where(and(
+        eq(oauthAuthorizations.id, id),
+        eq(oauthAuthorizations.tenantId, this.tenantId),
+        isNull(oauthAuthorizations.revokedAt)
+      )).returning();
   }
-  /** 复核 MCP 授权是否仍有效；只看数据库当前状态，不信任内部 API 声明。 */
+
+  /** 复核 MCP 授权是否仍有效；同时检查客户端状态，撤销/禁用立即生效。 */
   async findActiveAuthorization(id: string, userId: string) {
-    const [record] = await this.tx.select().from(oauthAuthorizations).where(and(
-      eq(oauthAuthorizations.id, id), eq(oauthAuthorizations.tenantId, this.tenantId),
-      eq(oauthAuthorizations.userId, userId), isNull(oauthAuthorizations.revokedAt),
+    const [record] = await this.tx.select({
+      id: oauthAuthorizations.id,
+      scopes: oauthAuthorizations.scopes,
+      expiresAt: oauthAuthorizations.expiresAt,
+      revokedAt: oauthAuthorizations.revokedAt
+    }).from(oauthAuthorizations).innerJoin(
+      mcpClients, eq(mcpClients.id, oauthAuthorizations.mcpClientId)
+    ).where(and(
+      eq(oauthAuthorizations.id, id),
+      eq(oauthAuthorizations.tenantId, this.tenantId),
+      eq(oauthAuthorizations.userId, userId),
+      eq(mcpClients.status, "active"),
+      isNull(oauthAuthorizations.revokedAt),
       gt(oauthAuthorizations.expiresAt, new Date())
     )).limit(1);
     return record ?? null;

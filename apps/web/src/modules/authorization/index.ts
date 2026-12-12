@@ -15,3 +15,5 @@ export {
   visibleNavigation
 } from "./navigation";
 export type { NavigationItem, NavigationKey } from "./navigation";
+
+export { McpAuthorizationService, McpAuthorizationServiceError } from "./mcp-authorization-service";
