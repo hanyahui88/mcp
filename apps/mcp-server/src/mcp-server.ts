@@ -321,6 +321,7 @@ export async function createMcpServer(
     for (const tool of remoteTools) {
       if (!tool || typeof tool.name !== "string" || !/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+$/.test(tool.name) ||
           tool.name.length > 128 || registeredNames.has(tool.name) ||
+          typeof tool.requiresConfirmation !== "boolean" ||
           !tool.inputSchema || typeof tool.inputSchema !== "object" || Array.isArray(tool.inputSchema)) {
         throw new Error("Web Tool Registry 返回了无效或冲突的 MCP 工具定义。");
       }
@@ -329,10 +330,52 @@ export async function createMcpServer(
         title: tool.name,
         description: typeof tool.description === "string" ? tool.description : "",
         inputSchema: fromJsonSchema(tool.inputSchema as never)
-      }, async (args, _ctx) => {
+      }, async (args, ctx): Promise<CallToolResult | InputRequiredResult> => {
+        let confirmationId: string | undefined;
+        if (tool.requiresConfirmation) {
+          const confirmation = inputResponse(ctx.mcpReq.inputResponses, "confirmRemoteTool");
+          if (confirmation.kind === "elicit" && confirmation.action !== "accept") {
+            return { content: [{ type: "text", text: "用户取消了高风险工具操作，没有执行任何业务请求。" }] };
+          }
+          const accepted = acceptedContent(
+            ctx.mcpReq.inputResponses,
+            "confirmRemoteTool",
+            confirmationSchema
+          );
+          if (accepted?.confirm !== true) {
+            if (confirmation.kind === "elicit" && confirmation.action === "accept") {
+              return { content: [{ type: "text", text: "用户未明确勾选确认，已取消高风险操作。" }] };
+            }
+            return inputRequired({
+              inputRequests: {
+                confirmRemoteTool: inputRequired.elicit({
+                  message: `即将执行高风险工具 ${tool.name}。此操作可能修改外部业务数据；请确认你理解该工具用途并同意本次调用。`,
+                  requestedSchema: {
+                    type: "object",
+                    properties: {
+                      confirm: {
+                        type: "boolean",
+                        title: "我确认执行此高风险操作",
+                        default: false
+                      }
+                    },
+                    required: ["confirm"]
+                  }
+                })
+              }
+            });
+          }
+          const issued = await dependencies.internalApiClient!.confirmTool(identity, {
+            toolName: tool.name,
+            arguments: args as Record<string, unknown>
+          });
+          confirmationId = issued.confirmationId;
+        }
+
         const result = await dependencies.internalApiClient!.callTool(identity, {
           toolName: tool.name,
-          arguments: args as Record<string, unknown>
+          arguments: args as Record<string, unknown>,
+          ...(confirmationId ? { confirmationId } : {})
         });
         return {
           content: [...result.content],

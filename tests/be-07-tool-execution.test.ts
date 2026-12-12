@@ -48,6 +48,81 @@ const connection = (overrides: Partial<ExecutableConnection> = {}): ExecutableCo
 const isCode = (code: string) => (error: unknown) =>
   error instanceof ToolExecutionServiceError && error.code === code;
 
+test("BE-07 issues confirmation only after revalidating a high-risk published tool and its arguments", async () => {
+  const highRisk = tool({ riskLevel: "high" });
+  const candidate: ToolExecutionCandidate = {
+    toolId: highRisk.toolId,
+    namespace: highRisk.namespace,
+    externalName: highRisk.externalName,
+    description: highRisk.description,
+    riskLevel: highRisk.riskLevel,
+    status: "published",
+    connectionId: highRisk.connectionId,
+    version: {
+      versionId: highRisk.versionId,
+      version: highRisk.version,
+      inputSchema: highRisk.inputSchema,
+      executionConfig: highRisk.executionConfig,
+      responseMapping: highRisk.responseMapping,
+      confirmationPolicy: highRisk.confirmationPolicy,
+      idempotencyPolicy: highRisk.idempotencyPolicy
+    },
+    connection: connection()
+  };
+  const issued: unknown[] = [];
+  const service = new ToolExecutionService({
+    authorizer: { assertExecutionAllowed: async () => undefined },
+    catalog: { loadTarget: async () => candidate },
+    credentials: { withResolvedCredentialForContext: async () => { throw new Error("not used"); } },
+    engine: { execute: async () => ({ output: "unused" }) },
+    confirmation: { verify: async () => false },
+    confirmationIssuer: {
+      issue: async (request) => {
+        issued.push(request);
+        return { confirmationId: "confirmation-1", expiresAt: new Date(Date.now() + 300_000) };
+      }
+    },
+    audit: { write: async () => undefined }
+  });
+  const context = {
+    tenantId: "00000000-0000-4000-8000-000000000001",
+    userId: "00000000-0000-4000-8000-000000000002",
+    issuer: "https://issuer.example.test",
+    platformSubject: "subject",
+    scopes: [],
+    requestId: "be07-confirmation",
+    expiresAt: Date.now() + 60_000
+  };
+  const grant = await service.requestConfirmation(context, {
+    toolName: "crm.lookup_customer",
+    arguments: { customerId: "c-1" }
+  });
+  assert.equal(grant.confirmationId, "confirmation-1");
+  assert.equal(issued.length, 1);
+  assert.deepEqual((issued[0] as { arguments: Record<string, unknown> }).arguments, { customerId: "c-1" });
+
+  await assert.rejects(service.requestConfirmation(context, {
+    toolName: "crm.lookup_customer",
+    arguments: { customerId: "" }
+  }), isCode("TOOL_ARGUMENTS_INVALID"));
+
+  const lowRiskService = new ToolExecutionService({
+    authorizer: { assertExecutionAllowed: async () => undefined },
+    catalog: { loadTarget: async () => ({ ...candidate, riskLevel: "low" }) },
+    credentials: { withResolvedCredentialForContext: async () => { throw new Error("not used"); } },
+    engine: { execute: async () => ({ output: "unused" }) },
+    confirmation: { verify: async () => false },
+    confirmationIssuer: {
+      issue: async () => ({ confirmationId: "unexpected", expiresAt: new Date() })
+    },
+    audit: { write: async () => undefined }
+  });
+  await assert.rejects(lowRiskService.requestConfirmation(context, {
+    toolName: "crm.lookup_customer",
+    arguments: { customerId: "c-1" }
+  }), isCode("CONFIRMATION_NOT_REQUIRED"));
+});
+
 test("BE-07 parses namespace-qualified tool names without accepting unsafe forms", () => {
   assert.deepEqual(parseToolReference("crm.lookup_customer"), {
     namespace: "crm", externalName: "lookup_customer"

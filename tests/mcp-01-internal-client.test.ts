@@ -43,7 +43,7 @@ test("MCP-01 internal client signs each request and verifies the response envelo
     });
     return new Response(JSON.stringify({
       code: 0, message: "success",
-      data: { tools: [{ name: "crm.lookup", description: "Lookup", inputSchema: { type: "object" }, version: 1 }] }
+      data: { tools: [{ name: "crm.lookup", description: "Lookup", inputSchema: { type: "object" }, version: 1, requiresConfirmation: false }] }
     }), { status: 200, headers: { "content-type": "application/json" } });
   }) as typeof fetch;
 
@@ -53,6 +53,24 @@ test("MCP-01 internal client signs each request and verifies the response envelo
   const payload = JSON.parse(String(calls[0]?.init.body));
   assert.equal(payload.requestId, identity.requestId);
   assert.equal(payload.authorizationId, identity.authorizationId);
+});
+
+test("MCP-01 internal client requests a server-issued high-risk confirmation", async () => {
+  const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    assert.equal(new URL(String(url)).pathname, "/internal/v1/mcp/tools/confirm");
+    const payload = JSON.parse(String(init?.body ?? "{}"));
+    assert.equal(payload.toolName, "crm.delete_customer");
+    assert.deepEqual(payload.arguments, { customerId: "c-1" });
+    return Response.json({
+      code: 0, message: "success",
+      data: { confirmationId: "confirm-once", expiresAt: "2026-12-12T10:00:00.000Z" }
+    });
+  }) as typeof fetch;
+  const grant = await client(fakeFetch).confirmTool(identity, {
+    toolName: "crm.delete_customer",
+    arguments: { customerId: "c-1" }
+  });
+  assert.equal(grant.confirmationId, "confirm-once");
 });
 
 test("MCP-01 internal client forwards tool calls and maps error envelopes", async () => {
@@ -118,7 +136,8 @@ test("MCP-01 exposes tenant-scoped Web tools through the standard MCP protocol",
           required: ["customerId"],
           additionalProperties: false
         },
-        version: 3
+        version: 3,
+        requiresConfirmation: false
       }] } });
     }
     if (path.endsWith("/tools/call")) {

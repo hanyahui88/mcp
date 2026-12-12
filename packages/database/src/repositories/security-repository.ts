@@ -1,9 +1,9 @@
 import { and, desc, eq, gt, isNull, ne, or } from "drizzle-orm";
 import type { TenantTransaction } from "../tenant-context.js";
-import { assertTenantExists, assertUserExists, LogicalReferenceNotFoundError } from "../integrity.js";
+import { assertTenantExists, assertTenantMemberExists, assertUserExists, LogicalReferenceNotFoundError } from "../integrity.js";
 import {
   businessConnections, connectionCredentials, userCredentialBindings,
-  modelProviderConfigs, modelProviderCredentials, mcpClients, oauthAuthorizations
+  modelProviderConfigs, modelProviderCredentials, mcpClients, oauthAuthorizations, toolExecutionConfirmations, tools, toolVersions, toolPublications
 } from "../schema/saas.js";
 
 /** 业务连接凭证仓储；仅供受信任的凭证服务使用，禁止把密文字段序列化到普通 API。 */
@@ -269,6 +269,69 @@ export class ModelProviderRepository {
 }
 
 /** MCP OAuth 元数据仓储；实际 OAuth 授权码、访问令牌和刷新令牌由成熟身份平台管理。 */
+/** 高风险工具一次性确认仓储；确认凭证按租户、用户、工具版本和参数摘要原子消费。 */
+export class ToolExecutionConfirmationRepository {
+  constructor(private readonly tx: TenantTransaction, private readonly tenantId: string) {}
+
+  async create(input: {
+    userId: string;
+    toolId: string;
+    toolVersionId: string;
+    argumentsSha256: string;
+    expiresAt: Date;
+  }) {
+    await assertTenantExists(this.tx, this.tenantId);
+    await assertTenantMemberExists(this.tx, input.userId);
+    const [publishedVersion] = await this.tx.select({ versionId: toolVersions.id })
+      .from(tools)
+      .innerJoin(toolPublications, and(
+        eq(toolPublications.toolId, tools.id),
+        isNull(toolPublications.revokedAt)
+      ))
+      .innerJoin(toolVersions, and(
+        eq(toolVersions.id, toolPublications.toolVersionId),
+        eq(toolVersions.toolId, tools.id)
+      ))
+      .where(and(
+        eq(tools.id, input.toolId),
+        eq(tools.status, "published"),
+        eq(toolVersions.id, input.toolVersionId),
+        or(
+          eq(tools.ownerScope, "platform"),
+          and(eq(tools.ownerScope, "tenant"), eq(tools.tenantId, this.tenantId))
+        )
+      )).limit(1);
+    if (!publishedVersion) throw new LogicalReferenceNotFoundError("tool_execution_confirmations.tool_version_id");
+    return this.tx.insert(toolExecutionConfirmations).values({
+      ...input,
+      tenantId: this.tenantId
+    }).returning();
+  }
+
+  /** UPDATE ... RETURNING 保证同一确认凭证最多被一个执行请求成功消费。 */
+  consume(input: {
+    id: string;
+    userId: string;
+    toolId: string;
+    toolVersionId: string;
+    argumentsSha256: string;
+  }) {
+    const now = new Date();
+    return this.tx.update(toolExecutionConfirmations).set({ consumedAt: now })
+      .where(and(
+        eq(toolExecutionConfirmations.id, input.id),
+        eq(toolExecutionConfirmations.tenantId, this.tenantId),
+        eq(toolExecutionConfirmations.userId, input.userId),
+        eq(toolExecutionConfirmations.toolId, input.toolId),
+        eq(toolExecutionConfirmations.toolVersionId, input.toolVersionId),
+        eq(toolExecutionConfirmations.argumentsSha256, input.argumentsSha256),
+        isNull(toolExecutionConfirmations.consumedAt),
+        gt(toolExecutionConfirmations.expiresAt, now)
+      )).returning({ id: toolExecutionConfirmations.id });
+  }
+}
+
+
 export class McpAuthorizationRepository {
   constructor(private readonly tx: TenantTransaction, private readonly tenantId: string) {}
   async createTenantClient(input: Omit<typeof mcpClients.$inferInsert, "tenantId" | "ownerScope">) {

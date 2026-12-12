@@ -6,7 +6,7 @@ export type { RestToolExecutionEngineOptions } from "./rest-tool-execution-engin
 export { ToolExecutionServiceError } from "./tool-execution-errors";
 export { validateToolArguments } from "./tool-argument-validator";
 export { parseToolReference } from "./tool-naming";
-export { createExecutionPlan, buildRestRequest } from "./rest-request-builder";
+export { createExecutionPlan, buildRestRequest, isConfirmationRequired } from "./rest-request-builder";
 export { parseUpstreamBody, sanitizeToolOutput, selectMappingPath } from "./result-sanitizer";
 export {
   DatabaseToolExecutionAuditWriter,
@@ -19,6 +19,7 @@ export type {
   ResponseMapping,
   RestExecutionPlan,
   RestToolExecutionInput,
+  ToolConfirmationIssuer,
   ToolConfirmationRequest,
   ToolConfirmationVerifier,
   ToolCredentialResolver,
@@ -31,3 +32,4 @@ export type {
   ToolExecutionOutcome,
   ToolVersionSnapshot
 } from "./execution-types";
+export { DatabaseToolConfirmationStore, digestToolArguments } from "./confirmation-store";

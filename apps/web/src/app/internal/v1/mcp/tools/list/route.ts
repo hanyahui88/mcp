@@ -6,6 +6,7 @@ import {
   withToolRegistryRuntime
 } from "@/server/identity";
 import { authenticateInternal, platformSessionFromClaims } from "@/server/internal-api";
+import { isConfirmationRequired } from "@/modules/tools/execution";
 
 export const runtime = "nodejs";
 
@@ -23,7 +24,11 @@ export async function POST(request: NextRequest) {
         name: `${tool.namespace}.${tool.externalName}`,
         description: tool.description,
         inputSchema: tool.inputSchema,
-        version: tool.version
+        version: tool.version,
+        requiresConfirmation: isConfirmationRequired({
+          riskLevel: tool.riskLevel,
+          confirmationPolicy: tool.confirmationPolicy
+        })
       }))
     }, requestId);
   } catch (error) {

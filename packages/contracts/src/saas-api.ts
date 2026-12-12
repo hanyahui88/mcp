@@ -86,6 +86,14 @@ export const InternalToolCallRequestSchema = z.object({
   confirmationId: z.string().trim().min(1).max(200).optional()
 }).strict();
 
+/** 内部 MCP 高风险工具确认申请；必须与执行请求使用相同的工具名和业务参数。 */
+export const InternalToolConfirmationRequestSchema = z.object({
+  requestId: z.string().min(1).max(160),
+  authorizationId: z.string().max(256).optional(),
+  toolName: z.string().trim().min(1).max(261),
+  arguments: z.record(z.string(), z.unknown())
+}).strict();
+
 export const InternalToolCallResponseSchema = z.object({
   requestId: z.string().min(1).max(160),
   status: z.enum(["succeeded", "failed"]),
@@ -99,6 +107,7 @@ export type ProviderConfigCreateRequestContract = z.infer<typeof ProviderConfigC
 export type SkillCreateRequestContract = z.infer<typeof SkillCreateRequestSchema>;
 export type ConnectionCreateRequestContract = z.infer<typeof ConnectionCreateRequestSchema>;
 export type InternalToolCallRequestContract = z.infer<typeof InternalToolCallRequestSchema>;
+export type InternalToolConfirmationRequestContract = z.infer<typeof InternalToolConfirmationRequestSchema>;
 export type InternalToolCallResponseContract = z.infer<typeof InternalToolCallResponseSchema>;
 /** Provider BYOK 凭证提交；明文只在请求中存在，服务端立即加密。 */
 export const ProviderCredentialCreateRequestSchema = z.object({

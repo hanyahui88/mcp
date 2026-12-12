@@ -228,6 +228,22 @@ export const oauthAuthorizations = pgTable("oauth_authorizations", {
   index("oauth_authorizations_client_expires_idx").on(t.mcpClientId, t.expiresAt)
 ]);
 
+/** 高风险工具的一次性用户确认；只保存参数摘要，不保存原始业务参数。 */
+export const toolExecutionConfirmations = pgTable("tool_execution_confirmations", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").notNull(),
+  userId: uuid("user_id").notNull(),
+  toolId: uuid("tool_id").notNull(),
+  toolVersionId: uuid("tool_version_id").notNull(),
+  argumentsSha256: varchar("arguments_sha256", { length: 64 }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+}, (t) => [
+  index("tool_execution_confirmations_tenant_user_expiry_idx").on(t.tenantId, t.userId, t.expiresAt),
+  index("tool_execution_confirmations_tool_version_expiry_idx").on(t.toolId, t.toolVersionId, t.expiresAt)
+]);
+
 /** 平台或租户 Skill 元数据；正文只保存在不可变版本中。 */
 export const skills = pgTable("skills", {
   id: uuid("id").defaultRandom().primaryKey(),

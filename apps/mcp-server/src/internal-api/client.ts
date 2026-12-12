@@ -33,6 +33,7 @@ export interface RemoteTool {
   readonly description: string;
   readonly inputSchema: Record<string, unknown>;
   readonly version: number;
+  readonly requiresConfirmation: boolean;
 }
 
 export interface RemoteToolResult {
@@ -76,6 +77,18 @@ export class WebInternalApiClient {
       identity
     );
     return data.tools;
+  }
+
+  async confirmTool(identity: InternalApiIdentity, input: {
+    toolName: string;
+    arguments: Record<string, unknown>;
+  }): Promise<{ confirmationId: string; expiresAt: string }> {
+    return this.request("/internal/v1/mcp/tools/confirm", "POST", {
+      requestId: identity.requestId,
+      ...(identity.authorizationId ? { authorizationId: identity.authorizationId } : {}),
+      toolName: input.toolName,
+      arguments: input.arguments
+    }, identity);
   }
 
   async callTool(identity: InternalApiIdentity, input: {

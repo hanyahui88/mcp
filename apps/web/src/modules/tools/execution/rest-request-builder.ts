@@ -141,6 +141,11 @@ function parseResponseMapping(value: unknown): ResponseMapping {
   };
 }
 
+/** 与工具发现保持同一确认策略判定；风险高或显式 required 均需要用户确认。 */
+export function isConfirmationRequired(tool: { riskLevel: string; confirmationPolicy: unknown }): boolean {
+  return parseConfirmationPolicy(tool.confirmationPolicy) || tool.riskLevel === "high";
+}
+
 /** 将不可变版本快照规范化为执行计划；所有限制均在调用 Connector 前 fail-fast。 */
 export function createExecutionPlan(tool: ExecutableTool): RestExecutionPlan {
   const config = tool.executionConfig;
@@ -150,7 +155,7 @@ export function createExecutionPlan(tool: ExecutableTool): RestExecutionPlan {
     method: normalizeMethod(config.method),
     pathTemplate: normalizePath(config.path),
     contentType: normalizeContentType(config.contentType),
-    confirmationRequired: parseConfirmationPolicy(tool.confirmationPolicy) || tool.riskLevel === "high",
+    confirmationRequired: isConfirmationRequired(tool),
     idempotencyEnabled: parseIdempotencyPolicy(tool.idempotencyPolicy),
     timeoutMs: optionalInteger(config.timeoutMs, 100, 120_000, "Tool 执行配置的 timeoutMs 不合法"),
     maxResponseBytes: optionalInteger(config.maxResponseBytes, 1024, 10_000_000,

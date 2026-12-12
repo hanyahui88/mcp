@@ -12,6 +12,7 @@
     { "idx": 7, "version": "7", "when": 1796960000002, "tag": "0007_business_connection_version", "breakpoints": true },
     { "idx": 8, "version": "7", "when": 1796960000003, "tag": "0008_be06_tool_registry", "breakpoints": true },
     { "idx": 9, "version": "7", "when": 1796960000004, "tag": "0009_skills", "breakpoints": true },
-    { "idx": 10, "version": "7", "when": 1796960000005, "tag": "0010_outbox_dispatch_lease", "breakpoints": true }
+    { "idx": 10, "version": "7", "when": 1796960000005, "tag": "0010_outbox_dispatch_lease", "breakpoints": true },
+    { "idx": 11, "version": "7", "when": 1796960000006, "tag": "0011_tool_execution_confirmations", "breakpoints": true }
   ]
 }
