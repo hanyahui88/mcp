@@ -125,7 +125,9 @@ test("parses complete Auth0 resource configuration", () => {
   const config = parseMcpServerConfig({
     NODE_ENV: "production",
     MCP_AUTH_ISSUER_URL: issuer,
-    MCP_AUTH_RESOURCE_URL: resource
+    MCP_AUTH_RESOURCE_URL: resource,
+    MCP_WEB_INTERNAL_URL: "https://mcp.duxijnglab.com",
+    INTERNAL_SERVICE_SECRET: "internal-service-secret-with-at-least-32-bytes"
   });
   assert.equal(config.mcpOAuth?.issuerUrl, issuer);
   assert.equal(config.mcpOAuth?.resourceUrl, resource);

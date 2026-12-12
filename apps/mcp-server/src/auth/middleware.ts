@@ -67,7 +67,7 @@ export function createMcpOAuthMiddleware(options: {
       clientId: verified.clientId,
       scopes: [...verified.scopes],
       expiresAt: verified.expiresAt,
-      resource: new URL(verified.resource),
+      resource: new URL(verified.audience.find((item) => item) as string),
       resourceMetadataUrl: options.resourceMetadataUrl,
       extra: {
         issuer: verified.issuer,

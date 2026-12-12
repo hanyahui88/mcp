@@ -87,13 +87,6 @@ const mcpSchema = baseSchema.extend({
       message: "生产环境必须启用 MCP OAuth Resource Server 认证"
     });
   }
-  if (value.NODE_ENV === "production" && !value.MCP_WEB_INTERNAL_URL) {
-    context.addIssue({
-      code: "custom",
-      path: ["MCP_WEB_INTERNAL_URL"],
-      message: "生产环境必须配置 SaaS Web 内部 API，禁止使用本地独立工具模式"
-    });
-  }
   if (Boolean(value.MCP_WEB_INTERNAL_URL) !== Boolean(value.INTERNAL_SERVICE_SECRET)) {
     context.addIssue({
       code: "custom",
