@@ -44,6 +44,11 @@ export async function startWorker(
   const pollIntervalMs = positiveEnv("OUTBOX_POLL_INTERVAL_MS", 1_000, 100, 60_000);
   const batchSize = positiveEnv("OUTBOX_BATCH_SIZE", 100, 1, 500);
   const leaseMs = positiveEnv("OUTBOX_LEASE_MS", 60_000, 5_000, 600_000);
+  const taskAttemptLeaseMs = positiveEnv("TASK_ATTEMPT_LEASE_MS", 45_000, 10_000, 300_000);
+  const taskAttemptHeartbeatMs = positiveEnv("TASK_ATTEMPT_HEARTBEAT_MS", 10_000, 1_000, 100_000);
+  if (taskAttemptHeartbeatMs >= taskAttemptLeaseMs / 2) {
+    throw new Error("TASK_ATTEMPT_HEARTBEAT_MS must be less than half TASK_ATTEMPT_LEASE_MS");
+  }
   const defaultProcessor = options.defaultProcessor ?? createToolExecutionTaskProcessor(
     options.internalApiClient ?? new WorkerInternalApiClient(parseWorkerInternalApiConfig())
   );
@@ -61,6 +66,8 @@ export async function startWorker(
     processors: options.processors ?? new Map(),
     defaultProcessor,
     workerId,
+    leaseMs: taskAttemptLeaseMs,
+    heartbeatIntervalMs: taskAttemptHeartbeatMs,
     onError: (error) => logger.error("task processing error", {
       errorName: error instanceof Error ? error.name : "unknown"
     })

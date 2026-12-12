@@ -68,7 +68,13 @@ export class BullMqQueueConsumer implements QueueConsumer {
     this.worker = new Worker(
       this.options.queueName,
       async (job: Job) => handler(toQueueJob(job)),
-      { connection: this.connection, concurrency: this.options.concurrency }
+      {
+        connection: this.connection,
+        concurrency: this.options.concurrency,
+        lockDuration: 30_000,
+        stalledInterval: 30_000,
+        maxStalledCount: 10
+      }
     );
     this.worker.on("failed", (job, error) => {
       this.options.onError?.(new Error(`queue job failed: ${job?.name ?? "unknown"}`, { cause: error }));

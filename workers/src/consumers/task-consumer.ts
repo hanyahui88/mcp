@@ -1,5 +1,4 @@
 import {
-  OutboxRepository,
   TaskRepository,
   TenantRepository,
   withTenantContext,
@@ -44,6 +43,8 @@ export interface TaskConsumerDependencies {
   readonly defaultProcessor?: TaskProcessor;
   readonly workerId: string;
   readonly maxAttempts?: number;
+  readonly leaseMs?: number;
+  readonly heartbeatIntervalMs?: number;
   readonly now?: () => Date;
   readonly onError?: (error: unknown) => void;
 }
@@ -80,6 +81,8 @@ function isRetryable(error: unknown): boolean {
 export class TaskConsumer {
   private readonly maxAttempts: number;
   private readonly now: () => Date;
+  private readonly leaseMs: number;
+  private readonly heartbeatIntervalMs: number;
   private readonly onError: (error: unknown) => void;
   private readonly tenants: TenantRepository;
 
@@ -87,6 +90,13 @@ export class TaskConsumer {
     this.tenants = new TenantRepository(deps.database);
     if (!deps.workerId || deps.workerId.length > 160) throw new Error("workerId is invalid");
     this.maxAttempts = deps.maxAttempts ?? 5;
+    this.leaseMs = deps.leaseMs ?? 45_000;
+    this.heartbeatIntervalMs = deps.heartbeatIntervalMs ?? 10_000;
+    if (!Number.isInteger(this.leaseMs) || this.leaseMs < 10_000 ||
+        !Number.isInteger(this.heartbeatIntervalMs) || this.heartbeatIntervalMs < 1_000 ||
+        this.heartbeatIntervalMs >= this.leaseMs / 2) {
+      throw new Error("Task attempt lease/heartbeat configuration is invalid");
+    }
     this.now = deps.now ?? (() => new Date());
     this.onError = deps.onError ?? ((error) => logger.error("task consumer error", {
       errorName: error instanceof Error ? error.name : "unknown"
@@ -104,10 +114,12 @@ export class TaskConsumer {
       return;
     }
     // 延迟任务即使被提前投递也不能执行；由 Outbox 按 availableAt 重新调度。
-    if (task.scheduledAt.getTime() > this.now().getTime()) return;
-    if (task.status !== "queued") return;
+    if (task.status === "queued" && task.scheduledAt.getTime() > this.now().getTime()) return;
+    const now = this.now();
     const claim = await withTenantContext(this.deps.database, payload.tenantId, (tx) =>
-      new TaskRepository(tx, payload.tenantId).claimForExecution(task.id, this.deps.workerId));
+      new TaskRepository(tx, payload.tenantId).claimForExecution(
+        task.id, this.deps.workerId, now, new Date(now.getTime() - this.leaseMs), this.maxAttempts
+      ));
     if (!claim?.claimed || !claim.attempt) return;
     try {
       await this.execute(payload.tenantId, claim.task, claim.attempt.id, claim.attempt.attemptNumber);
@@ -134,26 +146,49 @@ export class TaskConsumer {
   }
 
   private async execute(tenantId: string, task: TaskRow, attemptId: string, attemptNumber: number): Promise<void> {
-    // 执行前复核任务创建者仍是有效成员，防止成员撤销后继续执行旧任务。
-    const membership = await this.tenants.resolveMembership(task.createdBy, tenantId);
-    if (!membership) {
-      throw Object.assign(new Error("membership revoked"), { code: "TASK_TENANT_MEMBERSHIP_REVOKED" });
+    const stopHeartbeat = this.startHeartbeat(tenantId, attemptId);
+    try {
+      // 执行前复核任务创建者仍是有效成员，防止成员撤销后继续执行旧任务。
+      const membership = await this.tenants.resolveMembership(task.createdBy, tenantId);
+      if (!membership) {
+        throw Object.assign(new Error("membership revoked"), { code: "TASK_TENANT_MEMBERSHIP_REVOKED" });
+      }
+      const processor = this.deps.processors.get(task.toolId) ?? this.deps.defaultProcessor;
+      if (!processor) throw Object.assign(new Error("processor not found"), { code: "TASK_PROCESSOR_NOT_FOUND" });
+      const now = this.now();
+      const tenant = createTenantContext({
+        tenantId, userId: task.createdBy,
+        issuer: "https://worker.internal", platformSubject: `worker:${this.deps.workerId}`,
+        scopes: [], requestId: `worker-${task.id}-${attemptNumber}`,
+        expiresAt: now.getTime() + 5 * 60 * 1000
+      });
+      const output = await processor.execute({ tenant, task, attemptNumber, workerId: this.deps.workerId });
+      await withTenantContext(this.deps.database, tenantId, (tx) =>
+        new TaskRepository(tx, tenantId).completeAttempt(task.id, attemptId, output));
+    } finally {
+      await stopHeartbeat();
     }
-    const processor = this.deps.processors.get(task.toolId) ?? this.deps.defaultProcessor;
-    if (!processor) throw Object.assign(new Error("processor not found"), { code: "TASK_PROCESSOR_NOT_FOUND" });
-    const now = this.now();
-    const tenant = createTenantContext({
-      tenantId, userId: task.createdBy,
-      issuer: "https://worker.internal", platformSubject: `worker:${this.deps.workerId}`,
-      scopes: [], requestId: `worker-${task.id}-${attemptNumber}`,
-      expiresAt: now.getTime() + 5 * 60 * 1000
-    });
-    const output = await processor.execute({ tenant, task, attemptNumber, workerId: this.deps.workerId });
-    await withTenantContext(this.deps.database, tenantId, async (tx) => {
-      const tasks = new TaskRepository(tx, tenantId);
-      await tasks.complete(task.id, output);
-      await tasks.finishAttempt(attemptId, "succeeded");
-    });
+  }
+
+  /** 周期续租；Attempt 进入终态后，后续心跳自然成为 no-op。 */
+  private startHeartbeat(tenantId: string, attemptId: string): () => Promise<void> {
+    let inFlight: Promise<void> | undefined;
+    const timer = setInterval(() => {
+      if (inFlight) return;
+      inFlight = withTenantContext(this.deps.database, tenantId, (tx) =>
+        new TaskRepository(tx, tenantId).heartbeatAttempt(attemptId, this.now()))
+        .then((rows) => {
+          if (!rows.length) this.onError(Object.assign(new Error("task attempt lease is no longer active"), {
+            code: "TASK_ATTEMPT_LEASE_LOST"
+          }));
+        })
+        .catch((error: unknown) => this.onError(error))
+        .finally(() => { inFlight = undefined; });
+    }, this.heartbeatIntervalMs);
+    return async () => {
+      clearInterval(timer);
+      await inFlight;
+    };
   }
 
   private async failOrRetry(
@@ -161,24 +196,10 @@ export class TaskConsumer {
   ): Promise<void> {
     this.onError(error);
     const errorInfo = safeError(error);
-    if (!isRetryable(error) || attemptNumber >= this.maxAttempts) {
-      await withTenantContext(this.deps.database, tenantId, async (tx) => {
-        const tasks = new TaskRepository(tx, tenantId);
-        await tasks.fail(taskId, errorInfo);
-        await tasks.finishAttempt(attemptId, "failed", errorInfo);
-      });
-      return;
-    }
-    const retryAt = new Date(this.now().getTime() + nextRetryDelay(attemptNumber));
-    await withTenantContext(this.deps.database, tenantId, async (tx) => {
-      const tasks = new TaskRepository(tx, tenantId);
-      await tasks.requeue(taskId, retryAt);
-      await tasks.finishAttempt(attemptId, "failed", errorInfo);
-      // 重试投递走 Outbox，避免数据库状态与队列投递不一致。
-      await new OutboxRepository(tx, tenantId).enqueue({
-        aggregateType: "task", aggregateId: taskId, eventType: "task.queued",
-        payload: { taskId }, availableAt: retryAt
-      });
-    });
+    const retryAt = isRetryable(error) && attemptNumber < this.maxAttempts
+      ? new Date(this.now().getTime() + nextRetryDelay(attemptNumber))
+      : undefined;
+    await withTenantContext(this.deps.database, tenantId, (tx) =>
+      new TaskRepository(tx, tenantId).failAttempt(taskId, attemptId, errorInfo, retryAt));
   }
 }
