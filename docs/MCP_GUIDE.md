@@ -115,4 +115,4 @@ bun audit
 
 ## 9. 兼容性约束
 
-SaaS 演进必须保持既有 HTTP 路径、MCP Tools、Resources、Prompts、Skills、Elicitation、文件上传、商标导入和 Runtime 行为。修改协议能力、端点、工具参数或 Skills 时，必须同步更新本指南和自动化测试。
+SaaS 模式的商标业务能力由 Web Tool Registry 和 ToolExecutionService 提供；独立本地兼容模式保留旧的商标 Tools、Resources、Prompts、Elicitation 与本地文件上传。修改协议能力、端点、工具参数或 Skills 时，必须同步更新本指南和自动化测试。

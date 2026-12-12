@@ -195,7 +195,8 @@ export function createAuth0TokenVerifier(
         typeof claims.sub !== "string" ||
         !claims.sub ||
         !UUID_PATTERN.test(tenantId) ||
-        !UUID_PATTERN.test(userId)
+        !UUID_PATTERN.test(userId) ||
+        !UUID_PATTERN.test(authorizationId)
       ) {
         throw new OAuthTokenValidationError();
       }

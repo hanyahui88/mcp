@@ -156,6 +156,9 @@ test("MCP-01 exposes tenant-scoped Web tools through the standard MCP protocol",
     const listed = await mcpClient.listTools();
     const tool = listed.tools.find((item) => item.name === "crm.lookup");
     assert.ok(tool, "remote tool must be discoverable through MCP tools/list");
+    assert.ok(listed.tools.some((item) => item.name === "ping"));
+    assert.equal(listed.tools.some((item) => item.name === "import_trademark_excel"), false,
+      "SaaS mode must not expose the legacy direct-to-warehouse tool");
     assert.deepEqual(tool.inputSchema.required, ["customerId"]);
     const result = await mcpClient.callTool({
       name: "crm.lookup",

@@ -23,10 +23,12 @@ import { createMcpOAuthMiddleware } from "./auth/middleware.js";
 configureLogger(config.logLevel);
 startTelemetry(config.serviceName, config.environment);
 let isReady = false;
-await fileStorage.initialize();
-// SaaS MCP 网关不初始化或读取旧商标仓库 Token；仅保留独立开发模式兼容。
-if (!config.internalApi) await tokenStorage.initialize();
-fileStorage.startCleanup();
+// SaaS MCP 网关不初始化本地文件存储或旧商标仓库 Token。
+if (!config.internalApi) {
+  await fileStorage.initialize();
+  await tokenStorage.initialize();
+  fileStorage.startCleanup();
+}
 isReady = true;
 
 const app = createMcpExpressApp(
@@ -58,6 +60,7 @@ const isLoopbackRequest = (req: express.Request): boolean => {
   return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
 };
 
+if (!config.internalApi) {
 app.get("/auth", (req, res) => {
   if (!isLoopbackRequest(req) || (config.host !== "127.0.0.1" && config.host !== "localhost")) {
     res.status(403).send("本机授权页面仅允许服务绑定 localhost/127.0.0.1 时访问。");
@@ -120,6 +123,8 @@ app.post("/api/auth/logout", async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+}
+
 app.get("/health/live", (_req, res) => {
   res.json({ status: "ok", service: config.serviceName, runtime: "node" });
 });
@@ -137,6 +142,7 @@ app.get("/health", (_req, res) => {
   res.json({ status: isReady ? "ok" : "starting", service: config.serviceName, runtime: "node" });
 });
 
+if (!config.internalApi) {
 app.post("/api/files", upload.single("file"), async (req, res, next) => {
   try {
     if (!req.file) {
@@ -149,6 +155,8 @@ app.post("/api/files", upload.single("file"), async (req, res, next) => {
     next(error);
   }
 });
+
+}
 
 const skillsDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../skills");
 const skills = await loadSkills(skillsDirectory);
