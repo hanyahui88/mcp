@@ -69,8 +69,8 @@
 ## 6. 决策影响
 
 - 正面：Skill 管理与 SaaS 运行时目录可独立演进。
-- 负面：平台级审计通道尚不可用（audit_logs 要求 tenant_id），平台操作暂未写审计。
-- 技术债务：平台 Skill 写入审计待后续任务；旧 `trademark-import` Skill 依赖尚未迁移的本地商标 Adapter，暂不进入 SaaS 目录。
+- 负面：平台审计使用独立 append-only 表和独立 RLS 策略，不能与租户审计直接合并查询。
+- 技术债务：旧 `trademark-import` Skill 依赖尚未迁移的本地商标 Adapter，暂不进入 SaaS 目录；真实 MCP 客户端 Skills E2E 待 AUTH-01 验收。
 - 后续影响：Skill 运行时接入应由 BE-08/BE-10 后续入口调用 `SkillRuntimeCatalog`；MCP Server 可逐步切换。
 
 ## 7. 实施要求
@@ -81,8 +81,8 @@
 | I-002 | Skill 仓储、版本与发布 | SkillRepository | 已完成 |
 | I-003 | 内容校验、敏感扫描与管理服务 | `apps/web/src/modules/skills` | 已完成 |
 | I-004 | 运行时已发布目录 | SkillRuntimeCatalog | 已完成 |
-| I-005 | SaaS MCP 远程 SkillSource 与 SDK SkillsExtension 接线 | BE-10 | 已实现，待 Required CI Gate |
-| I-006 | 平台 Skill 写入审计通道 | 后续任务 | 待开始 |
+| I-005 | SaaS MCP 远程 SkillSource 与 SDK SkillsExtension 接线 | BE-10 | 已实现并通过 Required CI Gate；真实客户端联调待 AUTH-01 |
+| I-006 | 平台 Skill 写入审计通道 | `platform_audit_logs` / SkillService | 已实现；待本轮 Required CI Gate |
 
 ## 8. 验证方式
 

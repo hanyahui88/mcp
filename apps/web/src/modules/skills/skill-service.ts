@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   AuditLogRepository,
+  PlatformAuditLogRepository,
   SkillRepository,
   withPlatformAdminContext,
   withTenantContext,
@@ -84,13 +85,13 @@ export class SkillService {
     ));
   }
 
-  /** 平台审计需要平台级审计通道；当前 audit_logs 仅支持租户上下文，故先只做业务写入。 */
+  /** 平台操作在独立平台审计表中记录，不伪装为租户审计。 */
   private async platformRepository<T>(session: PlatformSession, callback: (
-    skills: SkillRepository
+    skills: SkillRepository, audit: PlatformAuditLogRepository, actorUserId: string
   ) => Promise<T>) {
     const actor = await this.platformAdmins.authorize(session);
     return withPlatformAdminContext(this.database, actor.userId, (tx) =>
-      callback(new SkillRepository(tx, "")));
+      callback(new SkillRepository(tx, ""), new PlatformAuditLogRepository(tx), actor.userId));
   }
 
   /** 租户成员可查看当前可发现 Skill，包括本租户 Draft。 */
@@ -211,62 +212,100 @@ export class SkillService {
     } catch (error) { mapSkillError(error); }
   }
 
-  async createPlatformDraft(session: PlatformSession, input: unknown, _requestId: string) {
+  async createPlatformDraft(session: PlatformSession, input: unknown, requestId: string) {
     try {
       const skill = validateSkillInput(input);
-      const actor = await this.platformAdmins.authorize(session);
-      return await this.platformRepository(session, (skills) =>
-        this.createPlatformRecord(skills, skill, actor.userId));
+      return await this.platformRepository(session, (skills, audit, actorUserId) =>
+        this.createPlatformRecord(skills, audit, skill, actorUserId, requestId));
     } catch (error) { mapSkillError(error); }
   }
 
-  async updatePlatformDraft(session: PlatformSession, skillId: string, input: unknown, _requestId: string) {
+  async updatePlatformDraft(session: PlatformSession, skillId: string, input: unknown, requestId: string) {
     try {
       const skill = validateSkillInput(input);
-      return await this.platformRepository(session, async (skills) => {
+      return await this.platformRepository(session, async (skills, audit, actorUserId) => {
         const updated = await skills.updateDraft(skillId, "platform", {
           name: skill.name, description: skill.description
         });
         if (!updated) fail("SKILL_DRAFT_REQUIRED", 409);
-        return this.appendPlatformVersion(skills, "platform", skillId, skill);
+        return this.appendPlatformVersion(skills, audit, skillId, skill, actorUserId, requestId);
       });
     } catch (error) { mapSkillError(error); }
   }
 
-  async publishPlatform(session: PlatformSession, skillId: string, version: number, _requestId: string) {
+  async publishPlatform(session: PlatformSession, skillId: string, version: number, requestId: string) {
     try {
-      const published = await this.platformRepository(session, (skills) => skills.publish(skillId, version, "platform"));
-      if (!published) fail("SKILL_OPERATION_FAILED", 500);
-      return published;
+      return await this.platformRepository(session, async (skills, audit, actorUserId) => {
+        const published = await skills.publish(skillId, version, "platform");
+        if (!published) fail("SKILL_OPERATION_FAILED", 500);
+        await this.appendPlatformAudit(audit, actorUserId, requestId, "skill.published", skillId,
+          auditMetadata("platform", published.name, version, ""));
+        return published;
+      });
     } catch (error) { mapSkillError(error); }
   }
 
-  async disablePlatform(session: PlatformSession, skillId: string, _requestId: string) {
+  async disablePlatform(session: PlatformSession, skillId: string, requestId: string) {
     try {
-      const updated = await this.platformRepository(session, (skills) => skills.changeStatus(skillId, "platform", "disabled"));
-      if (!updated) fail("SKILL_OPERATION_FAILED", 500);
-      return updated;
+      return await this.platformRepository(session, async (skills, audit, actorUserId) => {
+        const updated = await skills.changeStatus(skillId, "platform", "disabled");
+        if (!updated) fail("SKILL_OPERATION_FAILED", 500);
+        await this.appendPlatformAudit(audit, actorUserId, requestId, "skill.disabled", skillId,
+          { ownerScope: "platform", name: updated.name, currentVersion: updated.currentVersion });
+        return updated;
+      });
     } catch (error) { mapSkillError(error); }
   }
 
-  /** 平台 Skill 创建与首个版本；平台审计通道待后续任务补齐。 */
-  private async createPlatformRecord(skills: SkillRepository, skill: SkillInput, actorUserId: string) {
+  /** 平台 Skill 创建与首个版本；记录创建和版本摘要审计。 */
+  private async createPlatformRecord(
+    skills: SkillRepository,
+    audit: PlatformAuditLogRepository,
+    skill: SkillInput,
+    actorUserId: string,
+    requestId: string
+  ) {
     const id = randomUUID();
     const created = await skills.createPlatformSkill({
       id, name: skill.name, description: skill.description, createdBy: actorUserId
     });
     if (!created) fail("SKILL_OPERATION_FAILED", 500);
+    await this.appendPlatformAudit(audit, actorUserId, requestId, "skill.created", id,
+      { ownerScope: "platform", name: skill.name });
     return {
       skill: created,
-      version: await this.appendPlatformVersion(skills, "platform", id, skill)
+      version: await this.appendPlatformVersion(skills, audit, id, skill, actorUserId, requestId)
     };
   }
 
-  private appendPlatformVersion(
-    skills: SkillRepository, scope: SkillOwnerScope, skillId: string, skill: SkillInput
+  private async appendPlatformVersion(
+    skills: SkillRepository,
+    audit: PlatformAuditLogRepository,
+    skillId: string,
+    skill: SkillInput,
+    actorUserId: string,
+    requestId: string
   ) {
-    return skills.createVersion(skillId, scope, {
-      content: skill.content, contentDigest: skillContentDigest(skill.content)
+    const digest = skillContentDigest(skill.content);
+    const version = await skills.createVersion(skillId, "platform", {
+      content: skill.content, contentDigest: digest
+    });
+    await this.appendPlatformAudit(audit, actorUserId, requestId, "skill.version_created", skillId,
+      auditMetadata("platform", skill.name, version.version, digest));
+    return version;
+  }
+
+  private appendPlatformAudit(
+    audit: PlatformAuditLogRepository,
+    actorUserId: string,
+    requestId: string,
+    action: string,
+    skillId: string,
+    metadata: Record<string, unknown>
+  ) {
+    return audit.append({
+      actorUserId, action, resourceType: "skill", resourceId: skillId,
+      outcome: "success", requestId, metadata
     });
   }
 

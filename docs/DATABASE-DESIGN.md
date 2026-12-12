@@ -448,7 +448,7 @@ Outbox 可包含平台级事件，tenant_id 可空；平台级访问必须走专
 
 #### audit_logs
 - id UUID PK
-- tenant_id UUID NULL（平台级事件可空）
+- tenant_id UUID NOT NULL（仅租户审计；平台级事件使用独立 `platform_audit_logs`）
 - actor_user_id UUID NULL
 - client_id TEXT NULL
 - connection_id UUID NULL
@@ -467,6 +467,21 @@ Outbox 可包含平台级事件，tenant_id 可空；平台级访问必须走专
 - INDEX(tenant_id, created_at DESC)
 - INDEX(request_id)
 - INDEX(actor_user_id, created_at DESC)
+
+#### platform_audit_logs（平台级审计；不属于租户 RLS 数据）
+- id UUID PK
+- actor_type VARCHAR(24)：固定 platform_admin
+- actor_user_id UUID NOT NULL
+- action VARCHAR(120)
+- resource_type VARCHAR(80)
+- resource_id UUID NULL
+- outcome VARCHAR(24)：success / denied / failure
+- request_id VARCHAR(160) NULL
+- metadata JSONB（仅白名单元数据；禁止 Skill 正文和凭证）
+- created_at timestamptz
+- INDEX(created_at DESC)
+- INDEX(resource_type, resource_id, created_at DESC)
+- RLS：仅 active Platform Admin 可读取和追加；追加时 actor_user_id 必须等于当前平台管理员；不提供 UPDATE/DELETE 策略
 
 #### tool_call_usage
 - id UUID PK

@@ -3,7 +3,7 @@ import type { Database } from "../client.js";
 import type { TenantTransaction } from "../tenant-context.js";
 import {
   tasks, taskAttempts, storedFiles, idempotencyRecords, outboxEvents, openapiImports,
-  auditLogs, usageRecords, quotaPolicies
+  auditLogs, platformAuditLogs, usageRecords, quotaPolicies
 } from "../schema/operations.js";
 import { assertUserExists, LogicalReferenceNotFoundError } from "../integrity.js";
 import { businessConnections, tools, toolVersions } from "../schema/saas.js";
@@ -363,6 +363,39 @@ export class AuditLogRepository {
   list(limit = 100) {
     return this.tx.select().from(auditLogs).where(eq(auditLogs.tenantId, this.tenantId))
       .orderBy(desc(auditLogs.createdAt)).limit(Math.min(Math.max(limit, 1), 500));
+  }
+}
+
+/** 平台审计仓储；只能在 withPlatformAdminContext 事务中追加或读取。 */
+export class PlatformAuditLogRepository {
+  constructor(private readonly tx: TenantTransaction) {}
+
+  async append(input: {
+    actorUserId: string;
+    action: string;
+    resourceType: string;
+    resourceId?: string | null;
+    outcome: "success" | "denied" | "failure";
+    requestId?: string | null;
+    metadata?: Record<string, unknown>;
+  }) {
+    await assertUserExists(this.tx, input.actorUserId);
+    return this.tx.insert(platformAuditLogs).values({
+      actorType: "platform_admin",
+      actorUserId: input.actorUserId,
+      action: input.action,
+      resourceType: input.resourceType,
+      resourceId: input.resourceId ?? null,
+      outcome: input.outcome,
+      requestId: input.requestId ?? null,
+      metadata: input.metadata ?? {}
+    }).returning();
+  }
+
+  list(limit = 100) {
+    return this.tx.select().from(platformAuditLogs)
+      .orderBy(desc(platformAuditLogs.createdAt))
+      .limit(Math.min(Math.max(limit, 1), 500));
   }
 }
 

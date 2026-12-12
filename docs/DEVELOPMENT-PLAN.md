@@ -294,7 +294,7 @@
 - **验收标准：** 支持规范范围内 OpenAPI 3.x 文档解析；候选 API 可筛选；Draft Schema 可预览、编辑和测试。
 - **测试要求：** 合法/不合法文档、循环引用、远程 $ref、超大文档、恶意 URL、部分解析失败和重复导入。
 - **前置依赖任务：** BE-07、TASK-01、DB-04。
-- **当前状态：** [代码实现完成，待 Required CI Gate] 同步解析、候选筛选、受限 Draft 生成、Connector URL 拉取和 Registry 校验已完成；新增租户隔离的 `openapi_imports`、事务内 Outbox、BullMQ 稳定事件 ID、Worker Processor、签名 Web 内部处理接口、状态查询和有限重试。原始文档仅供处理，解析结果保存为可审核 Draft，不自动创建/发布工具。
+- **当前状态：** [代码实现完成，待本轮 Required CI Gate] 同步解析、候选筛选、受限 Draft 生成、Connector URL 拉取和 Registry 校验已完成；新增租户隔离的 `openapi_imports`、事务内 Outbox、BullMQ 稳定事件 ID、Worker Processor、签名 Web 内部处理接口、状态查询和有限重试。新增 PostgreSQL 集成测试覆盖创建/Outbox/Worker 处理/结果读取/不自动发布。原始文档仅供处理，解析结果保存为可审核 Draft，不自动创建/发布工具。
 - **当前交付：** `adapters/openapi`（JSON/YAML 解析、本地引用/循环检测、远程 $ref 拒绝、Schema 收敛、Draft 生成与命名去重）；`apps/web/src/modules/openapi`（成员/连接复核、Connector URL 拉取、Draft 注册表校验）；单元测试和 ADR-011。
 - **异步交付：** `openapi_imports` RLS 表与迁移；`OpenApiImportJobService`；`POST/GET /api/v1/openapi/imports`；Outbox → BullMQ → Worker → 签名 Web 内部处理；状态、结果和失败信息持久化。
 - **当前边界：** `workers/src/processors/openapi-import`、`openapi_imports` 状态持久化和原始文档暂存于租户隔离的 PostgreSQL 导入记录，后续可迁移到 ObjectStorage；OpenAPI `securitySchemes` 不自动映射，认证由调用方选择已配置 Connection；写操作的 Query/Header 参数和组合 Schema 暂不支持。
@@ -309,10 +309,10 @@
 - **验收标准：** 现有商标 Skill 运行不回退；Skill 管理、版本和权限规则有效。
 - **测试要求：** Skill 加载、版本切换、权限过滤、恶意内容和敏感信息扫描。
 - **前置依赖任务：** BE-03、DB-04、BE-06。
-- **当前状态：** [代码实现完成，待 Required CI Gate] SaaS MCP Server 已切换为请求级远程 SkillSource，通过签名 Web 内部 API 读取 SkillRuntimeCatalog；只返回已发布平台/租户 Skills，复核 tools:read 授权、成员关系、版本摘要和内容长度。独立本地模式继续使用 filesystem Skills。
+- **当前状态：** [代码实现完成，待本轮 Required CI Gate] SaaS MCP Server 已切换为请求级远程 SkillSource，通过签名 Web 内部 API 读取 SkillRuntimeCatalog；只返回已发布平台/租户 Skills，复核 tools:read 授权、成员关系、版本摘要和内容长度。新增独立 `platform_audit_logs`、平台管理员 RLS 和平台 Skill 创建/版本/发布/禁用的事务内审计。独立本地模式继续使用 filesystem Skills。
 - **当前交付：** `skills`/`skill_versions` 表与 RLS；`SkillRepository`；`apps/web/src/modules/skills`（输入校验、凭证扫描、版本摘要、管理服务、SkillRuntimeCatalog）；ADR-012。
 - **运行时接线：** `/internal/v1/mcp/skills/list`、`/skills/read`；MCP Server `createSaasSkillExtension`；官方 SDK `SkillsExtension`、`skill://saas/{name}/SKILL.md`；SHA-256/size 校验与私有零 TTL 缓存。
-- **当前边界：** `audit_logs.tenant_id` 不支持平台级审计，平台 Skill 写入暂未写审计；平台 Skill 写入审计仍待后续实现；`trademark-import` 依赖本地文件上传/旧工具，保留在独立本地模式，待 EXT-01 商标 Adapter 接入后迁移 SaaS 版本。
+- **当前边界：** 平台 Skill 写入审计现由独立 `platform_audit_logs` 记录，RLS 仅允许 active Platform Admin 读取/追加且不提供 UPDATE/DELETE；审计元数据不保存 Skill 正文。`trademark-import` 依赖本地文件上传/旧工具，保留在独立本地模式，待 EXT-01 商标 Adapter 接入后迁移 SaaS 版本。
 
 ### D. 队列、任务与对象存储
 
