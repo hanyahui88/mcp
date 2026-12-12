@@ -214,15 +214,17 @@ URL 拉取经过 Connector SSRF 规则；远程 $ref 默认禁用或使用受控
 | POST | /api/v1/skills/{skillId}/publish | 发布 Skill |
 | POST | /api/v1/skills/{skillId}/disable | 禁用 Skill |
 | GET | /api/v1/mcp-clients | MCP 客户端列表 |
-| GET | /api/v1/oauth-authorizations | 授权记录 |
-| GET | /api/v1/oauth-authorizations | 当前租户授权记录；Member 仅查看本人，Owner/Admin 查看租户全部 |\n| POST | /api/v1/oauth-authorizations/{authorizationId}/revoke | 撤销授权 |
+| GET | /api/v1/oauth-authorizations | 当前租户授权记录；Member 仅查看本人，Owner/Admin 查看租户全部 |
+| POST | /api/v1/oauth-authorizations/{authorizationId}/revoke | 撤销授权 |
 | GET | /api/v1/audit-logs | 审计查询 |
 | GET | /api/v1/usage | 用量汇总 |
 | GET | /api/v1/usage/tools | 工具调用统计 |
 | GET | /api/v1/usage/models | 模型 Token 统计 |
 | GET | /api/v1/usage/storage | 存储用量 |
 
-MCP Client 的 Client ID、Redirect URI 和 Scope 变更必须校验权限；Secret 不得重复明文展示。\n\n授权撤销由当前用户自助执行；租户 Owner/Admin 可撤销本租户任意成员的授权。撤销只更新本地授权记录，MCP Server 每次请求通过在线 introspection 读取数据库当前状态，因此已签发 Access Token 会立即失效。Auth0 Refresh Token / Grant 的供应商侧撤销仍需单独接入 Auth0 Management API，不能把本地撤销误报为刷新令牌族已撤销。
+MCP Client 的 Client ID、Redirect URI 和 Scope 变更必须校验权限；Secret 不得重复明文展示。
+
+授权撤销由当前用户自助执行；租户 Owner/Admin 可撤销本租户任意成员的授权。撤销只更新本地授权记录，MCP Server 每次请求通过在线 introspection 读取数据库当前状态，因此已签发 Access Token 会立即失效。Auth0 Refresh Token / Grant 的供应商侧撤销仍需单独接入 Auth0 Management API，不能把本地撤销误报为刷新令牌族已撤销。
 
 ### 4.7 Tasks 与文件
 
