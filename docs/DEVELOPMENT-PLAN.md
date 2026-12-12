@@ -2,9 +2,9 @@
 
 - 规划版本：V1.0
 - 规划基线：`docs/SPEC.md` V2.7、`docs/TECHNICAL-DESIGN.md` V2.7、`docs/DATABASE-DESIGN.md`、`docs/API-DESIGN.md`
-- 规划分支：`docs/development-plan`
+- 维护分支：`main`
 - 适用仓库：`hanyahui88/mcp`
-- 计划状态：待用户评审确认
+- 计划状态：已确认；按 `main` 分支实际交付持续维护
 - 状态说明：本文件中的任务状态描述任务当前交付状态；规划本身不代表代码已实现或验收。
 
 ## 一、规划约束
@@ -202,7 +202,7 @@
 - **验收标准：** 用户可属于多个租户；切换租户必须重新校验成员状态；Owner 最后一个成员保护有效。
 - **测试要求：** 角色矩阵、跨租户访问、成员撤销后会话、邀请过期/重复使用、并发 Owner 变更。
 - **前置依赖任务：** BE-02、DB-03。
-- **当前状态：** [完成] 核心实现、真实 PostgreSQL RLS 集成测试及 Required CI Gate Run #369 全部通过；PR #32 已合并至 main（commit `61bf341152c666859510b8fe1619446983684398`）。
+- **当前状态：** [x] 已完成并通过验收（PR #32 已合并；Squash Merge：`61bf341152c666859510b8fe1619446983684398`；Required CI Gate Run #369 全部通过）。
 - **当前交付：** TenantRepository、TenantContextFactory、TenantService；租户创建/列表/切换；成员列表、角色变更、Owner 原子转让、成员移除；邀请创建/撤销/接受；迁移 0006 最小权限 RLS 策略；API、数据库和技术设计文档；服务层授权测试。
 - **验收结果：** 用户级 RLS 租户列表、首次租户创建、跨租户隔离、邀请邮箱匹配/过期/一次性消费、成员撤销、两个独立连接并发 Owner 转让、最后 Owner 保护均通过 PostgreSQL 17 集成测试；Lint、全 Workspace 类型检查、全部回归测试、Web/MCP Server/Worker 构建、依赖审计和 Docker 构建均通过。
 
@@ -216,7 +216,7 @@
 - **验收标准：** 一个租户可维护多个系统/环境；非法 URL、越权修改和禁用连接均被阻止。
 - **测试要求：** CRUD、角色权限、租户隔离、URL 校验、连接超时和上游失败。
 - **前置依赖任务：** BE-03、DB-04、SEC-01。
-- **当前状态：** [进行中] 已完成实现初稿；待 Required CI Gate 和 PostgreSQL 集成验证后再更新验收状态。
+- **当前状态：** [x] 已完成并通过验收（PR #34 已合并；Squash Merge：`d18affabd3deae57d0d113823ce1d7e6b28c653b`；Required CI Gate Run #389 全部通过）。已交付租户级连接 CRUD、启停、HEAD 连通性测试、Owner/Admin 权限、服务端成员校验、配置版本并发保护及 Connector 安全出口；连接测试仅验证网络可达性，凭证认证验证由 BE-05 负责。
 
 #### BE-05：凭证加密、绑定、验证与回退策略
 
@@ -228,7 +228,7 @@
 - **验收标准：** 凭证创建/替换/验证/撤销状态正确；加密上下文绑定租户和凭证身份；密钥轮换有版本和恢复策略；OpenBao 不可用、封存、权限不足或配置错误时 fail-closed。
 - **测试要求：** 加解密、AAD 绑定、篡改检测、配置校验、密钥元数据策略、版本解析、Transit 轮换/服务端 Rewrap、旧版本解密、KMS 不可用、权限矩阵、回退矩阵、日志/响应不泄密、凭证替换并发。
 - **前置依赖任务：** BE-03、DB-04。
-- **当前状态：** [进行中] 已在独立分支实现 OpenBao Transit Adapter、生产 HTTPS/配置校验、服务健康和密钥策略检查、DEK 加解密及带 tenant/connection/credential AAD 的关联数据、密钥版本解析、Transit Rotate 与服务端 Rewrap；KeyEncryptionPort 增加可选 provider-side rewrap，保留 AWS KMS 等后续 Adapter 的兼容边界。自动化测试和 CI 验收待完成；生产 OpenBao 部署、Token 权限/轮换、备份恢复演练仍属于部署验收项。
+- **当前状态：** [x] 已完成并通过代码验收（PR #35、#38 均已合并；Squash Merge：`8fc89a8a345b861a5ff0bbb86f87f88f08e4b43e`、`4381196801d6c95801d11328f73414b0f94c4944`；Required CI Gate Run #402、#475 全部通过）。已交付业务/Provider 凭证信封加密、个人优先回退策略、OpenBao Transit Adapter、生产配置与密钥策略校验、DEK provider-side rewrap 和轮换测试。**生产启用仍有独立运维门禁**：部署 OpenBao、TLS、最小权限应用/运维 Token、备份恢复与真实轮换/恢复演练完成前，不得启用生产凭证写入。
 #### SEC-01：Connector 网络安全与 SSRF 防护
 
 - **任务目标：** 建立所有外部 HTTP 请求统一经过的安全边界。
@@ -254,7 +254,7 @@
 - **验收标准：** 工具生命周期状态合法；按授权上下文返回可发现工具；跨租户工具不可见。
 - **测试要求：** 发布状态机、版本不可变、namespace 冲突、平台/租户作用域和授权过滤。
 - **前置依赖任务：** BE-03、DB-04。
-- **当前状态：** [进行中] Tool Registry、平台管理员可信授权、租户 Owner/Admin 管理、版本快照与发布历史、RLS 权限过滤及数据库不可变约束均已实现；PR #36 全部 Required CI Gate、Lint、类型检查、回归测试、迁移、Workspace 构建、依赖审计和 Docker 构建通过，等待合并。
+- **当前状态：** [x] 已完成并通过验收（PR #36 已于 2026-12-11 合并至 `main`；Merge Commit：`ac456fcd7589b791f3bfe9b24fb5ce6d8306d917`；Required CI Gate Run #430 全部通过，包含 Lint、类型检查、回归测试、PostgreSQL 迁移与集成测试、Workspace 构建、依赖安全审计及 MCP Server Docker 构建）。已交付平台/租户 Tool Registry、Draft 与不可变版本快照、发布/撤销/回滚、平台管理员可信授权、租户 Owner/Admin 管理、namespace 保留、RLS 隔离及发现权限过滤。平台管理员授权仍须通过受控数据库运维流程授予/撤销；工具发现不代表执行授权，执行时授权由 BE-07 实现。
 
 #### BE-07：统一 ToolExecutionService 与 REST Tool 执行引擎
 
