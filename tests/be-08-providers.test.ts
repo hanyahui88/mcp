@@ -158,9 +158,9 @@ test("BE-08 zeroizes the same credential Buffer for retained Claude streaming ad
     const request = JSON.parse(String(init?.body ?? "{}")) as { stream?: boolean };
     if (request.stream) {
       return new Response([
-        'event: message_start\\ndata: {"type":"message_start","message":{"id":"m1"}}\\n\\n',
-        'event: message_delta\\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}\\n\\n',
-        'event: message_stop\\ndata: {"type":"message_stop"}\\n\\n'
+        'event: message_start\ndata: {"type":"message_start","message":{"id":"m1"}}\n\n',
+        'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}\n\n',
+        'event: message_stop\ndata: {"type":"message_stop"}\n\n'
       ].join(""), { status: 200, headers: { "Content-Type": "text/event-stream" } });
     }
     return new Response(JSON.stringify({
