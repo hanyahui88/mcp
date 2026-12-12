@@ -33,8 +33,9 @@ export interface ProviderRuntimeMetadata {
 /**
  * Runtime Provider 入口。
  *
- * 先解析配置和短时 Key，再创建适配器；Provider 实例只交给调用方执行模型请求，
- * 不包含 tenantId/credentialId 之外的凭证明文，也不能通过返回值读取 Key。
+ * 先解析配置和短时 Key，再创建适配器；适配器只持有凭证 Buffer 的引用。
+ * CredentialReader 在回调结束（包括异常）后清零 Buffer，因此即使调用方保留
+ * Provider 实例，也无法在凭证作用域结束后继续使用原始 Key。
  */
 export class ProviderRuntimeService {
   constructor(private readonly credentials: ProviderCredentialReader) {}
@@ -49,7 +50,7 @@ export class ProviderRuntimeService {
       context,
       providerConfigId,
       (secret, metadata) => callback(
-        createRuntimeProvider(metadata.config, secret.toString("utf8")),
+        createRuntimeProvider(metadata.config, secret),
         {
           credentialId: metadata.credentialId,
           scope: metadata.scope,
