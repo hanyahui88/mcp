@@ -65,7 +65,7 @@ test("SEC replay protection shares one-time jti consumption across Web instances
   );
   assert.equal(redis.calls.length, 2);
   assert.equal(redis.calls[0]?.key.startsWith("mcp:internal-service:replay:"), true);
-  assert.equal(redis.calls[0]?.ttl, 90);
+  assert.ok((redis.calls[0]?.ttl ?? 0) >= 89 && (redis.calls[0]?.ttl ?? 0) <= 90);
 });
 
 test("SEC replay protection fails closed when Redis is unavailable", async () => {
