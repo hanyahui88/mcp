@@ -17,7 +17,6 @@ import {
   McpServer
 } from "@modelcontextprotocol/server";
 import type { CallToolResult, InputRequiredResult } from "@modelcontextprotocol/server";
-import type { SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
 import * as z from "zod/v4";
 import { fileStorage } from "./file-storage.js";
 import { warehouseImportClient } from "./warehouse-client.js";
@@ -59,6 +58,10 @@ interface TokenStoragePort {
   hasToken(): Promise<boolean>;
 }
 
+interface SkillsExtensionPort {
+  attach(server: McpServer): void;
+}
+
 interface McpServerDependencies {
   fileStorage?: FileStoragePort;
   warehouseImportClient?: WarehouseImportPort;
@@ -91,7 +94,7 @@ const confirmationSchema = z.object({
  * HTTP 服务由 src/index.ts 创建，并把请求转交给这个 Server。
  */
 export async function createMcpServer(
-  skills: SkillCatalog,
+  skills: SkillsExtensionPort,
   dependencies: McpServerDependencies = {}
 ): Promise<McpServer> {
   // 如果调用方传入了测试替身，就使用测试替身；否则使用项目真实的业务依赖。
