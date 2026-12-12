@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { Redis } from "ioredis";
+import { createRequire } from "node:module";
 import { test } from "node:test";
 import {
   InternalServiceAuthError,
@@ -8,16 +8,27 @@ import {
 } from "../packages/contracts/src/internal-service-auth.js";
 import { RedisInternalReplayStore } from "../apps/web/src/server/redis-replay-store.js";
 
-const redisUrl = process.env.REDIS_URL;
+const requireFromWeb = createRequire(new URL("../apps/web/package.json", import.meta.url));
+type RedisClient = {
+  set(key: string, value: string, ...args: Array<string | number>): Promise<string | null>;
+  quit(): Promise<string>;
+};
+type RedisConstructor = new (
+  url: string,
+  options: { maxRetriesPerRequest: number; connectTimeout: number }
+) => RedisClient;
+const Redis = requireFromWeb("ioredis") as RedisConstructor;
 const secret = "redis-real-replay-integration-secret-at-least-32-bytes";
 
 test("SEC verifies internal service jti replay protection across independent Redis-backed Web instances", {
   skip: !redisUrl,
   timeout: 15_000
 }, async () => {
+  const redisUrl = process.env.REDIS_URL;
+  if (!redisUrl) throw new Error("REDIS_URL is required for the Redis replay integration test");
   const prefix = `mcp:integration:${randomUUID()}:`;
-  const redisA = new Redis(redisUrl!, { maxRetriesPerRequest: 1, connectTimeout: 5_000 });
-  const redisB = new Redis(redisUrl!, { maxRetriesPerRequest: 1, connectTimeout: 5_000 });
+  const redisA = new Redis(redisUrl, { maxRetriesPerRequest: 1, connectTimeout: 5_000 });
+  const redisB = new Redis(redisUrl, { maxRetriesPerRequest: 1, connectTimeout: 5_000 });
   const instanceA = new InternalServiceAuthenticator({
     secret,
     audience: "mcp-web-internal",
