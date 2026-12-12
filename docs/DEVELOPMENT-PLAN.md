@@ -20,9 +20,11 @@
 9. 业务 Token 和模型 Provider Key 不得进入模型上下文、Tool 参数、日志、审计正文或 MCP 返回值；个人凭证失效时不得静默回退共享凭证。
 10. 所有任务默认待开始。只有实现、测试和验收证据齐全后才能改为“已完成并通过验收”。
 
-## 二、当前仓库基线与差距
+## 二、初始规划基线与历史差距
 
-### 已存在（按 main 分支当前目录检查）
+> 本节记录 V1.0 计划初始编制时的仓库情况，仅作历史背景，不代表当前 `main` 状态。当前实现与缺口以各任务条目的“当前状态/当前边界”和 `main` 分支代码为准。
+
+### 计划初始编制时已存在（历史记录）
 
 - 根目录：`package.json`、`bun.lock`、`Dockerfile`、`.env.example`、`tsconfig.json`。
 - MCP/Runtime：`src/index.ts`、`src/mcp-server.ts`、`src/runtime/*`、`src/providers/*`。
@@ -30,7 +32,7 @@
 - 测试：`tests/*`，覆盖 MCP、Runtime、Provider、文件上传/存储等现有能力。
 - CI：`.github/workflows/node-ci.yml`。
 
-### 当前差距（不能误标为已完成）
+### 计划初始编制时的差距（历史记录，不代表当前状态）
 
 - 当前 `package.json` 的 Node engines 仍为 `>=22`；Docker 和 CI 仍使用 Node 22、npm 流程。虽然仓库已有 `bun.lock`，但尚未统一为 Bun 安装、脚本和 CI。
 - 尚不存在目标目录 `apps/web`、`apps/mcp-server`、`workers`、`packages/*`。
@@ -50,7 +52,7 @@
 - [x] 已完成并通过验收
 - [阻塞] 存在未解决问题
 
-当前任务统一标记为 `[ ] 待开始`。任务依赖使用任务编号表示；“无”表示可独立启动。
+任务依赖使用任务编号表示；“无”表示可独立启动。每项任务的状态以该任务条目的“当前状态”为准，不再假设所有任务统一处于待开始状态。
 
 ## 四、任务清单
 
@@ -427,9 +429,9 @@
 - **验收标准：** 标准 MCP Client 可完成授权、工具发现和调用；网关只能通过私有内部 API 执行业务。
 - **测试要求：** MCP 协议 Smoke Test、Token 错误/撤销、Scope/Audience、内部服务认证、工具发现过滤和工具调用转发。
 - **前置依赖任务：** API-02、AUTH-01、BE-06、BE-07。
-- **当前状态：** [进行中] 已按用户确认的 Auth0 Namespaced Claims 约定实现 tenant/user/authorization 映射；OAuth 中间件将已验证身份传给 MCP SDK 的每请求 Server Factory。每个请求创建独立 MCP Server，先通过 Web 内部 API 检查授权撤销状态，再加载当前租户工具快照；动态 tools/list 与 tools/call 已转发至 Web Tool Registry / ToolExecutionService。生产配置要求 MCP OAuth 与 Web 内部 API 同时启用。
-- **当前交付：** Auth0 Claims 验证、请求级租户隔离、Web 内部 API 动态工具注册/执行、在线授权 introspection、生产配置 fail-closed、MCP 使用指南及协议集成测试；租户授权记录查询/撤销 API；Owner/Admin 与成员自助权限已覆盖，并由在线 introspection 即时执行撤销。
-- **当前边界：** 本地数据库授权撤销已可即时阻断 Access Token；Auth0 Refresh Token Family / Grant 的供应商侧撤销仍待 Management API 接入。CI 和 Auth0 测试租户真实 Token Claims/撤销 E2E 尚待验证；Claude Code、Claude Desktop、ChatGPT 等客户端联调仍属于 AUTH-01 真实客户端验收。不得将本任务标记为生产就绪，直到 Required CI 与真实 Auth0 撤销测试通过。
+- **当前状态：** [代码验收完成，待真实 Auth0 与客户端验收] PR #40 已于 2026-12-12 合并至 `main`（Merge Commit：`865a6632218c777240e5f2f12ca914c4c4c8f497`）；Required CI Gate Run #48934465295 全部通过。已按确认的 Auth0 Namespaced Claims 约定验证 tenant/user/authorization 身份并传入 MCP SDK 每请求 Server Factory；每个请求创建独立 MCP Server，先通过 Web 内部 API 在线复核授权状态，再加载当前租户工具快照；动态 `tools/list` 与 `tools/call` 转发至 Web Tool Registry / ToolExecutionService。SaaS 模式不注册旧的本地商标 Token 直连导入工具，生产配置对 MCP OAuth 与 Web 内部 API 缺失采取 fail-closed。
+- **当前交付：** Auth0 Claims 验证、请求级租户隔离、Web 内部 API 动态工具注册/执行、在线授权 introspection、生产配置校验、MCP 使用指南及协议集成测试；租户授权记录查询/撤销 API；Owner/Admin 与成员自助权限已覆盖，并由在线 introspection 即时执行撤销。
+- **当前边界：** 平台数据库中的授权撤销可即时阻断已签发 Access Token；Auth0 Management API Grant / Refresh Token Family 供应商侧撤销（如需彻底终止供应商授权）仍待接入。Auth0 测试租户真实 Token Claims/撤销 E2E，以及 Claude Code、Claude Desktop、ChatGPT 等真实客户端联调仍待完成。MCP-01 的代码与 CI 验收已完成，但不得据此标记为生产就绪。
 
 ### 安全边界收尾
 
