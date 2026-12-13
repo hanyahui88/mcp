@@ -10,6 +10,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { activeNavigationKey, type NavigationItem, type NavigationKey } from "@/modules/authorization/navigation";
+import { TenantContextBootstrap } from "./tenant-context-bootstrap";
 
 const ICONS: Record<NavigationKey, ReactNode> = {
   dashboard: <AppstoreOutlined />,
@@ -68,7 +69,7 @@ export function AdminShell({ items, user, tenant, children }: AdminShellProps) {
           </form>
         </Layout.Header>
         <Layout.Content id="main-content" className="admin-content" tabIndex={-1}>
-          {children}
+          <TenantContextBootstrap>{children}</TenantContextBootstrap>
         </Layout.Content>
       </Layout>
     </Layout>
