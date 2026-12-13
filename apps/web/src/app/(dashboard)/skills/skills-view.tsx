@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Form, Input, Modal, Space, Table, Tag, Typography, message } from "antd";
+import { Alert, Button, Form, Input, Modal, Space, Table, Tag, Typography, App } from "antd";
 import { ApiClientError, apiGet, apiPost } from "@/lib/api-client";
 
 interface SkillRow {
@@ -11,6 +11,7 @@ interface SkillRow {
 
 /** 租户 Skill 列表、Draft 创建、发布与禁用。 */
 export function SkillsView() {
+  const { message } = App.useApp();
   const [rows, setRows] = useState<SkillRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -42,7 +43,7 @@ export function SkillsView() {
         <Typography.Title level={2} style={{ margin: 0 }}>Skills</Typography.Title>
         <Button type="primary" onClick={() => setCreating(true)}>新建 Skill</Button>
       </Space>
-      {error ? <Alert type="error" showIcon message={error} /> : null}
+      {error ? <Alert type="error" showIcon title={error} /> : null}
       <Table<SkillRow> rowKey="id" dataSource={rows} pagination={false}
         columns={[
           { title: "名称", dataIndex: "name" },
