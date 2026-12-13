@@ -99,11 +99,20 @@ export function buildTargetUrl(
 export async function resolvePinnedAddress(url: URL, resolver: DnsResolver, timeoutMs = 5_000): Promise<PinnedAddress> {
   const hostname = url.hostname.replace(/^\[|\]$/g, "").toLowerCase().replace(/\.$/, "");
   if (!hostname || isLocalHostname(hostname)) {
-    throw new ConnectorError("SSRF_BLOCKED", "Connector destination is not publicly routable");
+    throw new ConnectorError("SSRF_BLOCKED", "Connector destination is not publicly routable", undefined, {
+      reason: "LOCAL_HOSTNAME",
+      hostname
+    });
   }
   const literalFamily = isIP(hostname);
   if (literalFamily) {
-    if (!isPublicAddress(hostname)) throw new ConnectorError("SSRF_BLOCKED", "Connector destination is not publicly routable");
+    if (!isPublicAddress(hostname)) {
+      throw new ConnectorError("SSRF_BLOCKED", "Connector destination is not publicly routable", undefined, {
+        reason: "NON_PUBLIC_IP_LITERAL",
+        hostname,
+        addressFamily: literalFamily
+      });
+    }
     return { address: hostname, family: literalFamily as 4 | 6 };
   }
   let addresses: readonly PinnedAddress[];
@@ -121,11 +130,37 @@ export async function resolvePinnedAddress(url: URL, resolver: DnsResolver, time
   } finally {
     if (timeout) clearTimeout(timeout);
   }
-  if (addresses.length === 0 || addresses.some((item) =>
-    (item.family !== 4 && item.family !== 6) || !isPublicAddress(item.address) ||
-    isIP(item.address) !== item.family
-  )) {
-    throw new ConnectorError("SSRF_BLOCKED", "Connector destination resolved to a non-public address");
+  if (addresses.length === 0) {
+    throw new ConnectorError("SSRF_BLOCKED", "Connector destination has no DNS addresses", undefined, {
+      reason: "DNS_NO_RECORDS",
+      hostname
+    });
+  }
+  const invalidFamily = addresses.some((item) => item.family !== 4 && item.family !== 6);
+  if (invalidFamily) {
+    throw new ConnectorError("SSRF_BLOCKED", "Connector destination returned an invalid address family", undefined, {
+      reason: "DNS_INVALID_ADDRESS_FAMILY",
+      hostname,
+      addressCount: addresses.length
+    });
+  }
+  const familyMismatch = addresses.some((item) => isIP(item.address) !== item.family);
+  if (familyMismatch) {
+    throw new ConnectorError("SSRF_BLOCKED", "Connector destination returned an address family mismatch", undefined, {
+      reason: "DNS_ADDRESS_FAMILY_MISMATCH",
+      hostname,
+      addressCount: addresses.length
+    });
+  }
+  const nonPublic = addresses.filter((item) => !isPublicAddress(item.address));
+  if (nonPublic.length > 0) {
+    throw new ConnectorError("SSRF_BLOCKED", "Connector destination resolved to a non-public address", undefined, {
+      reason: "DNS_CONTAINS_NON_PUBLIC_ADDRESS",
+      hostname,
+      addressCount: addresses.length,
+      rejectedAddressCount: nonPublic.length,
+      rejectedAddressFamilies: [...new Set(nonPublic.map((item) => item.family))].join(",")
+    });
   }
   const first = addresses[0];
   if (!first) throw new ConnectorError("DNS_RESOLUTION_FAILED", "Connector destination DNS resolution failed");
