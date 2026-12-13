@@ -31,7 +31,7 @@ export async function withSessionApi(
       return handler({ session, requestId });
     });
   } catch (error) {
-    return apiError(error, requestId);
+    return apiError(error, requestId, { method: request.method, path: new URL(request.url).pathname });
   }
 }
 
