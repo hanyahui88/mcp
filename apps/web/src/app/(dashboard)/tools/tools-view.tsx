@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Form, Input, Modal, Space, Table, Tag, Typography, message } from "antd";
+import { Alert, Button, Form, Input, Modal, Space, Table, Tag, Typography, App } from "antd";
 import { ApiClientError, apiGet, apiPost } from "@/lib/api-client";
 import { OpenApiPanel } from "./openapi-panel";
 
@@ -12,6 +12,7 @@ interface ToolRow {
 
 /** 已发布工具发现与受控测试；执行仍由 ToolExecutionService 重新授权。 */
 export function ToolsView() {
+  const { message } = App.useApp();
   const [rows, setRows] = useState<ToolRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [target, setTarget] = useState<ToolRow | null>(null);
@@ -40,7 +41,7 @@ export function ToolsView() {
   return (
     <div>
       <Typography.Title level={2}>工具与 OpenAPI</Typography.Title>
-      {error ? <Alert type="error" showIcon message={error} /> : null}
+      {error ? <Alert type="error" showIcon title={error} /> : null}
       <Table<ToolRow> rowKey="id" dataSource={rows} pagination={{ pageSize: 20 }} style={{ marginBottom: 32 }}
         columns={[
           { title: "工具", render: (_, row) => `${row.namespace}.${row.externalName}` },
