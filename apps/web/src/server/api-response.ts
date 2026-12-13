@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { DomainError } from "@mcp/core";
+import { logger, serializeErrorForLog } from "@mcp/observability";
 
 /** API 统一成功信封；data 只包含调用方有权读取的字段。 */
 export interface ApiSuccessEnvelope<T> {
@@ -47,18 +48,38 @@ export function apiNoContent(requestId: string): NextResponse {
 }
 
 /** 将已知错误映射为稳定错误码；未知错误统一 500，绝不透传内部消息。 */
-export function apiError(error: unknown, requestId: string): NextResponse {
-  if (error instanceof ApiRequestError) return failure(error.code, error.message, error.status, requestId);
-  if (error instanceof DomainError) {
-    return failure("TENANT_CONTEXT_INVALID", "可信租户上下文无效或已过期", 401, requestId);
-  }
-  if (error && typeof error === "object" && "code" in error && typeof error.code === "string") {
-    const status = "status" in error && typeof error.status === "number" ? error.status : 400;
-    const message = error instanceof Error && error.message && error.message !== error.code
+export function apiError(
+  error: unknown,
+  requestId: string,
+  request?: { method?: string; path?: string }
+): NextResponse {
+  let code = "INTERNAL_ERROR";
+  let status = 500;
+  let message = "服务内部错误";
+
+  if (error instanceof ApiRequestError) {
+    ({ code, status, message } = error);
+  } else if (error instanceof DomainError) {
+    code = "TENANT_CONTEXT_INVALID";
+    status = 401;
+    message = "可信租户上下文无效或已过期";
+  } else if (error && typeof error === "object" && "code" in error && typeof error.code === "string") {
+    code = error.code;
+    status = "status" in error && typeof error.status === "number" ? error.status : 400;
+    message = error instanceof Error && error.message && error.message !== error.code
       ? error.message : "请求处理失败";
-    return failure(error.code, message, status, requestId);
   }
-  return failure("INTERNAL_ERROR", "服务内部错误", 500, requestId);
+
+  const level = status >= 500 ? "error" : "warn";
+  logger[level]("API request failed", {
+    requestId,
+    ...(request?.method ? { method: request.method } : {}),
+    ...(request?.path ? { path: request.path } : {}),
+    status,
+    errorCode: code,
+    error: serializeErrorForLog(error)
+  });
+  return failure(code, message, status, requestId);
 }
 
 function failure(code: string, message: string, status: number, requestId: string): NextResponse {
