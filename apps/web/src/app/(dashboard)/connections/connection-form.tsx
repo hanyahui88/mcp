@@ -1,6 +1,6 @@
 "use client";
 
-import { Form, Input, InputNumber, Modal, Select, message } from "antd";
+import { Form, Input, InputNumber, Modal, Select, App } from "antd";
 import { ApiClientError, apiPatch, apiPost } from "@/lib/api-client";
 
 export interface ConnectionInput {
@@ -21,6 +21,7 @@ interface Props {
 
 /** 连接创建/编辑表单；Base URL 与认证方式只保存在服务端配置中。 */
 export function ConnectionForm({ connection, onClose, onSaved }: Props) {
+  const { message } = App.useApp();
   const [form] = Form.useForm<ConnectionInput>();
 
   const submit = async () => {

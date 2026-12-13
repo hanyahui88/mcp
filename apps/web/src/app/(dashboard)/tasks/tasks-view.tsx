@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Space, Table, Tag, Typography, message } from "antd";
+import { Alert, Button, Space, Table, Tag, Typography, App } from "antd";
 import { ApiClientError, apiGet, apiPost } from "@/lib/api-client";
 
 interface TaskRow {
@@ -15,6 +15,7 @@ const COLORS: Record<string, string> = {
 
 /** 当前租户异步任务列表与取消。 */
 export function TasksView() {
+  const { message } = App.useApp();
   const [rows, setRows] = useState<TaskRow[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,7 +33,7 @@ export function TasksView() {
   return (
     <div>
       <Typography.Title level={2}>任务</Typography.Title>
-      {error ? <Alert type="error" showIcon message={error} /> : null}
+      {error ? <Alert type="error" showIcon title={error} /> : null}
       <Table<TaskRow> rowKey="id" dataSource={rows} pagination={{ pageSize: 20 }}
         columns={[
           { title: "任务", dataIndex: "id", ellipsis: true },

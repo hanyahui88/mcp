@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Form, Input, Modal, Space, Spin, Table, Tag, Typography, message } from "antd";
+import { Alert, Button, Form, Input, Modal, Space, Spin, Table, Tag, Typography, App } from "antd";
 import { ApiClientError, apiGet, apiPost } from "@/lib/api-client";
 import { MembersPanel } from "./members-panel";
 
@@ -17,6 +17,7 @@ const ROLE_COLOR: Record<string, string> = { owner: "gold", admin: "blue", membe
 
 /** 租户列表、创建与切换；成员管理在选中租户后展开。 */
 export function TenantsView() {
+  const { message } = App.useApp();
   const [rows, setRows] = useState<TenantRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -61,8 +62,8 @@ export function TenantsView() {
     }
   };
 
-  if (loading) return <Spin tip="加载租户…"><div style={{ minHeight: 120 }} /></Spin>;
-  if (error) return <Alert type="error" showIcon message={error} action={<Button onClick={() => void load()}>重试</Button>} />;
+  if (loading) return <Spin description="加载租户…"><div style={{ minHeight: 120 }} /></Spin>;
+  if (error) return <Alert type="error" showIcon title={error} action={<Button onClick={() => void load()}>重试</Button>} />;
 
   return (
     <div>

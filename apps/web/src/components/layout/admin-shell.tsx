@@ -40,7 +40,7 @@ export function AdminShell({ items, user, tenant, children }: AdminShellProps) {
     <Layout style={{ minHeight: "100vh" }}>
       <a className="skip-link" href="#main-content">跳到主要内容</a>
       <Layout.Sider
-        theme="light" width={240} breakpoint="lg" collapsedWidth={0}
+        theme="light" width={240} breakpoint="lg" collapsible collapsedWidth={0}
         style={{ borderRight: "1px solid #e6e8ef" }}
       >
         <div className="admin-brand">MCP SaaS</div>

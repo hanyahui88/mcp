@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Button, Form, Input, Modal, Popconfirm, Select, Space, Table, Tag, message } from "antd";
+import { Button, Form, Input, Modal, Popconfirm, Select, Space, Table, Tag, App } from "antd";
 import { ApiClientError, apiDelete, apiGet, apiPost } from "@/lib/api-client";
 
 interface CredentialRow {
@@ -17,6 +17,7 @@ interface Props { connection: { id: string; name: string }; onClose: () => void 
 
 /** 连接凭证：脱敏状态、添加、验证、撤销与删除；明文只在提交时存在。 */
 export function CredentialsPanel({ connection, onClose }: Props) {
+  const { message } = App.useApp();
   const [rows, setRows] = useState<CredentialRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [form] = Form.useForm<{ scope: "personal" | "tenant_shared"; secret: string; expiresAt?: string }>();

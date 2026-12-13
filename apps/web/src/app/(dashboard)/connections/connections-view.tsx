@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Space, Spin, Table, Tag, Typography, message } from "antd";
+import { Alert, Button, Space, Spin, Table, Tag, Typography, App } from "antd";
 import { ApiClientError, apiGet, apiPost } from "@/lib/api-client";
 import { ConnectionForm, type ConnectionInput } from "./connection-form";
 import { CredentialsPanel } from "./credentials-panel";
@@ -16,6 +16,7 @@ export interface ConnectionRow extends ConnectionInput {
 
 /** 业务连接列表：创建、编辑、启停、测试与凭证管理。 */
 export function ConnectionsView() {
+  const { message } = App.useApp();
   const [rows, setRows] = useState<ConnectionRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
