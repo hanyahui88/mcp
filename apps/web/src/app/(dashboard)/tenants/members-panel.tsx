@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Form, Input, Modal, Popconfirm, Select, Space, Table, Tabs, Tag, message } from "antd";
+import { Alert, Button, Form, Input, Modal, Popconfirm, Select, Space, Table, Tabs, Tag, App } from "antd";
 import { ApiClientError, apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api-client";
 
 interface TenantRef { tenantId: string; tenantName: string; role: "owner" | "admin" | "member" }
@@ -16,6 +16,7 @@ interface InvitationRow {
 
 /** 成员、角色和邀请管理；角色变更仅 Owner，邀请权限由服务端再次校验。 */
 export function MembersPanel({ tenant, onClose }: { tenant: TenantRef; onClose: () => void }) {
+  const { message } = App.useApp();
   const [members, setMembers] = useState<MemberRow[]>([]);
   const [invitations, setInvitations] = useState<InvitationRow[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +48,7 @@ export function MembersPanel({ tenant, onClose }: { tenant: TenantRef; onClose: 
 
   return (
     <Modal title={`${tenant.tenantName} · 成员管理`} open width={860} footer={null} onCancel={onClose}>
-      {error ? <Alert type="error" showIcon message={error} style={{ marginBottom: 16 }} /> : null}
+      {error ? <Alert type="error" showIcon title={error} style={{ marginBottom: 16 }} /> : null}
       <Tabs
         items={[
           {
@@ -91,7 +92,7 @@ export function MembersPanel({ tenant, onClose }: { tenant: TenantRef; onClose: 
             key: "invitations",
             label: "邀请",
             children: (
-              <Space direction="vertical" style={{ width: "100%" }} size="large">
+              <Space orientation="vertical" style={{ width: "100%" }} size="large">
                 <Form form={inviteForm} layout="inline" onFinish={(values) => void run(
                   async () => { await apiPost(`/api/v1/tenants/${tenant.tenantId}/invitations`, values); inviteForm.resetFields(); },
                   "邀请已创建。邀请链接需由受邀者完成登录后接受。"
