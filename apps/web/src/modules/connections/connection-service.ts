@@ -84,7 +84,8 @@ function mapConnectorError(error: unknown): never {
       : error.code === "RATE_LIMITED" || error.code === "CONCURRENCY_LIMIT" ? 429
       : error.code === "UPSTREAM_ERROR" || error.code === "DNS_RESOLUTION_FAILED" ? 502
       : 400;
-    fail(error.code, status, error.message, error);
+    // 外层 message 保持稳定错误码，原始诊断信息只放在服务端日志可遍历的 cause 中。
+    fail(error.code, status, error.code, error);
   }
   throw error;
 }
