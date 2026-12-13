@@ -147,6 +147,9 @@ jobs:
       - name: Build database package for Web Workspace
         if: matrix.workspace == 'apps/web'
         run: bun run build:database
+      - name: Build storage package for Web Workspace
+        if: matrix.workspace == 'apps/web'
+        run: bun run --cwd packages/storage build
       - name: Build SEC-01 Connector for Web Workspace
         if: matrix.workspace == 'apps/web'
         run: bun run build:connector

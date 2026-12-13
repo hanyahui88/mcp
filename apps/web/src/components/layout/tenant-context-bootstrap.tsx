@@ -27,7 +27,10 @@ export function TenantContextBootstrap({ children }: { readonly children: ReactN
     }
   }, [router]);
 
-  useEffect(() => { void initialize(); }, [initialize, pathname]);
+  useEffect(() => {
+    if (!pathname) return;
+    void initialize();
+  }, [initialize, pathname]);
 
   if (state === "loading") {
     return <Spin description="正在初始化租户上下文…"><div style={{ minHeight: 120 }} /></Spin>;
