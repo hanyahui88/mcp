@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button, Card, Form, Input, Radio, Space, Tag, Typography, message } from "antd";
+import { Button, Card, Form, Input, Radio, Space, Tag, Typography, App } from "antd";
 import { ApiClientError, apiGet, apiPost } from "@/lib/api-client";
 
 interface ImportRecord {
@@ -12,6 +12,7 @@ interface ImportRecord {
 
 /** OpenAPI 导入：创建异步任务、轮询状态、生成审核用 Draft（绝不自动发布）。 */
 export function OpenApiPanel() {
+  const { message } = App.useApp();
   const [form] = Form.useForm();
   const [record, setRecord] = useState<ImportRecord | null>(null);
   const [busy, setBusy] = useState(false);
