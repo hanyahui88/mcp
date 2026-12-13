@@ -19,7 +19,8 @@ export class ConnectorError extends Error {
   constructor(
     readonly code: ConnectorErrorCode,
     message: string,
-    readonly retryAfterMs?: number
+    readonly retryAfterMs?: number,
+    readonly details?: Readonly<Record<string, string | number | boolean>>
   ) {
     super(message);
     this.name = "ConnectorError";
