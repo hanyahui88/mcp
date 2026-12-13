@@ -42,21 +42,16 @@ export async function POST(request: NextRequest) {
         return apiOk({ selected: true, tenantId: currentTenantId, role: actor.role, initialized: false }, requestId);
       }
 
-      const memberships = await service.list(session.userId);
-      const firstActiveMembership = memberships.find((membership) =>
-        membership.tenantStatus === "active" && membership.membershipStatus === "active"
-      );
-      if (!firstActiveMembership) return apiOk({ selected: false }, requestId);
+      const selected = await service.resolveDefault(session, requestId);
+      if (!selected) return apiOk({ selected: false }, requestId);
 
-      // 列表读取后再次通过 TenantService 校验，避免成员关系并发撤销时写入失效 Cookie。
-      const { actor } = await service.authorize(session, firstActiveMembership.tenantId, requestId);
       const response = apiOk({
         selected: true,
-        tenantId: firstActiveMembership.tenantId,
-        role: actor.role,
+        tenantId: selected.tenantId,
+        role: selected.role,
         initialized: true
       }, requestId);
-      response.cookies.set("mcp_tenant_id", firstActiveMembership.tenantId, {
+      response.cookies.set("mcp_tenant_id", selected.tenantId, {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
         sameSite: "lax",
