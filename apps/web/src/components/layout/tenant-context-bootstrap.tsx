@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Alert, Button, Spin } from "antd";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { ApiClientError, apiPost } from "@/lib/api-client";
 
 type BootstrapState = "loading" | "ready" | "empty" | "error";
@@ -11,19 +11,21 @@ type BootstrapState = "loading" | "ready" | "empty" | "error";
 /** 在渲染租户业务页面前完成默认租户 Cookie 初始化，避免页面请求抢先返回 TENANT_NOT_SELECTED。 */
 export function TenantContextBootstrap({ children }: { readonly children: ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [state, setState] = useState<BootstrapState>("loading");
   const [error, setError] = useState("租户上下文初始化失败");
 
   const initialize = useCallback(async () => {
     setState("loading");
     try {
-      const result = await apiPost<{ selected: boolean }>("/api/v1/tenant-context");
+      const result = await apiPost<{ selected: boolean; initialized?: boolean }>("/api/v1/tenant-context");
+      if (result.initialized) router.refresh();
       setState(result.selected ? "ready" : "empty");
     } catch (cause) {
       setError(cause instanceof ApiClientError ? cause.message : "租户上下文初始化失败");
       setState("error");
     }
-  }, []);
+  }, [router]);
 
   useEffect(() => { void initialize(); }, [initialize]);
 
