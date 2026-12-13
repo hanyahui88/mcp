@@ -49,6 +49,6 @@ export async function withTenantApi(
       return handler({ session, tenantId, requestId });
     });
   } catch (error) {
-    return apiError(error, requestId);
+    return apiError(error, requestId, { method: request.method, path: new URL(request.url).pathname });
   }
 }
