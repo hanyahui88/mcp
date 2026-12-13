@@ -309,10 +309,10 @@ export function sanitizeLogFields(value: unknown, depth = 0): unknown {
 }
 
 const SENSITIVE_TEXT_PATTERNS: readonly RegExp[] = [
-  /\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+\\/-]+=*/gi,
-  /([?&](?:access_token|refresh_token|token|api[_-]?key|secret|password)=)[^&#\\s]*/gi,
-  /((?:authorization|cookie|token|secret|password|api[_-]?key|credential)\\s*[:=]\\s*)[^,;\\s]+/gi,
-  /(https?:\\/\\/)[^\\s/@:]+:[^\\s/@]+@/gi
+  /\b(Bearer|Basic)\s+[A-Za-z0-9._~+\/-]+=*/gi,
+  /([?&](?:access_token|refresh_token|token|api[_-]?key|secret|password)=)[^&#\s]*/gi,
+  /((?:authorization|cookie|token|secret|password|api[_-]?key|credential)\s*[:=]\s*)[^,;\s]+/gi,
+  /(https?:\/\/)[^\s/@:]+:[^\s/@]+@/gi
 ];
 
 /** 对异常消息与堆栈中的内嵌凭证进行文本级脱敏。 */
