@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Popconfirm, Space, Table, Tag, Typography, message } from "antd";
+import { Alert, Button, Popconfirm, Space, Table, Tag, Typography, App } from "antd";
 import { ApiClientError, apiGet, apiPost } from "@/lib/api-client";
 
 interface ClientRow {
@@ -15,6 +15,7 @@ interface AuthorizationRow {
 
 /** MCP 客户端与 OAuth 授权；撤销后 MCP 在线 introspection 会立即拒绝后续请求。 */
 export function McpClientsView() {
+  const { message } = App.useApp();
   const [clients, setClients] = useState<ClientRow[]>([]);
   const [authorizations, setAuthorizations] = useState<AuthorizationRow[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +44,7 @@ export function McpClientsView() {
   return (
     <div>
       <Typography.Title level={2}>MCP 客户端</Typography.Title>
-      {error ? <Alert type="error" showIcon message={error} /> : null}
+      {error ? <Alert type="error" showIcon title={error} /> : null}
       <Typography.Title level={4}>可见客户端</Typography.Title>
       <Table<ClientRow> rowKey="id" dataSource={clients} size="small" pagination={false} style={{ marginBottom: 24 }}
         columns={[
