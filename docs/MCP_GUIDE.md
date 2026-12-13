@@ -108,7 +108,10 @@ bun audit
 - 敏感字段先递归脱敏，再由 Pino redact 二次保护。Authorization、Cookie、Token、Secret、Password、API Key、Credential、密文以及请求/响应正文不得写入日志。
 - 分布式追踪使用 OpenTelemetry SDK 和 W3C Trace Context。HTTP 入口创建 Server Span，校验并提取外部 `traceparent`，向下游传递当前 Span 的 `traceparent` 与 `x-request-id`。
 - 配置 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` 或 `OTEL_EXPORTER_OTLP_ENDPOINT` 后，通过 OTLP/HTTP 导出 Trace；可选使用 `OTEL_EXPORTER_OTLP_TRACES_HEADERS` 或 `OTEL_EXPORTER_OTLP_HEADERS` 配置 Collector 认证 Header。未配置 Collector 时服务仍可启动。
-- API 错误使用统一 `code`、`message`、`requestId`；内部异常统一返回 `INTERNAL_ERROR`，不返回堆栈、内部路径或上游原始错误正文。
+- API 错误使用统一 `code`、`message`、`requestId`；客户端不返回堆栈、内部路径或上游原始错误正文。
+- Web 统一 API 异常入口必须输出结构化诊断日志，至少包含 requestId、method、path、status、errorCode、异常 name/message/stack 和有限层级 cause；4xx 使用 warn，5xx 使用 error。
+- 异常消息、堆栈和 details 必须经过文本级与字段级脱敏；不得记录请求/响应正文、完整 URL、Authorization、Cookie、Token、Secret、Password、API Key 或凭证明文。
+- Connector 的安全拒绝错误可附带机器可读 reason、hostname、地址数量/地址族等诊断元数据；禁止记录被拒绝的实际 IP 列表或完整目标 URL。
 
 ## 8. SaaS 安全边界
 

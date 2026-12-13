@@ -308,6 +308,50 @@ export function sanitizeLogFields(value: unknown, depth = 0): unknown {
   return String(value);
 }
 
+const SENSITIVE_TEXT_PATTERNS: readonly RegExp[] = [
+  /\b(Bearer|Basic)\s+[A-Za-z0-9._~+\/-]+=*/gi,
+  /([?&](?:access_token|refresh_token|token|api[_-]?key|secret|password)=)[^&#\s]*/gi,
+  /((?:authorization|cookie|token|secret|password|api[_-]?key|credential)\s*[:=]\s*)[^,;\s]+/gi,
+  /(https?:\/\/)[^\s/@:]+:[^\s/@]+@/gi
+];
+
+/** 对异常消息与堆栈中的内嵌凭证进行文本级脱敏。 */
+export function sanitizeLogText(value: string, maxLength = 4_000): string {
+  let sanitized = value;
+  for (const pattern of SENSITIVE_TEXT_PATTERNS) {
+    sanitized = sanitized.replace(pattern, (_match, prefix: string | undefined) =>
+      prefix ? `${prefix}[REDACTED]` : "[REDACTED]"
+    );
+  }
+  return sanitized.length > maxLength ? `${sanitized.slice(0, maxLength)}[TRUNCATED]` : sanitized;
+}
+
+export interface SerializedError {
+  readonly name: string;
+  readonly message: string;
+  readonly stack?: string;
+  readonly details?: unknown;
+  readonly cause?: SerializedError;
+}
+
+/** 序列化异常及有限层级的 cause；字段脱敏由统一日志管线再次执行。 */
+export function serializeErrorForLog(error: unknown, depth = 0): SerializedError {
+  if (depth >= 4) return { name: "Error", message: "[CAUSE_DEPTH_LIMIT]" };
+  if (!(error instanceof Error)) {
+    return { name: "NonErrorThrown", message: sanitizeLogText(String(error)) };
+  }
+  const candidate = error as Error & { details?: unknown; cause?: unknown };
+  const details = candidate.details === undefined ? undefined : sanitizeLogFields(candidate.details);
+  const cause = candidate.cause === undefined ? undefined : serializeErrorForLog(candidate.cause, depth + 1);
+  return {
+    name: sanitizeLogText(error.name || "Error", 200),
+    message: sanitizeLogText(error.message || "Unknown error"),
+    ...(error.stack ? { stack: sanitizeLogText(error.stack, 8_000) } : {}),
+    ...(details === undefined ? {} : { details }),
+    ...(cause ? { cause } : {})
+  };
+}
+
 function writeLog(level: LogLevel, message: string, fields: LogFields = {}): void {
   pinoLogger[level](sanitizeLogFields(fields) as LogFields, message);
 }

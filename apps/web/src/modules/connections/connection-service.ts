@@ -27,14 +27,16 @@ export interface ConnectionInput {
 }
 
 export class ConnectionServiceError extends TenantAccessError {
-  constructor(code: string, status: number) {
+  constructor(code: string, status: number, message = code, cause?: unknown) {
     super(code, status);
+    this.message = message;
+    this.cause = cause;
     this.name = "ConnectionServiceError";
   }
 }
 
-function fail(code: string, status: number): never {
-  throw new ConnectionServiceError(code, status);
+function fail(code: string, status: number, message = code, cause?: unknown): never {
+  throw new ConnectionServiceError(code, status, message, cause);
 }
 
 /** 连接输入采用严格字段白名单，拒绝 tenantId、userId、凭证和执行参数等越权字段。 */
@@ -82,7 +84,8 @@ function mapConnectorError(error: unknown): never {
       : error.code === "RATE_LIMITED" || error.code === "CONCURRENCY_LIMIT" ? 429
       : error.code === "UPSTREAM_ERROR" || error.code === "DNS_RESOLUTION_FAILED" ? 502
       : 400;
-    fail(error.code, status);
+    // 外层 message 保持稳定错误码，原始诊断信息只放在服务端日志可遍历的 cause 中。
+    fail(error.code, status, error.code, error);
   }
   throw error;
 }
