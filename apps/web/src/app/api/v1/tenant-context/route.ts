@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { TenantService } from "@/modules/tenant/tenant-service";
+import { TenantAccessError, TenantService } from "@/modules/tenant/tenant-service";
 import { ApiRequestError, apiOk } from "@/server/api-response";
 import { withTenantRuntime } from "@/server/identity";
 import { getRequestId, requirePlatformSession, tenantErrorResponse } from "@/server/tenant-http";
@@ -38,12 +38,24 @@ export async function POST(request: NextRequest) {
       const service = new TenantService(tenants);
       const currentTenantId = request.cookies.get("mcp_tenant_id")?.value;
       if (currentTenantId) {
-        const { actor } = await service.authorize(session, currentTenantId, requestId);
-        return apiOk({ selected: true, tenantId: currentTenantId, role: actor.role, initialized: false }, requestId);
+        try {
+          const { actor } = await service.authorize(session, currentTenantId, requestId);
+          return apiOk({ selected: true, tenantId: currentTenantId, role: actor.role, initialized: false }, requestId);
+        } catch (error) {
+          if (!(error instanceof TenantAccessError) ||
+              !["TENANT_MEMBERSHIP_REQUIRED", "TENANT_ACCESS_SUSPENDED", "VALIDATION_FAILED"].includes(error.code)) {
+            throw error;
+          }
+          // 成员关系已撤销或租户已失效时，清除旧选择并尝试恢复到其他有效成员租户。
+        }
       }
 
       const selected = await service.resolveDefault(session, requestId);
-      if (!selected) return apiOk({ selected: false }, requestId);
+      if (!selected) {
+        const response = apiOk({ selected: false }, requestId);
+        response.cookies.delete("mcp_tenant_id");
+        return response;
+      }
 
       const response = apiOk({
         selected: true,
