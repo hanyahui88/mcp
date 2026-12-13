@@ -70,7 +70,7 @@ Token 保存在服务端本机数据目录，不通过工具参数、Prompt 或�
 - Auth0 Access Token Action 必须添加 `https://mcp.duxijnglab.com/claims/tenant_id`、`https://mcp.duxijnglab.com/claims/user_id`、`https://mcp.duxijnglab.com/claims/authorization_id` 三个 Namespaced Claims。tenant/user 必须为平台 UUID；authorization 必须指向当前 MCP 授权记录。
 - MCP-01 代码已通过 PR #40 合并到 `main`（Merge Commit：`865a6632218c777240e5f2f12ca914c4c4c8f497`），Required CI Gate Run #48934465295 全部通过。该结果代表代码与自动化验收完成，不代表 Auth0 测试租户和第三方 MCP 客户端的生产 E2E 已完成。
 - 租户授权记录可通过 `GET /api/v1/oauth-authorizations` 查看，并通过 `POST /api/v1/oauth-authorizations/{authorizationId}/revoke` 撤销。Member 只能查看/撤销本人记录；Owner/Admin 可管理本租户记录。MCP 请求会在线复核该记录，撤销后已签发 Access Token 立即无法继续访问。该操作不等同于 Auth0 Refresh Token Family 撤销。
-- 每个 MCP HTTP 请求创建独立 Server 实例；网关先通过 Web 内部 API introspect 当前授权，再按当前租户/用户加载工具快照。`tools/list` 与 `tools/call` 均由 Web 端重新校验成员关系、授权状态和 Scope，调用统一 ToolExecutionService。
+- 每个 MCP HTTP 请求创建独立 Server 实例；网关先通过 Web 内部 API introspect 当前授权，再按当前租户/用户加载工具快照。 `tools/list` 与 `tools/call` 均由 Web 端重新校验成员关系、授权状态和 Scope，调用统一 ToolExecutionService。
 - 配置 SaaS 内部 API 后，旧的本机商标 Token 导入工具不再注册；商标业务能力应通过 Web Tool Registry 和统一执行服务发布。独立本地模式仍保留原有工具供开发兼容。
 - 不得提交真实 Token、API Key、Cookie 或 OpenBao 凭证。
 
@@ -117,7 +117,7 @@ bun audit
 - 业务 Token 和 Provider Key 由 Web/Worker 凭证模块管理。生产凭证使用 OpenBao Transit 包装 DEK；OpenBao Token 只注入可信 Web/Worker，绝不能注入 MCP Server。
 - Tool Registry 的发现权限不等于执行权限；工具执行时仍须经过统一 ToolExecutionService 的授权、参数校验、凭证解析、Connector 和审计流程。
 - MCP Server 不得绕过私有内部 API 边界直接读取 SaaS 数据库或凭证。
-- Worker 启动必须配置 `REDIS_URL`、`WEB_INTERNAL_URL`、至少 32 字节的 `INTERNAL_SERVICE_SECRET`、普通 RLS `DATABASE_URL` 和独立 `OUTBOX_DATABASE_URL`；后者必须使用 `deploy/postgres/worker-outbox-role.sql` 创建的最小权限账号。生产环境 `REDIS_URL` 必须使用 `rediss://` 且包含 Redis ACL 密码；Web 内部防重放 Redis 与 Worker BullMQ 队列均在启动时拒绝明文或未认证的生产 Redis URL。不得复用 Web/Worker 普通数据库账号作为 Outbox 全租户扫描账号。
+- Worker 启动必须配置 `REDIS_URL`、`WEB_INTERNAL_URL`、至少 32 字节的 `INTERNAL_SERVICE_SECRET`、普通 RLS `DATABASE_URL` 和独立 `OUTBOX_DATABASE_URL`；后者必须使用 `deploy/postgres/worker-outbox-role.sql` 创建的最小权限账号。生产环境 `REDIS_URL` 必须使用 `rediss://` 且包含 Redis ACL 密码；应用启动校验不替代 Redis 服务端 ACL、证书验证和网络隔离配置。
 - Outbox PostgreSQL 记录是任务投递权威；Redis/BullMQ 只负责调度。队列消息仅携带 taskId 与非可信 tenantId 查询提示，Worker 必须回查 PostgreSQL 并由 Web 再次校验任务、成员、工具版本和幂等策略。
 - Worker 可通过 `QUEUE_NAME`、`QUEUE_CONCURRENCY`、`OUTBOX_POLL_INTERVAL_MS`、`OUTBOX_BATCH_SIZE` 和 `OUTBOX_LEASE_MS` 调整运行参数；Task Attempt 默认每 10 秒续租、45 秒过期，BullMQ stalled job 重新投递后由 PostgreSQL 原子接管过期 Attempt。旧 Worker 的迟到成功/失败结果不会覆盖当前 Attempt。可通过 `TASK_ATTEMPT_LEASE_MS` 和 `TASK_ATTEMPT_HEARTBEAT_MS` 调整租约与心跳，心跳间隔必须小于租约的一半。生产 Redis 应启用 ACL、TLS、持久化和网络白名单；不得将 Redis 凭证提交到仓库。
 - SaaS 高风险工具会在 Tool List 中标记 `requiresConfirmation`。MCP Server 必须通过 MCP Elicitation 请求用户明确确认，用户拒绝、未勾选或客户端不支持 Elicitation 时不得执行。确认记录由 Web 签发，5 分钟过期，只绑定当前 tenant/user/tool/version/参数 SHA-256 摘要，执行时在 PostgreSQL 中原子消费；数据库不保存原始业务参数。
@@ -144,4 +144,5 @@ SaaS 模式的商标业务能力由 Web Tool Registry 和 ToolExecutionService �
 - 回调失败时，服务端会输出 `[auth/callback] authentication failed` 结构化诊断字段：`stage`、安全格式化后的 `errorName`，以及可选的安全错误码。阶段可区分授权响应、回调参数、事务校验、Token 交换与 ID Token 验证、身份和 Session 持久化。
 - 日志刻意不记录异常消息、授权码、State、Nonce、PKCE verifier、Cookie、Token、Client Secret 或用户资料。浏览器仍只收到通用 `/login?error=authentication_failed`，避免向客户端暴露内部错误。
 - 根据日志中的 `stage` 定位服务端问题：事务校验阶段检查回调参数及事务 Cookie；Token 阶段检查 OIDC Discovery、Token Endpoint、JWKS 与 Auth0 应用配置；身份/Session 阶段检查 PostgreSQL 连接、迁移和身份/会话表写入权限。不要将敏感配置或完整请求/响应内容粘贴到日志或工单。
+
 - 本地 Auth0 应用的 Allowed Callback URLs 必须包含实际配置的 `OIDC_REDIRECT_URI`，并与协议、主机、端口和路径完全一致。
