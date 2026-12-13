@@ -146,3 +146,13 @@ SaaS 模式的商标业务能力由 Web Tool Registry 和 ToolExecutionService �
 - 根据日志中的 `stage` 定位服务端问题：事务校验阶段检查回调参数及事务 Cookie；Token 阶段检查 OIDC Discovery、Token Endpoint、JWKS 与 Auth0 应用配置；身份/Session 阶段检查 PostgreSQL 连接、迁移和身份/会话表写入权限。不要将敏感配置或完整请求/响应内容粘贴到日志或工单。
 
 - 本地 Auth0 应用的 Allowed Callback URLs 必须包含实际配置的 `OIDC_REDIRECT_URI`，并与协议、主机、端口和路径完全一致。
+
+
+## SaaS Web Dashboard 租户上下文初始化
+
+- 受保护 Dashboard 在渲染租户业务页面前，先调用 `POST /api/v1/tenant-context` 完成幂等初始化；浏览器不会自行写入租户 Cookie。
+- 当前请求已有 `mcp_tenant_id` 时，服务端通过当前 OIDC Session 和 TenantService 重新校验成员关系，不覆盖用户已选择的租户。
+- Cookie 缺失时，服务端从当前用户的成员关系中选择第一个状态有效的租户，并在响应中设置 HttpOnly、SameSite=Lax、Path=/ Cookie；生产环境启用 Secure。
+- 自动选择使用 TenantService 再次验证成员关系。租户业务页面在初始化完成前不会发起数据请求，避免 `TENANT_NOT_SELECTED`。
+- 没有有效租户成员关系时，引导用户前往 `/tenants` 创建租户或通过邀请加入；租户创建/切换仍由原有服务端 API 写入 Cookie。
+- Cookie 仅表示当前选择，不是授权凭证。所有租户 API 仍须按当前 Session 重新校验租户成员关系和状态；不得信任浏览器传入的 tenantId。
