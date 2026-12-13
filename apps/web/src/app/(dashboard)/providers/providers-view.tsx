@@ -89,7 +89,7 @@ function CredentialsModal({ provider, onClose }: { provider: ProviderRow; onClos
     try { setRows((await apiGet<{ items: CredentialRow[] }>(
       `/api/v1/providers/${provider.id}/credentials`)).items); }
     catch (cause) { message.error(cause instanceof ApiClientError ? cause.message : "凭证加载失败"); }
-  }, [provider.id]);
+  }, [provider.id, message.error]);
   useEffect(() => { void load(); }, [load]);
 
   const run = async (action: () => Promise<unknown>, success: string) => {
