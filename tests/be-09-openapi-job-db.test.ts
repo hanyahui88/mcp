@@ -45,6 +45,7 @@ test("BE-09 persists an async OpenAPI import, processes it through the Worker bo
   const schemaName = `be09_openapi_job_${process.pid}`;
   const roleName = `be09_app_${process.pid}`;
   const userId = randomUUID();
+  const memberId = randomUUID();
   const tenantId = randomUUID();
   const session = {
     sessionId: randomUUID(),
@@ -55,6 +56,7 @@ test("BE-09 persists an async OpenAPI import, processes it through the Worker bo
     emailSnapshot: null,
     expiresAt: new Date(Date.now() + 60_000)
   };
+  const memberSession = { ...session, userId: memberId, subject: "auth0|be09-member" };
 
   try {
     await connection.client.unsafe(`create schema "${schemaName}"`);
@@ -63,12 +65,14 @@ test("BE-09 persists an async OpenAPI import, processes it through the Worker bo
       migrationsFolder: resolve(process.cwd(), "packages/database/migrations"),
       migrationsSchema: schemaName
     });
-    await connection.db.execute(sql`insert into users (id, display_name) values (${userId}, 'BE-09 Test')`);
+    await connection.db.execute(sql`insert into users (id, display_name) values
+      (${userId}, 'BE-09 Test'), (${memberId}, 'BE-09 Member')`);
     await connection.db.execute(sql`insert into tenants (id, name, slug, created_by)
       values (${tenantId}, 'BE-09 Tenant', ${`be09-${process.pid}`}, ${userId})`);
     await connection.db.execute(sql`insert into tenant_members
       (tenant_id, user_id, role, status, joined_at)
-      values (${tenantId}, ${userId}, 'owner', 'active', now())`);
+      values (${tenantId}, ${userId}, 'owner', 'active', now()),
+             (${tenantId}, ${memberId}, 'member', 'active', now())`);
 
     await connection.client.unsafe(`create role "${roleName}" NOLOGIN NOSUPERUSER NOBYPASSRLS`);
     await connection.client.unsafe(`grant usage on schema "${schemaName}" to "${roleName}"`);
@@ -98,6 +102,7 @@ test("BE-09 persists an async OpenAPI import, processes it through the Worker bo
 
     const initial = await service.get(session, tenantId, created.importId) as Record<string, unknown>;
     assert.equal(initial.status, "queued");
+    assert.equal(initial.importId, created.importId);
     assert.equal("sourceDocument" in initial, false);
     assert.equal("sourceUrl" in initial, false);
 
@@ -115,6 +120,56 @@ test("BE-09 persists an async OpenAPI import, processes it through the Worker bo
       tx.execute(sql`select id from tools where tenant_id = ${tenantId}`));
     assert.equal(tenantTools.length, 0,
       "OpenAPI import persists reviewable Draft output only; it must not create or publish Registry tools");
+
+    // 候选选择与 Draft 生成：重复调用幂等，且只创建 Draft，不自动发布。
+    const candidates = await service.candidates(session, tenantId, created.importId);
+    assert.equal(candidates.candidates.length, 1);
+    assert.equal(candidates.candidates[0]?.operationId, "getCustomer");
+    const selected = await service.select(session, tenantId, created.importId,
+      { operationIds: ["getCustomer"] });
+    assert.deepEqual(selected.selectedOperations, ["getCustomer"]);
+    const drafts = await service.createDrafts(session, tenantId, created.importId, "be09-drafts");
+    assert.equal(drafts.drafts.length, 1);
+    const repeated = await service.createDrafts(session, tenantId, created.importId, "be09-drafts-2");
+    assert.deepEqual(repeated.drafts, drafts.drafts);
+    const draftTools = await withTenantContext(connection.db, tenantId, (tx) =>
+      tx.execute(sql`select id, status from tools where tenant_id = ${tenantId}`));
+    assert.equal(draftTools.length, 1);
+    assert.equal(draftTools[0]?.status, "draft");
+
+    // 同名 Draft 已存在时复用已有工具，而不是因唯一约束失败。
+    const duplicate = await service.create(session, tenantId, {
+      document, options: { namespace: "crm" }
+    }, "be09-duplicate-create");
+    await service.process(tenantId, duplicate.importId, "worker-be09", "be09-duplicate-process");
+    const duplicateDrafts = await service.createDrafts(session, tenantId, duplicate.importId, "be09-duplicate-drafts");
+    assert.equal(duplicateDrafts.drafts[0]?.toolId, drafts.drafts[0]?.toolId);
+    const afterDuplicate = await withTenantContext(connection.db, tenantId, (tx) =>
+      tx.execute(sql`select id from tools where tenant_id = ${tenantId}`));
+    assert.equal(afterDuplicate.length, 1);
+
+    // 取消只影响未完成导入；已成功导入不可取消。
+    const cancellable = await service.create(session, tenantId, {
+      document, options: { namespace: "crm-cancel" }
+    }, "be09-cancel-create");
+    await assert.rejects(
+      service.create(memberSession, tenantId, { document, options: { namespace: "crm-member" } },
+        "be09-member-create"),
+      (error: unknown) => error instanceof Error && "code" in error &&
+        error.code === "AUTHORIZATION_DENIED"
+    );
+    await assert.rejects(
+      service.cancel(memberSession, tenantId, cancellable.importId),
+      (error: unknown) => error instanceof Error && "code" in error &&
+        error.code === "AUTHORIZATION_DENIED"
+    );
+    const cancelled = await service.cancel(session, tenantId, cancellable.importId);
+    assert.equal(cancelled.status, "cancelled");
+    await assert.rejects(
+      service.cancel(session, tenantId, created.importId),
+      (error: unknown) => error instanceof Error && "code" in error &&
+        error.code === "OPENAPI_IMPORT_NOT_CANCELLABLE"
+    );
   } finally {
     try { await connection.client.unsafe("reset role"); } catch { /* best-effort role reset */ }
     await connection.client.unsafe(`drop schema if exists "${schemaName}" cascade`);

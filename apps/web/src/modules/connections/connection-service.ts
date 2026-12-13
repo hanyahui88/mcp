@@ -8,6 +8,7 @@ import {
 import { ConnectorError, validateConnectorBaseUrl } from "../../../../../adapters/rest/dist/index.js";
 import type { PlatformSession } from "../identity/identity-service.js";
 import { TenantAccessError, TenantService } from "../tenant/tenant-service";
+import { tenantActionAllowed } from "../authorization/policy";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SYSTEM_TYPES = new Set(["rest", "openapi", "adapter"]);
@@ -100,7 +101,7 @@ export class ConnectionService {
 
   private async authorize(session: PlatformSession, tenantId: string, requestId: string, manage = false) {
     const result = await this.tenantService.authorize(session, tenantId, requestId);
-    if (manage && result.actor.role !== "owner" && result.actor.role !== "admin") {
+    if (manage && !tenantActionAllowed(result.actor.role, "connection.manage")) {
       fail("AUTHORIZATION_DENIED", 403);
     }
     return result;

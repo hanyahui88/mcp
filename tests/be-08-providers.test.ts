@@ -43,6 +43,7 @@ const runtimeConfig = (overrides: Record<string, unknown> = {}) => ({
   baseUrl: "https://api.example.test/v1",
   timeoutMs: 30_000,
   maxOutputTokens: null,
+  endpointPolicy: async () => undefined,
   ...overrides
 });
 

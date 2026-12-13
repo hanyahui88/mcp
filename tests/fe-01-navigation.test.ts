@@ -10,7 +10,7 @@ const keys = (items: ReturnType<typeof visibleNavigation>) => items.map((item) =
 test("FE-01 navigation is filtered by tenant role for experience only", () => {
   assert.deepEqual(keys(visibleNavigation(null)), ["dashboard"]);
   const member = keys(visibleNavigation("member"));
-  for (const key of ["dashboard", "tenants", "connections", "providers", "tools", "skills", "tasks"]) {
+  for (const key of ["dashboard", "tenants", "connections", "providers", "tools", "skills", "tasks", "mcp-clients"]) {
     assert.equal(member.includes(key as never), true, key);
   }
   assert.equal(member.includes("audit" as never), false);
@@ -18,7 +18,7 @@ test("FE-01 navigation is filtered by tenant role for experience only", () => {
   const admin = keys(visibleNavigation("admin"));
   assert.equal(admin.includes("audit" as never), true);
   assert.equal(admin.includes("usage" as never), true);
-  assert.equal(keys(visibleNavigation("owner")).length, 9);
+  assert.equal(keys(visibleNavigation("owner")).length, 10);
 });
 
 test("FE-01 active navigation handles nested routes", () => {

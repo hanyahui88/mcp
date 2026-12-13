@@ -121,11 +121,13 @@ export class TaskConsumer {
         task.id, this.deps.workerId, now, new Date(now.getTime() - this.leaseMs), this.maxAttempts
       ));
     if (!claim?.claimed || !claim.attempt) return;
+    let upstreamStarted = false;
     try {
-      await this.execute(payload.tenantId, claim.task, claim.attempt.id, claim.attempt.attemptNumber);
+      await this.execute(payload.tenantId, claim.task, claim.attempt.id, claim.attempt.attemptNumber,
+        () => { upstreamStarted = true; });
     } catch (error) {
       await this.failOrRetry(payload.tenantId, claim.task.id, claim.attempt.id,
-        claim.attempt.attemptNumber, error);
+        claim.attempt.attemptNumber, error, upstreamStarted);
     }
   }
 
@@ -145,7 +147,10 @@ export class TaskConsumer {
     });
   }
 
-  private async execute(tenantId: string, task: TaskRow, attemptId: string, attemptNumber: number): Promise<void> {
+  private async execute(
+    tenantId: string, task: TaskRow, attemptId: string, attemptNumber: number,
+    onUpstreamStart: () => void
+  ): Promise<void> {
     const stopHeartbeat = this.startHeartbeat(tenantId, attemptId);
     try {
       // 执行前复核任务创建者仍是有效成员，防止成员撤销后继续执行旧任务。
@@ -162,6 +167,14 @@ export class TaskConsumer {
         scopes: [], requestId: `worker-${task.id}-${attemptNumber}`,
         expiresAt: now.getTime() + 5 * 60 * 1000
       });
+      const started = await withTenantContext(this.deps.database, tenantId, (tx) =>
+        new TaskRepository(tx, tenantId).markExecutionStarted(attemptId, this.now()));
+      if (!started.length) {
+        throw Object.assign(new Error("task attempt lease is no longer active"), {
+          code: "TASK_ATTEMPT_LEASE_LOST"
+        });
+      }
+      onUpstreamStart();
       const output = await processor.execute({ tenant, task, attemptNumber, workerId: this.deps.workerId });
       await withTenantContext(this.deps.database, tenantId, (tx) =>
         new TaskRepository(tx, tenantId).completeAttempt(task.id, attemptId, output));
@@ -192,11 +205,16 @@ export class TaskConsumer {
   }
 
   private async failOrRetry(
-    tenantId: string, taskId: string, attemptId: string, attemptNumber: number, error: unknown
+    tenantId: string, taskId: string, attemptId: string, attemptNumber: number,
+    error: unknown, upstreamStarted: boolean
   ): Promise<void> {
     this.onError(error);
     const errorInfo = safeError(error);
-    const retryAt = isRetryable(error) && attemptNumber < this.maxAttempts
+    // 已开始执行后只有显式声明“未触达上游”的错误才允许重试，避免重复副作用。
+    const retryable = upstreamStarted
+      ? Boolean(error && typeof error === "object" && "safeToRetry" in error && error.safeToRetry === true)
+      : isRetryable(error);
+    const retryAt = retryable && attemptNumber < this.maxAttempts
       ? new Date(this.now().getTime() + nextRetryDelay(attemptNumber))
       : undefined;
     await withTenantContext(this.deps.database, tenantId, (tx) =>

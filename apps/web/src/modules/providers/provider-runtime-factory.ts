@@ -35,6 +35,7 @@ function buildProvider(config: ProviderRuntimeConfig, apiKey: string | Buffer): 
     if (!config.baseUrl) throw new ProviderModuleError("PROVIDER_BASE_URL_REQUIRED", 400, "Provider 必须配置 Base URL");
     const shared = {
       apiKey, model: config.model, baseUrl: config.baseUrl, timeoutMs,
+      endpointPolicy: config.endpointPolicy,
       ...(maxTokens ? { extraBody: { max_tokens: maxTokens } } : {})
     };
     return config.provider === "qwen"
@@ -45,12 +46,14 @@ function buildProvider(config: ProviderRuntimeConfig, apiKey: string | Buffer): 
     // DeepSeek 适配器固定使用官方扩展字段，当前不注入 max_tokens。
     return new DeepSeekProvider({
       apiKey, model: config.model, timeoutMs,
+      endpointPolicy: config.endpointPolicy,
       ...(config.baseUrl ? { baseUrl: config.baseUrl } : {})
     });
   }
   if (config.provider === "claude") {
     return new ClaudeProvider({
       apiKey, model: config.model, timeoutMs,
+      endpointPolicy: config.endpointPolicy,
       ...(maxTokens ? { maxTokens } : {}),
       ...(config.baseUrl ? { baseUrl: config.baseUrl } : {})
     });

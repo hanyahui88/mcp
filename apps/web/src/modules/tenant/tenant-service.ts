@@ -161,6 +161,15 @@ export class TenantService {
     return { ...invitation, token };
   }
 
+  /** 邀请列表仅 Owner/Admin 可见；Token 永不出现在响应中。 */
+  async listInvitations(session: PlatformSession, tenantId: string, requestId: string) {
+    const { actor } = await this.authorize(session, tenantId, requestId);
+    if (actor.role !== "owner" && actor.role !== "admin") {
+      throw new TenantAccessError("AUTHORIZATION_DENIED", 403);
+    }
+    return this.tenants.listInvitations(tenantId, session.userId);
+  }
+
   async revokeInvitation(session: PlatformSession, tenantId: string, invitationId: string, requestId: string) {
     requireUuid(invitationId);
     const { actor } = await this.authorize(session, tenantId, requestId);

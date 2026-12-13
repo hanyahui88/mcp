@@ -15,7 +15,7 @@ async function testClaudeToolUseAndResultMapping() {
   };
   try {
     const provider = new ClaudeProvider({
-      apiKey: "test-only-secret", model: "test-claude", baseUrl: "https://example.test"
+      apiKey: "test-only-secret", endpointPolicy: async () => undefined, model: "test-claude", baseUrl: "https://example.test"
     });
     const result = await provider.generate({
       messages: [
@@ -58,7 +58,7 @@ async function testClaudeStreaming() {
   };
   try {
     const provider = new ClaudeProvider({
-      apiKey: "test-only-secret", model: "test-claude", baseUrl: "https://example.test"
+      apiKey: "test-only-secret", endpointPolicy: async () => undefined, model: "test-claude", baseUrl: "https://example.test"
     });
     const deltas = [];
     const result = await provider.stream({

@@ -50,6 +50,8 @@ export interface ProviderRuntimeConfig {
   readonly baseUrl: string | null;
   readonly timeoutMs: number;
   readonly maxOutputTokens: number | null;
+  /** 测试可注入端点检查；生产默认使用 SEC-01 公网地址守卫。 */
+  readonly endpointPolicy?: (endpoint: string | URL) => Promise<void>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

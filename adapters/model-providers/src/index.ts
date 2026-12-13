@@ -24,3 +24,5 @@ export { DeepSeekProvider } from "./deepseek.js";
 export type { DeepSeekProviderConfig } from "./deepseek.js";
 export { QwenProvider } from "./qwen.js";
 export type { QwenProviderConfig } from "./qwen.js";
+export { assertPublicModelEndpoint, isPublicAddress } from "./endpoint-policy.js";
+export type { ModelEndpointAddress, ModelEndpointResolver } from "./endpoint-policy.js";

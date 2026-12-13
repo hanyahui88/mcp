@@ -1,5 +1,6 @@
 import type { PlatformAdminRepository } from "@mcp/database";
 import type { PlatformSession } from "../../identity/identity-service";
+import { tenantActionAllowed, type TenantRole } from "../../authorization/policy";
 
 export class ToolRegistryAuthorizationError extends Error {
   constructor(readonly code: string, readonly status = 403) {
@@ -24,7 +25,7 @@ export class PlatformAdminAuthorizer {
 }
 
 export function requireTenantToolManager(role: string): void {
-  if (role !== "owner" && role !== "admin") {
+  if (!tenantActionAllowed(role as TenantRole, "tool.manage")) {
     throw new ToolRegistryAuthorizationError("AUTHORIZATION_DENIED", 403);
   }
 }

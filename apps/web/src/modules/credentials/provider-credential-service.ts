@@ -6,6 +6,7 @@ import {
 } from "@mcp/database";
 import type { PlatformSession } from "../identity/identity-service";
 import { TenantAccessError, TenantService } from "../tenant/tenant-service";
+import { tenantActionAllowed } from "../authorization/policy";
 import {
   ProviderModuleError, selectActiveProviderConfig,
   type ProviderRuntimeConfig
@@ -89,7 +90,7 @@ export class ProviderCredentialService {
 
   private async authorize(session: PlatformSession, tenantId: string, requestId: string, shared = false) {
     const result = await this.tenantService.authorize(session, tenantId, requestId);
-    if (shared && result.actor.role !== "owner" && result.actor.role !== "admin") {
+    if (shared && !tenantActionAllowed(result.actor.role, "credential.manage_shared")) {
       throw new CredentialServiceError("AUTHORIZATION_DENIED", 403);
     }
     return result.actor;
@@ -171,6 +172,75 @@ export class ProviderCredentialService {
     }));
   }
 
+  /** 使用当前用户可用凭证测试 Provider 配置；不返回 Key 或上游正文。 */
+  async testProvider(session: PlatformSession, tenantId: string, providerConfigId: string, requestId: string) {
+    if (!UUID.test(providerConfigId)) throw new CredentialServiceError("VALIDATION_FAILED", 400);
+    const actor = await this.authorize(session, tenantId, requestId);
+    const selected = await this.resolveProviderCredential(tenantId, actor.userId, providerConfigId);
+    const valid = await this.decryptProviderSecretForCallback(selected, async (secret) =>
+      (await this.validator.validate({
+        provider: selected.config.provider, model: selected.config.model,
+        baseUrl: selected.config.baseUrl, secret, timeoutMs: selected.config.timeoutMs
+      })).valid);
+    return { providerConfigId: selected.config.id, valid };
+  }
+
+  /** 按凭证 ID 重新验证 BYOK Key；失败只更新状态，不回退共享 Key。 */
+  async validateCredentialById(
+    session: PlatformSession, tenantId: string, credentialId: string, requestId: string
+  ) {
+    if (!UUID.test(credentialId)) throw new CredentialServiceError("VALIDATION_FAILED", 400);
+    const actor = await this.authorize(session, tenantId, requestId);
+    const target = await this.repository(tenantId, async (providers) => {
+      const [credential] = await providers.findCredentialById(credentialId);
+      if (!credential) return null;
+      const config = (await providers.listConfigs()).find((item) => item.id === credential.providerConfigId);
+      return config ? { credential, config } : null;
+    });
+    if (!target) throw new CredentialServiceError("CREDENTIAL_NOT_FOUND", 404);
+    if ((target.credential.credentialScope === "tenant_shared" ||
+          target.credential.ownerUserId !== actor.userId) &&
+        !tenantActionAllowed(actor.role, "credential.manage_shared")) {
+      throw new CredentialServiceError("AUTHORIZATION_DENIED", 403);
+    }
+    const record = target.credential;
+    if (record.status === "revoked") throw new CredentialServiceError("CREDENTIAL_REVOKED", 409);
+    const context: CredentialKeyContext = {
+      tenantId, connectionId: record.providerConfigId, credentialId: record.id,
+      credentialScope: record.credentialScope as CredentialScope, ownerUserId: record.ownerUserId
+    };
+    let secret: Buffer;
+    try {
+      secret = await decryptCredential({
+        secretCiphertext: record.secretCiphertext, secretNonce: record.secretNonce,
+        secretTag: record.secretTag, encryptedDek: record.encryptedDek,
+        kmsKeyId: record.kmsKeyId, keyVersion: record.keyVersion,
+        algorithmVersion: record.algorithmVersion
+      }, context, this.keyEncryption);
+    } catch {
+      throw new CredentialServiceError("CREDENTIAL_UNAVAILABLE", 503);
+    }
+    let valid: boolean;
+    try {
+      valid = (await this.validator.validate({
+        provider: target.config.provider, model: target.config.model,
+        baseUrl: target.config.baseUrl, secret, timeoutMs: target.config.timeoutMs
+      })).valid;
+    } finally {
+      secret.fill(0);
+    }
+    await this.repository(tenantId, async (providers, audit) => {
+      await providers.markValidated(credentialId, valid ? "active" : "invalid");
+      await audit.append({
+        actorType: "user", actorUserId: actor.userId, action: "provider_credential.validated",
+        resourceType: "model_provider_credential", resourceId: credentialId,
+        outcome: valid ? "success" : "failure", requestId,
+        metadata: { providerConfigId: target.config.id, scope: record.credentialScope }
+      });
+    });
+    return { credentialId, status: valid ? "active" as const : "invalid" as const, statusCode: null };
+  }
+
   /** 按凭证 ID 撤销，providerConfigId 从数据库记录读取而不是信任请求参数。 */
   async revokeCredentialById(
     session: PlatformSession, tenantId: string, credentialId: string, requestId: string
@@ -181,7 +251,7 @@ export class ProviderCredentialService {
       const [target] = await providers.findCredentialById(credentialId);
       if (!target) return null;
       if ((target.credentialScope === "tenant_shared" || target.ownerUserId !== actor.userId) &&
-          actor.role !== "owner" && actor.role !== "admin") {
+          !tenantActionAllowed(actor.role, "credential.manage_shared")) {
         throw new CredentialServiceError("AUTHORIZATION_DENIED", 403);
       }
       const [revoked] = await providers.setCredentialStatus(credentialId, "revoked");
@@ -205,7 +275,7 @@ export class ProviderCredentialService {
       const target = (await providers.listCredentials(providerConfigId)).find((item) => item.id === credentialId);
       if (!target) return null;
       if ((target.credentialScope === "tenant_shared" || target.ownerUserId !== actor.userId) &&
-          actor.role !== "owner" && actor.role !== "admin") {
+          !tenantActionAllowed(actor.role, "credential.manage_shared")) {
         throw new CredentialServiceError("AUTHORIZATION_DENIED", 403);
       }
       const [revoked] = await providers.setCredentialStatus(credentialId, "revoked");
@@ -258,7 +328,7 @@ export class ProviderCredentialService {
   ): Promise<T> {
     const actor = await this.authorize(session, tenantId, requestId);
     const selected = await this.resolveProviderCredential(tenantId, actor.userId, providerConfigId);
-    return this.useProviderSecret(selected, callback);
+    return this.decryptProviderSecretForCallback(selected, callback);
   }
 
   /**
@@ -284,7 +354,7 @@ export class ProviderCredentialService {
       }
       throw error;
     }
-    return this.useProviderSecret(selected, (secret, metadata) => callback(secret, {
+    return this.decryptProviderSecretForCallback(selected, (secret, metadata) => callback(secret, {
       ...metadata,
       config: toRuntimeConfig(selected.config)
     }));
@@ -317,7 +387,7 @@ export class ProviderCredentialService {
   }
 
   /** 解密 Provider Key；明文只在回调期间存在，任何 KMS/解密失败都不回退。 */
-  private async useProviderSecret<T>(
+  private async decryptProviderSecretForCallback<T>(
     selected: SelectedProviderCredential,
     callback: (secret: Buffer, metadata: { credentialId: string; scope: CredentialScope }) => Promise<T>
   ): Promise<T> {

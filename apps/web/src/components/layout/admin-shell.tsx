@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  AppstoreOutlined, AuditOutlined, BarChartOutlined, CloudServerOutlined,
+  ApiOutlined, AppstoreOutlined, AuditOutlined, BarChartOutlined, CloudServerOutlined,
   SettingOutlined, LogoutOutlined, RobotOutlined, SafetyCertificateOutlined,
   TeamOutlined, ToolOutlined
 } from "@ant-design/icons";
@@ -19,6 +19,7 @@ const ICONS: Record<NavigationKey, ReactNode> = {
   tools: <ToolOutlined />,
   skills: <SafetyCertificateOutlined />,
   tasks: <CloudServerOutlined />,
+  "mcp-clients": <ApiOutlined />,
   audit: <AuditOutlined />,
   usage: <BarChartOutlined />
 };

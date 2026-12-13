@@ -5,7 +5,8 @@ import {
   withTenantContext,
   type Database
 } from "@mcp/database";
-import type { PlatformSession } from "../identity/identity-service.js";
+import type { PlatformSession } from "../identity/identity-service";
+import { tenantActionAllowed } from "./policy";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -41,6 +42,16 @@ export class McpAuthorizationService {
     }));
   }
 
+  /** 当前租户可见的 MCP 客户端（平台公共 + 租户私有）；不包含任何 Secret。 */
+  async listClients(session: PlatformSession, tenantId: string) {
+    const membership = await this.tenants.resolveMembership(session.userId, tenantId);
+    if (!membership) {
+      throw new McpAuthorizationServiceError("TENANT_MEMBERSHIP_REQUIRED", 403);
+    }
+    return withTenantContext(this.database, tenantId, (tx) =>
+      new McpAuthorizationRepository(tx, tenantId).listVisibleClients());
+  }
+
   async revoke(
     session: PlatformSession,
     tenantId: string,
@@ -61,7 +72,7 @@ export class McpAuthorizationService {
       if (!record) throw new McpAuthorizationServiceError("OAUTH_AUTHORIZATION_NOT_FOUND", 404);
 
       const selfRevocation = record.userId === session.userId;
-      if (!selfRevocation && membership.role !== "owner" && membership.role !== "admin") {
+      if (!selfRevocation && !tenantActionAllowed(membership.role, "mcp_client.manage")) {
         throw new McpAuthorizationServiceError("AUTHORIZATION_DENIED", 403);
       }
 

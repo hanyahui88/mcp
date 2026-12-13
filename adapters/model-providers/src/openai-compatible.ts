@@ -5,6 +5,7 @@
  * reasoning_content 作为 DeepSeek 思考模式的协议字段保存并在后续轮次回传。
  */
 import type { ModelProvider, ModelResponse, RuntimeMessage, RuntimeTool, ModelStreamEvent } from "./types.js";
+import { assertPublicModelEndpoint } from "./endpoint-policy.js";
 
 export interface OpenAICompatibleConfig {
   /** Buffer is retained by reference so the credential owner can zeroize it after the scoped callback. */
@@ -12,6 +13,8 @@ export interface OpenAICompatibleConfig {
   baseUrl: string;
   model: string;
   timeoutMs?: number;
+  /** 可由调用方注入端点检查；默认执行 SEC-01 公网地址守卫。 */
+  endpointPolicy?: (endpoint: string | URL) => Promise<void>;
   extraBody?: Record<string, unknown>;
 }
 
@@ -92,13 +95,16 @@ export class OpenAICompatibleProvider implements ModelProvider {
   }
 
   private async post(body: Record<string, unknown>, signal: AbortSignal): Promise<Response> {
+    const endpoint = this.endpoint;
+    await (this.config.endpointPolicy ?? assertPublicModelEndpoint)(endpoint);
     let response: Response;
     try {
-      response = await fetch(this.endpoint, {
+      response = await fetch(endpoint, {
         method: "POST",
         headers: { Authorization: `Bearer ${apiKeyValue(this.config.apiKey)}`, "Content-Type": "application/json" },
         body: JSON.stringify(body),
-        signal
+        signal,
+        redirect: "error"
       });
     } catch (error) {
       if (signal.aborted) throw signal.reason ?? new Error("模型请求已取消或超时。");

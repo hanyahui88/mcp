@@ -5,6 +5,7 @@
  * system 独立传递、工具定义使用 input_schema、工具结果作为 user 消息中的 tool_result block。
  */
 import type { ModelProvider, ModelResponse, RuntimeMessage, RuntimeTool, ModelStreamEvent } from "./types.js";
+import { assertPublicModelEndpoint } from "./endpoint-policy.js";
 
 function hasApiKey(value: string | Buffer): boolean {
   return typeof value === "string"
@@ -24,6 +25,8 @@ export interface ClaudeProviderConfig {
   baseUrl?: string;
   timeoutMs?: number;
   maxTokens?: number;
+  /** 可由调用方注入端点检查；默认执行 SEC-01 公网地址守卫。 */
+  endpointPolicy?: (endpoint: string | URL) => Promise<void>;
 }
 
 /** 将 Runtime 消息映射为 Anthropic Messages API 所需的内容块序列。 */
@@ -102,6 +105,7 @@ export class ClaudeProvider implements ModelProvider {
     };
     const timeout = AbortSignal.timeout(this.config.timeoutMs ?? 90_000);
     const signal = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout;
+    await (this.config.endpointPolicy ?? assertPublicModelEndpoint)(this.endpoint);
     let response: Response;
     try {
       response = await fetch(this.endpoint, {
@@ -112,7 +116,8 @@ export class ClaudeProvider implements ModelProvider {
           "content-type": "application/json"
         },
         body: JSON.stringify(body),
-        signal
+        signal,
+        redirect: "error"
       });
     } catch (error) {
       if (signal.aborted) throw signal.reason ?? new Error("Claude 请求已取消或超时。");
@@ -179,6 +184,7 @@ export class ClaudeProvider implements ModelProvider {
     };
     const timeout = AbortSignal.timeout(this.config.timeoutMs ?? 90_000);
     const signal = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout;
+    await (this.config.endpointPolicy ?? assertPublicModelEndpoint)(this.endpoint);
     const response = await fetch(this.endpoint, {
       method: "POST",
       headers: {
@@ -188,7 +194,8 @@ export class ClaudeProvider implements ModelProvider {
         "accept": "text/event-stream"
       },
       body: JSON.stringify(body),
-      signal
+      signal,
+      redirect: "error"
     });
     if (!response.ok) throw new Error(`Claude API 请求失败（HTTP ${response.status}）。请检查 API Key、模型名称和额度。`);
     if (!response.body) throw new Error("Claude API 未返回可读取的 SSE 流。");

@@ -18,7 +18,7 @@ async function testProviderMapsToolCallsAndHistory() {
   };
   try {
     const provider = new OpenAICompatibleProvider({
-      apiKey: "test-only-secret", baseUrl: "https://example.test/v1", model: "mock-model"
+      apiKey: "test-only-secret", endpointPolicy: async () => undefined, baseUrl: "https://example.test/v1", model: "mock-model"
     });
     const result = await provider.generate({
       messages: [{ role: "user", content: "ping" }],
@@ -39,7 +39,7 @@ async function testProviderPreservesToolCallPairing() {
   };
   try {
     const provider = new OpenAICompatibleProvider({
-      apiKey: "test-only-secret", baseUrl: "https://example.test/v1", model: "mock"
+      apiKey: "test-only-secret", endpointPolicy: async () => undefined, baseUrl: "https://example.test/v1", model: "mock"
     });
     await provider.generate({ messages: [
       { role: "assistant", content: "", toolCalls: [{ id: "c1", name: "ping", arguments: {} }] },
@@ -69,7 +69,7 @@ async function testOpenAICompatibleStreaming() {
   };
   try {
     const provider = new OpenAICompatibleProvider({
-      apiKey: "test-only-secret", baseUrl: "https://example.test/v1", model: "mock"
+      apiKey: "test-only-secret", endpointPolicy: async () => undefined, baseUrl: "https://example.test/v1", model: "mock"
     });
     const deltas = [];
     const result = await provider.stream({
@@ -100,7 +100,8 @@ async function testDeepSeekThinkingRoundTrip() {
   };
   try {
     const provider = new DeepSeekProvider({
-      apiKey: "test-only-secret", model: "deepseek-flash", thinkingEnabled: true, reasoningEffort: "high"
+      apiKey: "test-only-secret", endpointPolicy: async () => undefined, model: "deepseek-flash", thinkingEnabled: true, reasoningEffort: "high",
+      baseUrl: "https://example.test/v1"
     });
     const first = await provider.generate({
       messages: [{ role: "user", content: "ping" }],

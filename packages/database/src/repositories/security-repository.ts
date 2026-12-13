@@ -22,10 +22,25 @@ export class ConnectionCredentialRepository {
       eq(connectionCredentials.tenantId, this.tenantId), eq(connectionCredentials.connectionId, connectionId)
     ));
   }
-  setStatus(id: string, status: "pending_validation" | "active" | "invalid" | "expired" | "revoked") {
+  getById(id: string) {
+    return this.tx.select().from(connectionCredentials).where(and(
+      eq(connectionCredentials.id, id), eq(connectionCredentials.tenantId, this.tenantId)
+    )).limit(1);
+  }
+  /** 删除凭证元数据与密文；调用方必须先完成授权与审计。 */
+  deleteCredential(id: string) {
+    return this.tx.delete(connectionCredentials).where(and(
+      eq(connectionCredentials.id, id), eq(connectionCredentials.tenantId, this.tenantId)
+    )).returning({ id: connectionCredentials.id, connectionId: connectionCredentials.connectionId });
+  }
+  /** 验证结果只允许更新未撤销凭证，防止验证请求复活已撤销 Token。 */
+  markValidated(id: string, status: "active" | "invalid") {
     return this.tx.update(connectionCredentials).set({
-      status, revokedAt: status === "revoked" ? new Date() : null, lastValidatedAt: status === "active" ? new Date() : undefined, updatedAt: new Date()
-    }).where(and(eq(connectionCredentials.id, id), eq(connectionCredentials.tenantId, this.tenantId))).returning();
+      status, lastValidatedAt: status === "active" ? new Date() : undefined, updatedAt: new Date()
+    }).where(and(
+      eq(connectionCredentials.id, id), eq(connectionCredentials.tenantId, this.tenantId),
+      ne(connectionCredentials.status, "revoked")
+    )).returning();
   }
   /** 最近一次个人凭证（包含 invalid/expired/revoked），用于阻止不安全的共享凭证回退。 */
   findLatestPersonal(connectionId: string, userId: string) {
@@ -265,6 +280,13 @@ export class ModelProviderRepository {
     return this.tx.update(modelProviderCredentials).set({
       status, revokedAt: status === "revoked" ? new Date() : null, updatedAt: new Date()
     }).where(and(eq(modelProviderCredentials.id, id), eq(modelProviderCredentials.tenantId, this.tenantId))).returning();
+  }
+  /** 验证结果不得把已撤销的 BYOK Key 重新置为 active。 */
+  markValidated(id: string, status: "active" | "invalid") {
+    return this.tx.update(modelProviderCredentials).set({ status, updatedAt: new Date() }).where(and(
+      eq(modelProviderCredentials.id, id), eq(modelProviderCredentials.tenantId, this.tenantId),
+      ne(modelProviderCredentials.status, "revoked")
+    )).returning();
   }
 }
 

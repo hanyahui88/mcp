@@ -11,18 +11,19 @@ export type TenantAction =
   | "skill.read" | "skill.manage"
   | "task.read" | "task.create" | "task.cancel"
   | "file.read" | "file.upload" | "file.delete"
-  | "audit.read" | "usage.read";
+  | "audit.read" | "usage.read" | "mcp_client.read" | "mcp_client.manage";
 
 const OWNER_ONLY = new Set<TenantAction>(["tenant.delete", "tenant.transfer_owner"]);
 const MANAGE_ACTIONS = new Set<TenantAction>([
   "tenant.update", "member.invite", "member.manage",
   "connection.manage", "credential.manage_shared",
-  "tool.manage", "provider.manage", "skill.manage", "audit.read", "usage.read"
+  "tool.manage", "provider.manage", "skill.manage", "audit.read", "usage.read",
+  "mcp_client.manage"
 ]);
 const MEMBER_ACTIONS = new Set<TenantAction>([
   "tenant.read", "member.read", "connection.read", "credential.read",
   "tool.read", "provider.read", "skill.read", "task.read", "task.create",
-  "task.cancel", "file.read", "file.upload", "file.delete"
+  "task.cancel", "file.read", "file.upload", "file.delete", "mcp_client.read"
 ]);
 
 export class AuthorizationPolicyError extends Error {

@@ -5,6 +5,8 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   turbopack: {
     root: path.resolve(process.cwd(), "../..")
-  }
+  },
+  // OSS SDK 的 urllib 以可选 require 形式引用 proxy-agent，交给 Node 运行时解析。
+  serverExternalPackages: ["urllib"]
 };
 export default nextConfig;

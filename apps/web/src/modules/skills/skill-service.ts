@@ -11,6 +11,7 @@ import {
   type TenantRepository
 } from "@mcp/database";
 import type { PlatformSession } from "../identity/identity-service";
+import { tenantActionAllowed } from "../authorization/policy";
 import { TenantAccessError, TenantService } from "../tenant/tenant-service";
 import { PlatformAdminAuthorizer, ToolRegistryAuthorizationError } from "../tools/registry/tool-registry-authorizer";
 import {
@@ -73,7 +74,7 @@ export class SkillService {
 
   private async authorizeTenantManager(session: PlatformSession, tenantId: string, requestId: string) {
     const result = await this.tenantService.authorize(session, tenantId, requestId);
-    if (result.actor.role !== "owner" && result.actor.role !== "admin") fail("AUTHORIZATION_DENIED", 403);
+    if (!tenantActionAllowed(result.actor.role, "skill.manage")) fail("AUTHORIZATION_DENIED", 403);
     return result.actor;
   }
 

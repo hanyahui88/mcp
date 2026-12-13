@@ -51,7 +51,8 @@ test("TASK-02 consumes tasks idempotently and retries only retryable failures", 
         const attempt = (attemptCounts.get(task.id) ?? 0) + 1;
         attemptCounts.set(task.id, attempt);
         if (task.id === retryTaskId && attempt === 1) {
-          throw Object.assign(new Error("timeout"), { code: "UPSTREAM_TIMEOUT" });
+          // 模拟处理器在触达上游前失败；只有安全重试标记才允许回到 queued。
+          throw Object.assign(new Error("temporary"), { code: "UPSTREAM_TIMEOUT", safeToRetry: true });
         }
         return { ok: true };
       }
@@ -138,8 +139,12 @@ test("TASK-02 consumes tasks idempotently and retries only retryable failures", 
     assert.equal(recoveredAttempts[1]?.errorCode, "TASK_WORKER_LEASE_EXPIRED");
     assert.equal(recoveredAttempts[0]?.status, "succeeded");
     assert.equal((await taskStatus(connection.db, tenantId, crashedTask)), "succeeded");
+    const recoveredOutbox = await withTenantContext(connection.db, tenantId, (tx) =>
+      tx.execute(sql`select event_type from outbox_events where aggregate_id = ${crashedTask}`));
+    assert.equal(recoveredOutbox.length, 1,
+      "lease recovery must enqueue an Outbox event so a lost BullMQ job cannot strand the task");
 
-    // 旧 Worker 即使在租约被回收后才返回，也不能覆盖新 attempt 的成功结果。
+    // 已触达上游的 Worker 崩溃后，租约过期只收尾，不自动重放副作用。
     const staleTask = await insertTask(connection.db, { tenantId, userId, toolId, toolVersionId });
     let releaseStale!: (value: unknown) => void;
     let markStaleStarted!: () => void;
@@ -161,7 +166,9 @@ test("TASK-02 consumes tasks idempotently and retries only retryable failures", 
       where task_id = ${staleTask} and status = 'running'`);
     const recoveryConsumer = new TaskConsumer({
       database: connection.db,
-      processors: new Map([[toolId, { execute: async () => ({ worker: "recovery" }) }]]),
+      processors: new Map([[toolId, {
+        execute: async () => { assert.fail("interrupted task must not be replayed automatically"); }
+      }]]),
       workerId: "worker-recovery-2",
       leaseMs: 45_000,
       heartbeatIntervalMs: 10_000,
@@ -173,10 +180,60 @@ test("TASK-02 consumes tasks idempotently and retries only retryable failures", 
     await staleRun;
     const [staleTaskRow] = await withTenantContext(connection.db, tenantId, (tx) =>
       new TaskRepository(tx, tenantId).getById(staleTask));
-    assert.deepEqual(staleTaskRow?.output, { worker: "recovery" });
+    assert.equal(staleTaskRow?.status, "failed");
+    assert.equal(staleTaskRow?.errorCode, "TASK_EXECUTION_INTERRUPTED");
+    assert.equal(staleTaskRow?.output, null);
     const staleAttempts = await withTenantContext(connection.db, tenantId, (tx) =>
       new TaskRepository(tx, tenantId).listAttempts(staleTask));
-    assert.deepEqual(staleAttempts.map((item) => item.status), ["succeeded", "failed"]);
+    assert.equal(staleAttempts.length, 1);
+    assert.equal(staleAttempts[0]?.status, "failed");
+    assert.equal(staleAttempts[0]?.errorCode, "TASK_EXECUTION_INTERRUPTED");
+
+    // 尚未触达上游就崩溃的 attempt 仍可安全重试。
+    const notStartedTask = await insertTask(connection.db, { tenantId, userId, toolId, toolVersionId });
+    const notStartedClaim = await withTenantContext(connection.db, tenantId, (tx) =>
+      new TaskRepository(tx, tenantId).claimForExecution(
+        notStartedTask, "worker-crashed-before-upstream", new Date(nowMs), new Date(nowMs - 45_000), 3
+      ));
+    assert.ok(notStartedClaim?.attempt);
+    nowMs += 60_000;
+    const replayConsumer = new TaskConsumer({
+      database: connection.db,
+      processors: new Map([[toolId, { execute: async () => ({ replayed: true }) }]]),
+      workerId: "worker-replay",
+      maxAttempts: 3,
+      leaseMs: 45_000,
+      heartbeatIntervalMs: 10_000,
+      now: () => new Date(nowMs),
+      onError: () => undefined
+    });
+    await replayConsumer.handle(job(tenantId, notStartedTask));
+    assert.equal((await taskStatus(connection.db, tenantId, notStartedTask)), "succeeded");
+
+    // 已触达上游后退回可重试错误也不能自动重放，避免重复业务写入。
+    const executedOnceTask = await insertTask(connection.db, { tenantId, userId, toolId, toolVersionId });
+    let processorCalls = 0;
+    const errorConsumer = new TaskConsumer({
+      database: connection.db,
+      processors: new Map([[toolId, { execute: async () => {
+        processorCalls += 1;
+        throw Object.assign(new Error("upstream timeout"), {
+          code: "UPSTREAM_TIMEOUT", retryable: true
+        });
+      } }]]),
+      workerId: "worker-error",
+      maxAttempts: 3,
+      leaseMs: 45_000,
+      heartbeatIntervalMs: 10_000,
+      now: () => new Date(nowMs),
+      onError: () => undefined
+    });
+    await errorConsumer.handle(job(tenantId, executedOnceTask));
+    assert.equal(processorCalls, 1);
+    assert.equal((await taskStatus(connection.db, tenantId, executedOnceTask)), "failed");
+    const errorAttempts = await withTenantContext(connection.db, tenantId, (tx) =>
+      new TaskRepository(tx, tenantId).listAttempts(executedOnceTask));
+    assert.equal(errorAttempts.length, 1);
 
     // 达到最大执行次数的崩溃任务进入 failed，不再无限重投。
     const exhaustedTask = await insertTask(connection.db, { tenantId, userId, toolId, toolVersionId });

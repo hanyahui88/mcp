@@ -30,6 +30,13 @@ export class ToolRepository {
       .limit(1);
   }
 
+  getTenantToolByName(namespace: string, externalName: string) {
+    return this.transaction.select().from(tools)
+      .where(and(eq(tools.namespace, namespace), eq(tools.externalName, externalName),
+        eq(tools.ownerScope, "tenant"), eq(tools.tenantId, this.tenantId)))
+      .limit(1);
+  }
+
   getPlatformTool(id: string) {
     return this.transaction.select().from(tools)
       .where(and(eq(tools.id, id), eq(tools.ownerScope, "platform")))

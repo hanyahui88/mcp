@@ -198,23 +198,16 @@ Tool Version 是不可变快照：修改 Draft 追加新版本，不更新历史
 
 ### 4.5 OpenAPI 导入
 
-当前已实现的接口：
-
 | Method | Path | 用途 |
 |---|---|---|
 | POST | /api/v1/openapi/imports | 创建租户隔离的异步导入任务（URL 或受控文件引用） |
 | GET | /api/v1/openapi/imports/{importId} | 查询导入状态、结果和失败摘要 |
-
-以下为后续管理能力的目标契约，尚未全部实现；完成前不得将其视为可调用接口：
-
-| Method | Path | 用途 |
-|---|---|---|
 | GET | /api/v1/openapi/imports/{importId}/candidates | 获取候选 API |
 | POST | /api/v1/openapi/imports/{importId}/selection | 保存选择和配置 |
-| POST | /api/v1/openapi/imports/{importId}/drafts | 生成 Tool Draft |
-| POST | /api/v1/openapi/imports/{importId}/cancel | 取消导入 |
+| POST | /api/v1/openapi/imports/{importId}/drafts | 生成 Tool Draft（幂等，不自动发布） |
+| POST | /api/v1/openapi/imports/{importId}/cancel | 取消未完成的导入 |
 
-URL 拉取经过 Connector SSRF 规则；远程 $ref 默认拒绝。本阶段异步处理只生成可审核 Draft，不自动发布。
+URL 拉取经过 Connector SSRF 规则；远程 $ref 默认拒绝。异步处理只生成可审核 Draft，不自动发布；Draft 生成重复调用返回同一批结果。
 
 ### 4.6 Skills、MCP 客户端、审计和用量
 
@@ -250,7 +243,7 @@ MCP Client 的 Client ID、Redirect URI 和 Scope 变更必须校验权限；Sec
 | POST | /api/v1/files/{fileId}/download-url | 获取短期预签名下载 URL |
 | DELETE | /api/v1/files/{fileId} | 删除文件 |
 
-文件 API 校验 tenant_id、配额、大小、类型和生命周期。大文件优先使用短期预签名 URL。
+文件 API 校验 tenant_id、大小、类型和生命周期。上传使用 `multipart/form-data`（`file` 必填、`taskId` 可选），单个文件上限 25 MiB；下载通过 5 分钟短期签名 URL，数据库不保存永久 URL。租户成员可读取元数据，删除仅允许文件所有者或 Owner/Admin。大文件优先使用后续分段上传能力。
 
 ## 5. MCP 协议 API
 

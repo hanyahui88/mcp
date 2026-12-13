@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, isNull, lte, min, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, isNull, lte, min, ne, or, sql, sum } from "drizzle-orm";
 import type { Database } from "../client.js";
 import type { TenantTransaction } from "../tenant-context.js";
 import {
@@ -68,6 +68,22 @@ export class TaskRepository {
       if (!activeAttempt) return { task, attempt: null, claimed: false } as const;
       const lastHeartbeat = activeAttempt.heartbeatAt ?? activeAttempt.startedAt;
       if (lastHeartbeat > staleBefore) return { task, attempt: null, claimed: false } as const;
+      // 已触达上游的 attempt 结果不确定：只收尾，不自动重放，避免重复外部副作用。
+      if (activeAttempt.executionStartedAt) {
+        await this.tx.update(taskAttempts).set({
+          status: "failed", finishedAt: now, heartbeatAt: now,
+          errorCode: "TASK_EXECUTION_INTERRUPTED",
+          errorMessage: "Worker 中断，上游执行结果不确定"
+        }).where(and(eq(taskAttempts.id, activeAttempt.id), eq(taskAttempts.tenantId, this.tenantId),
+          eq(taskAttempts.status, "running")));
+        const [interrupted] = await this.tx.update(tasks).set({
+          status: "failed", errorCode: "TASK_EXECUTION_INTERRUPTED",
+          errorMessage: "任务执行中断且结果不确定，已停止自动重放，需人工确认",
+          completedAt: now, updatedAt: now
+        }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId),
+          eq(tasks.status, "running"))).returning();
+        return { task: interrupted ?? task, attempt: null, claimed: false } as const;
+      }
       await this.tx.update(taskAttempts).set({
         status: "failed", finishedAt: now, heartbeatAt: now,
         errorCode: "TASK_WORKER_LEASE_EXPIRED", errorMessage: "Worker execution lease expired"
@@ -86,6 +102,11 @@ export class TaskRepository {
       }).where(and(eq(tasks.id, id), eq(tasks.tenantId, this.tenantId),
         eq(tasks.status, "running"))).returning();
       if (!queued) return { task, attempt: null, claimed: false } as const;
+      // 崩溃恢复不能只依赖 BullMQ 重投；写入 Outbox 保证任务仍会被重新投递。
+      await new OutboxRepository(this.tx, this.tenantId).enqueue({
+        aggregateType: "task", aggregateId: id, eventType: "task.queued",
+        payload: { taskId: id }
+      });
       task = queued;
     }
     if (task.status !== "queued") return { task, attempt: null, claimed: false } as const;
@@ -107,6 +128,17 @@ export class TaskRepository {
     return this.tx.update(taskAttempts).set({ heartbeatAt: now })
       .where(and(eq(taskAttempts.id, id), eq(taskAttempts.tenantId, this.tenantId),
         eq(taskAttempts.status, "running"))).returning({ id: taskAttempts.id });
+  }
+
+  /**
+   * 在调用上游前标记执行已开始。
+   * 必须独立提交，确保 Worker 崩溃后租约恢复能识别“副作用结果不确定”。
+   */
+  markExecutionStarted(id: string, now = new Date()) {
+    return this.tx.update(taskAttempts).set({ executionStartedAt: now })
+      .where(and(eq(taskAttempts.id, id), eq(taskAttempts.tenantId, this.tenantId),
+        eq(taskAttempts.status, "running"), isNull(taskAttempts.executionStartedAt)))
+      .returning({ id: taskAttempts.id });
   }
 
   async completeAttempt(taskId: string, attemptId: string, output: unknown) {
@@ -354,6 +386,26 @@ export class OpenApiImportRepository {
     }).where(and(eq(openapiImports.id, id), eq(openapiImports.tenantId, this.tenantId),
       eq(openapiImports.status, "processing"))).returning();
   }
+  /** 选择结果只允许在成功导入后更新；repository 不解释 options 结构。 */
+  updateOptions(id: string, options: unknown, now = new Date()) {
+    return this.tx.update(openapiImports).set({ options, updatedAt: now }).where(and(
+      eq(openapiImports.id, id), eq(openapiImports.tenantId, this.tenantId),
+      eq(openapiImports.status, "succeeded")
+    )).returning();
+  }
+  /** 记录已生成的 Tool Draft，避免重复调用产生重复 Draft。 */
+  updateResult(id: string, result: unknown, now = new Date()) {
+    return this.tx.update(openapiImports).set({ result, updatedAt: now }).where(and(
+      eq(openapiImports.id, id), eq(openapiImports.tenantId, this.tenantId),
+      eq(openapiImports.status, "succeeded")
+    )).returning();
+  }
+  cancel(id: string, now = new Date()) {
+    return this.tx.update(openapiImports).set({
+      status: "cancelled", lockedAt: null, completedAt: now, updatedAt: now
+    }).where(and(eq(openapiImports.id, id), eq(openapiImports.tenantId, this.tenantId),
+      or(eq(openapiImports.status, "queued"), eq(openapiImports.status, "processing")))).returning();
+  }
   fail(id: string, error: { code: string; message: string }, now = new Date()) {
     return this.tx.update(openapiImports).set({
       status: "failed", errorCode: error.code.slice(0, 80),
@@ -387,6 +439,11 @@ export class FileRepository {
   markDeleted(id: string) {
     return this.tx.update(storedFiles).set({ status: "deleted", deletedAt: new Date() })
       .where(and(eq(storedFiles.id, id), eq(storedFiles.tenantId, this.tenantId), eq(storedFiles.status, "available"))).returning();
+  }
+  /** 当前租户未删除文件的总字节数，用于上传配额检查。 */
+  totalBytes() {
+    return this.tx.select({ total: sum(storedFiles.sizeBytes) }).from(storedFiles)
+      .where(and(eq(storedFiles.tenantId, this.tenantId), ne(storedFiles.status, "deleted")));
   }
 }
 
@@ -461,6 +518,24 @@ export class AuditLogRepository {
     return this.tx.select().from(auditLogs).where(eq(auditLogs.tenantId, this.tenantId))
       .orderBy(desc(auditLogs.createdAt)).limit(Math.min(Math.max(limit, 1), 500));
   }
+  /** 审计筛选；所有条件均限定在当前租户内。 */
+  listFiltered(filter: {
+    limit?: number;
+    action?: string;
+    resourceType?: string;
+    outcome?: "success" | "denied" | "failure";
+    from?: Date;
+    to?: Date;
+  }) {
+    const conditions = [eq(auditLogs.tenantId, this.tenantId)];
+    if (filter.action) conditions.push(eq(auditLogs.action, filter.action));
+    if (filter.resourceType) conditions.push(eq(auditLogs.resourceType, filter.resourceType));
+    if (filter.outcome) conditions.push(eq(auditLogs.outcome, filter.outcome));
+    if (filter.from) conditions.push(gte(auditLogs.createdAt, filter.from));
+    if (filter.to) conditions.push(lte(auditLogs.createdAt, filter.to));
+    return this.tx.select().from(auditLogs).where(and(...conditions))
+      .orderBy(desc(auditLogs.createdAt)).limit(Math.min(Math.max(filter.limit ?? 100, 1), 500));
+  }
 }
 
 /** 平台审计仓储；只能在 withPlatformAdminContext 事务中追加或读取。 */
@@ -507,6 +582,14 @@ export class UsageRepository {
       eq(usageRecords.tenantId, this.tenantId), eq(usageRecords.metric, metric),
       gt(usageRecords.periodEnd, from), lte(usageRecords.periodStart, to)
     )).orderBy(asc(usageRecords.periodStart));
+  }
+  /** 读取时间窗口内全部计量项，供租户用量汇总；调用方负责分页上限。 */
+  list(from: Date, to: Date, metric?: string, limit = 500) {
+    return this.tx.select().from(usageRecords).where(and(
+      eq(usageRecords.tenantId, this.tenantId),
+      gt(usageRecords.periodEnd, from), lte(usageRecords.periodStart, to),
+      ...(metric ? [eq(usageRecords.metric, metric)] : [])
+    )).orderBy(desc(usageRecords.periodStart)).limit(Math.min(Math.max(limit, 1), 500));
   }
 }
 

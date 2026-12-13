@@ -76,6 +76,32 @@ export const ConnectionCreateRequestSchema = z.object({
   timeoutMs: z.number().int().min(250).max(60000).optional()
 }).strict();
 
+/** OpenAPI 导入候选选择；只允许本次导入产出的 operationId。 */
+export const OpenApiImportSelectionSchema = z.object({
+  operationIds: z.array(z.string().min(1).max(200)).max(500)
+}).strict();
+
+/** 受控工具测试；只接受业务参数，连接与凭证由服务端解析。 */
+export const ToolTestRequestSchema = z.object({
+  arguments: z.record(z.string(), z.unknown())
+}).strict();
+
+/** 业务连接凭证提交；明文只在请求中存在，服务端验证后立即加密。 */
+export const ConnectionCredentialCreateRequestSchema = z.object({
+  scope: z.enum(["personal", "tenant_shared"]),
+  secret: z.string().min(1).max(65536),
+  expiresAt: ISO_DATE.optional()
+}).strict();
+
+/** 凭证替换只更换密文与到期时间，不允许改变 scope 或归属。 */
+export const ConnectionCredentialReplaceRequestSchema = z.object({
+  secret: z.string().min(1).max(65536),
+  expiresAt: ISO_DATE.optional()
+}).strict();
+
+export type ConnectionCredentialCreateRequestContract = z.infer<typeof ConnectionCredentialCreateRequestSchema>;
+export type ConnectionCredentialReplaceRequestContract = z.infer<typeof ConnectionCredentialReplaceRequestSchema>;
+
 /** 内部 MCP Tool 调用契约；不接收 Base URL、Authorization 或凭证字段。 */
 export const InternalToolCallRequestSchema = z.object({
   requestId: z.string().min(1).max(160),

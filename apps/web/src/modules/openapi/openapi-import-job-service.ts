@@ -3,13 +3,17 @@ import { createTenantContext } from "@mcp/core";
 import {
   OpenApiImportRepository,
   OutboxRepository,
+  PlatformAdminRepository,
+  ToolRepository,
   withTenantContext,
   type Database,
   type TenantRepository
 } from "@mcp/database";
 import type { PlatformSession } from "../identity/identity-service";
-import type { OpenApiImportOptions, OpenApiImportResult } from "../../../../../adapters/openapi/dist/index.js";
+import type { OpenApiCandidate, OpenApiImportOptions, OpenApiImportResult } from "../../../../../adapters/openapi/dist/index.js";
 import { MAX_DOCUMENT_BYTES } from "../../../../../adapters/openapi/dist/index.js";
+import { ToolRegistryService } from "../tools/registry/tool-registry-service";
+import { tenantActionAllowed } from "../authorization/policy";
 import { OpenApiImportService, OpenApiImportServiceError } from "./openapi-import-service";
 
 export interface OpenApiImportCreateInput {
@@ -39,7 +43,51 @@ function validateSource(input: OpenApiImportCreateInput) {
 }
 function publicRecord(row: Record<string, unknown>) {
   const { sourceDocument: _document, sourceUrl: _url, ...safe } = row;
-  return safe;
+  // 列表/详情统一暴露 importId，与创建响应和 OpenAPI 契约保持一致。
+  return { ...safe, importId: safe.id };
+}
+
+/** 导入结果只在 worker 成功写入后读取；结构不完整按未就绪处理。 */
+function parseResult(value: unknown): OpenApiImportResult {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    fail("OPENAPI_IMPORT_NOT_READY", 409, "导入结果不可用");
+  }
+  const result = value as Partial<OpenApiImportResult>;
+  if (!Array.isArray(result.candidates) || !Array.isArray(result.drafts)) {
+    fail("OPENAPI_IMPORT_NOT_READY", 409, "导入结果不可用");
+  }
+  return result as OpenApiImportResult;
+}
+
+function parseSelection(value: unknown, candidates: readonly OpenApiCandidate[]): string[] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    fail("VALIDATION_FAILED", 400, "选择请求不合法");
+  }
+  const operations = (value as Record<string, unknown>).operationIds;
+  if (!Array.isArray(operations) || operations.length > 500 ||
+      operations.some((item) => typeof item !== "string" || item.length > 200)) {
+    fail("VALIDATION_FAILED", 400, "operationIds 不合法");
+  }
+  const allowed = new Set(candidates.map((candidate) => candidate.operationId));
+  const selected = [...new Set(operations as string[])];
+  if (selected.some((operationId) => !allowed.has(operationId))) {
+    fail("VALIDATION_FAILED", 400, "operationIds 包含未知候选");
+  }
+  return selected;
+}
+
+function readSelected(options: unknown): string[] {
+  if (!options || typeof options !== "object" || Array.isArray(options)) return [];
+  const value = (options as Record<string, unknown>).selectedOperations;
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
+
+function readCreatedDrafts(result: OpenApiImportResult): Array<{ toolId: string; externalName: string }> {
+  const value = (result as OpenApiImportResult & {
+    createdDrafts?: Array<{ toolId: string; externalName: string }>;
+  }).createdDrafts;
+  return Array.isArray(value) ? value.filter((item) =>
+    item && typeof item.toolId === "string" && typeof item.externalName === "string") : [];
 }
 
 /** OpenAPI 异步导入应用服务；数据库保存任务事实，Outbox 负责可靠唤醒 Worker。 */
@@ -53,9 +101,16 @@ export class OpenApiImportJobService {
     if (session.expiresAt.getTime() <= Date.now()) fail("AUTHENTICATION_REQUIRED", 401);
     const membership = await this.tenants.resolveMembership(session.userId, tenantId);
     if (!membership) fail("TENANT_MEMBERSHIP_REQUIRED", 403);
+    return membership;
+  }
+  /** 导入会生成 Tool Draft，创建/选择属于工具管理权限。 */
+  private async authorizeManager(session: PlatformSession, tenantId: string) {
+    const membership = await this.authorize(session, tenantId);
+    if (!tenantActionAllowed(membership.role, "tool.manage")) fail("AUTHORIZATION_DENIED", 403);
+    return membership;
   }
   async create(session: PlatformSession, tenantId: string, input: OpenApiImportCreateInput, requestId: string) {
-    await this.authorize(session, tenantId);
+    await this.authorizeManager(session, tenantId);
     if (!input || typeof input !== "object" || !input.options ||
         !/^[a-z][a-z0-9_-]{0,99}$/.test(input.options.namespace) ||
         (input.options.includeOperations !== undefined &&
@@ -105,6 +160,101 @@ export class OpenApiImportJobService {
     if (!row) fail("OPENAPI_IMPORT_NOT_FOUND", 404);
     return publicRecord(row as unknown as Record<string, unknown>);
   }
+  /** 读取成功导入的候选 API；未完成或失败时拒绝管理操作。 */
+  async candidates(session: PlatformSession, tenantId: string, importId: string) {
+    const row = await this.requireSucceeded(session, tenantId, importId);
+    const result = parseResult(row.result);
+    return { candidates: result.candidates };
+  }
+
+  /** 保存候选选择；只允许选择本次导入实际产出的 operationId。 */
+  async select(session: PlatformSession, tenantId: string, importId: string, value: unknown) {
+    await this.authorizeManager(session, tenantId);
+    const row = await this.requireSucceeded(session, tenantId, importId);
+    const parsed = parseSelection(value, parseResult(row.result).candidates);
+    const [updated] = await withTenantContext(this.database, tenantId, (tx) =>
+      new OpenApiImportRepository(tx, tenantId).updateOptions(
+        importId, { ...(row.options as Record<string, unknown>), selectedOperations: parsed }));
+    if (!updated) fail("OPENAPI_IMPORT_STATE_CHANGED", 409);
+    return { importId, selectedOperations: parsed };
+  }
+
+  /**
+   * 从已选择的候选生成租户 Tool Draft；结果逐条记录，重复调用不会重复创建。
+   * Draft 仍需 Owner/Admin 通过 Tool Registry 审核发布，导入流程绝不自动发布。
+   */
+  async createDrafts(session: PlatformSession, tenantId: string, importId: string, requestId: string) {
+    const row = await this.requireSucceeded(session, tenantId, importId);
+    const result = parseResult(row.result);
+    const selected = readSelected(row.options);
+    const candidates = selected.length
+      ? result.candidates.filter((candidate) => selected.includes(candidate.operationId))
+      : result.candidates;
+    const targets = new Map(candidates.map((candidate) => [`${candidate.method} ${candidate.path}`, candidate]));
+    const drafts = result.drafts.filter((draft) => {
+      const config = draft.executionConfig;
+      const key = config && typeof config === "object" && "method" in config && "path" in config
+        ? `${String(config.method).toUpperCase()} ${String(config.path)}` : "";
+      return targets.has(key);
+    });
+    const registry = new ToolRegistryService(this.database, this.tenants, new PlatformAdminRepository(this.database));
+    const created = [...readCreatedDrafts(result)];
+    for (const draft of drafts) {
+      if (created.some((item) => item.externalName === draft.externalName)) continue;
+      const [existing] = await withTenantContext(this.database, tenantId, (tx) =>
+        new ToolRepository(tx, tenantId).getTenantToolByName(draft.namespace, draft.externalName));
+      if (existing) {
+        created.push({ toolId: existing.id, externalName: draft.externalName });
+        await withTenantContext(this.database, tenantId, (tx) =>
+          new OpenApiImportRepository(tx, tenantId).updateResult(
+            importId, { ...result, createdDrafts: created }));
+        continue;
+      }
+      let toolId: string;
+      try {
+        toolId = (await registry.createTenantDraft(session, tenantId, draft, requestId)).tool.id;
+      } catch (error) {
+        // 并发请求先创建了同名 Draft 时，复用已有工具而不是让整个请求失败。
+        const code = error instanceof Error && "code" in error && typeof error.code === "string"
+          ? error.code : "";
+        if (code !== "TOOL_NAME_CONFLICT" && code !== "TOOL_REGISTRY_INTERNAL_ERROR") throw error;
+        const [existing] = await withTenantContext(this.database, tenantId, (tx) =>
+          new ToolRepository(tx, tenantId).getTenantToolByName(draft.namespace, draft.externalName));
+        if (!existing) throw error;
+        toolId = existing.id;
+      }
+      created.push({ toolId, externalName: draft.externalName });
+      await withTenantContext(this.database, tenantId, (tx) =>
+        new OpenApiImportRepository(tx, tenantId).updateResult(
+          importId, { ...result, createdDrafts: created }));
+    }
+    return { importId, drafts: created };
+  }
+
+  /** 取消尚未完成的导入；已成功/失败/取消的导入保持原状。 */
+  async cancel(session: PlatformSession, tenantId: string, importId: string) {
+    const membership = await this.authorize(session, tenantId);
+    const [row] = await withTenantContext(this.database, tenantId, (tx) =>
+      new OpenApiImportRepository(tx, tenantId).getById(importId));
+    if (!row) fail("OPENAPI_IMPORT_NOT_FOUND", 404);
+    if (row.createdBy !== session.userId && !tenantActionAllowed(membership.role, "tool.manage")) {
+      fail("AUTHORIZATION_DENIED", 403);
+    }
+    const [cancelled] = await withTenantContext(this.database, tenantId, (tx) =>
+      new OpenApiImportRepository(tx, tenantId).cancel(importId));
+    if (!cancelled) fail("OPENAPI_IMPORT_NOT_CANCELLABLE", 409);
+    return { importId, status: "cancelled" as const };
+  }
+
+  private async requireSucceeded(session: PlatformSession, tenantId: string, importId: string) {
+    await this.authorize(session, tenantId);
+    const [row] = await withTenantContext(this.database, tenantId, (tx) =>
+      new OpenApiImportRepository(tx, tenantId).getById(importId));
+    if (!row) fail("OPENAPI_IMPORT_NOT_FOUND", 404);
+    if (row.status !== "succeeded") fail("OPENAPI_IMPORT_NOT_READY", 409, "导入尚未成功完成");
+    return row;
+  }
+
   /** 仅允许经过签名内部 API 的 Worker 调用；身份和文档所有权从数据库重建。 */
   async process(tenantId: string, importId: string, workerId: string, requestId: string) {
     const [claimed] = await withTenantContext(this.database, tenantId, (tx) =>

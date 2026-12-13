@@ -3,7 +3,7 @@ import { tenantActionAllowed, type TenantAction, type TenantRole } from "./polic
 /** 管理端导航键；与 API 模块一一对应，便于权限过滤和测试。 */
 export type NavigationKey =
   | "dashboard" | "tenants" | "connections" | "providers" | "tools"
-  | "skills" | "tasks" | "audit" | "usage";
+  | "skills" | "tasks" | "mcp-clients" | "audit" | "usage";
 
 export interface NavigationItem {
   readonly key: NavigationKey;
@@ -20,6 +20,7 @@ export const NAVIGATION_ITEMS: readonly NavigationItem[] = [
   { key: "tools", label: "工具与 OpenAPI", href: "/tools", action: "tool.read" },
   { key: "skills", label: "Skills", href: "/skills", action: "skill.read" },
   { key: "tasks", label: "任务", href: "/tasks", action: "task.read" },
+  { key: "mcp-clients", label: "MCP 客户端", href: "/mcp-clients", action: "mcp_client.read" },
   { key: "audit", label: "审计", href: "/audit", action: "audit.read" },
   { key: "usage", label: "用量", href: "/usage", action: "usage.read" }
 ];

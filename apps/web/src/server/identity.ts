@@ -1,5 +1,6 @@
 import { createDatabase, IdentityRepository, McpAuthorizationRepository, PlatformAdminRepository, TenantRepository, UserSessionRepository, TaskRepository, ToolRepository, withTenantContext } from "@mcp/database";
 import { IdentityService } from "@/modules/identity/identity-service";
+import type { PlatformSession } from "@/modules/identity/identity-service";
 import { OidcProviderAdapter, parseOidcConfig } from "@/modules/identity/oidc-provider";
 import { ConnectionService } from "@/modules/connections/connection-service";
 import { CredentialService } from "@/modules/credentials/credential-service";
@@ -16,6 +17,11 @@ import { DatabaseOpenApiImportAuthorizer, OpenApiImportService, OpenApiImportJob
 import { ToolRegistryService } from "@/modules/tools/registry";
 import { TaskService } from "@/modules/tasks";
 import { McpAuthorizationService } from "@/modules/authorization";
+import { TenantService } from "@/modules/tenant/tenant-service";
+import { AuditService } from "@/modules/audit/audit-service";
+import { UsageService } from "@/modules/usage/usage-service";
+import { FileService } from "@/modules/files/file-service";
+import type { ObjectStorage } from "@mcp/core";
 import { InternalServiceAuthenticator } from "@mcp/contracts";
 import { getInternalReplayProtectionStore } from "@/server/redis-replay-store";
 import { assertMcpAuthorization } from "@/server/internal-api";
@@ -96,6 +102,46 @@ export async function withConnectionRuntime<T>(
   return fn({
     identity: new IdentityService(new IdentityRepository(db), new UserSessionRepository(db), config),
     connections: new ConnectionService(db, tenants, secureConnector)
+  });
+}
+
+/** Web 外部 API 的工具测试：可信 TenantContext 只从会话与成员关系构造。 */
+export async function resolveTenantContextForSession(
+  session: PlatformSession,
+  tenantId: string, requestId: string
+) {
+  const { context } = await new TenantService(new TenantRepository(getDatabase()))
+    .authorize(session, tenantId, requestId);
+  return context;
+}
+
+let credentialRuntime: Promise<CredentialService> | undefined;
+
+/** 业务凭证服务；只向 Route Handler 暴露应用服务，KMS/Connector 留在组合根。 */
+function getCredentialService(): Promise<CredentialService> {
+  credentialRuntime ??= (async () => {
+    const db = getDatabase();
+    secureConnector ??= new SecureHttpConnector();
+    return new CredentialService(
+      db, new TenantRepository(db), await createConfiguredKeyEncryption(),
+      new ConnectorCredentialValidator(secureConnector)
+    );
+  })().catch((error: unknown) => {
+    // KMS 初始化失败不缓存，下一次请求重试；成功前所有凭证操作 fail-closed。
+    credentialRuntime = undefined;
+    throw error;
+  });
+  return credentialRuntime;
+}
+
+export async function withCredentialRuntime<T>(
+  fn: (runtime: { identity: IdentityService; credentials: CredentialService }) => Promise<T>
+): Promise<T> {
+  const { config } = getOidcRuntime();
+  const db = getDatabase();
+  return fn({
+    identity: new IdentityService(new IdentityRepository(db), new UserSessionRepository(db), config),
+    credentials: await getCredentialService()
   });
 }
 
@@ -278,6 +324,37 @@ export async function findInternalMcpAuthorization(
   return withTenantContext(getDatabase(), claims.tenantId, (tx) =>
     new McpAuthorizationRepository(tx, claims.tenantId)
       .findActiveAuthorization(authorizationId, claims.userId));
+}
+
+let objectStorage: ObjectStorage | undefined;
+
+/** 文件模块按需加载对象存储 SDK；配置缺失或生产使用本地存储时 fail-closed。 */
+async function getObjectStorage(): Promise<ObjectStorage> {
+  if (!objectStorage) {
+    const { createObjectStorage, parseStorageConfig } = await import("@mcp/storage");
+    const config = parseStorageConfig();
+    if (config.provider === "local" && process.env.NODE_ENV === "production") {
+      throw new Error("生产环境不允许使用本地对象存储");
+    }
+    objectStorage = createObjectStorage(config);
+  }
+  return objectStorage;
+}
+
+export async function withFileRuntime<T>(fn: (runtime: { files: FileService }) => Promise<T>): Promise<T> {
+  const db = getDatabase();
+  return fn({ files: new FileService(db, new TenantRepository(db), await getObjectStorage()) });
+}
+
+/** API-03：审计与用量读取共享数据库池，授权由各自服务重新校验。 */
+export async function withAuditRuntime<T>(fn: (runtime: { audit: AuditService }) => Promise<T>): Promise<T> {
+  const db = getDatabase();
+  return fn({ audit: new AuditService(db, new TenantRepository(db)) });
+}
+
+export async function withUsageRuntime<T>(fn: (runtime: { usage: UsageService }) => Promise<T>): Promise<T> {
+  const db = getDatabase();
+  return fn({ usage: new UsageService(db, new TenantRepository(db)) });
 }
 
 /** MCP OAuth 授权记录管理；撤销状态由在线 introspection 实时读取。 */

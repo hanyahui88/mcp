@@ -60,6 +60,10 @@ const schemas = {
     status: str({ enum: ["pending", "accepted", "revoked", "expired"] }),
     expiresAt: date(), createdAt: date()
   }, ["id", "email", "role", "status", "expiresAt", "createdAt"]),
+  InvitationSummary: obj({
+    id: uuid(), email: str({ format: "email" }), role: str({ enum: ["admin", "member"] }),
+    expiresAt: date(), acceptedAt: nullable(date()), revokedAt: nullable(date()), createdAt: date()
+  }, ["id", "email", "role", "expiresAt", "createdAt"]),
   InvitationCreate: obj({
     email: str({ format: "email", maxLength: 320 }),
     role: str({ enum: ["admin", "member"] })
@@ -137,6 +141,39 @@ const schemas = {
     status: str({ enum: ["pending_validation", "active", "invalid", "expired", "revoked"] }),
     ownerUserId: nullable(uuid()), expiresAt: nullable(date()), createdAt: date()
   }, ["credentialId", "scope", "status", "createdAt"]),
+  ProviderCredentialValidation: obj({
+    credentialId: uuid(), status: str({ enum: ["active", "invalid"] }),
+    statusCode: nullable(integer())
+  }, ["credentialId", "status"]),
+  ProviderCredentialMutation: obj({
+    credentialId: uuid(), status: str()
+  }, ["credentialId", "status"]),
+  ConnectionCredentialCreate: obj({
+    scope: str({ enum: ["personal", "tenant_shared"] }),
+    secret: str({ minLength: 1, maxLength: 65536 }),
+    expiresAt: date()
+  }, ["scope", "secret"]),
+  ConnectionCredentialReplace: obj({
+    secret: str({ minLength: 1, maxLength: 65536 }),
+    expiresAt: date()
+  }, ["secret"]),
+  ConnectionCredentialSummary: obj({
+    credentialId: uuid(), scope: str({ enum: ["personal", "tenant_shared"] }),
+    status: str({ enum: ["pending_validation", "active", "invalid", "expired", "revoked"] }),
+    ownerUserId: nullable(uuid()), expiresAt: nullable(date()),
+    lastValidatedAt: nullable(date()), createdAt: date(), updatedAt: date(), revokedAt: nullable(date())
+  }, ["credentialId", "scope", "status", "createdAt", "updatedAt"]),
+  ConnectionCredentialMutation: obj({
+    credentialId: uuid(), scope: str({ enum: ["personal", "tenant_shared"] }),
+    status: str(), expiresAt: nullable(date())
+  }, ["credentialId", "status"]),
+  ConnectionCredentialValidation: obj({
+    credentialId: uuid(), status: str({ enum: ["active", "invalid"] }),
+    statusCode: nullable(integer())
+  }, ["credentialId", "status"]),
+  ToolTest: obj({
+    arguments: { type: "object", additionalProperties: true }
+  }, ["arguments"]),
   Tool: obj({
     id: uuid(), ownerScope: str({ enum: ["platform", "tenant"] }),
     tenantId: nullable(uuid()), connectionId: nullable(uuid()),
@@ -213,6 +250,57 @@ const schemas = {
   }, ["id", "storageProvider", "bucket", "objectKey", "originalFilename", "contentType",
     "sizeBytes", "checksumSha256", "status", "createdAt"]),
   DownloadUrl: obj({ url: str({ format: "uri" }), expiresAt: date() }, ["url", "expiresAt"]),
+  OpenApiImportCreate: obj({
+    sourceUrl: str({ maxLength: 4096 }), document: str({ maxLength: 4 * 1024 * 1024 }),
+    options: obj({
+      namespace: str({ pattern: "^[a-z][a-z0-9_-]{0,99}$" }),
+      connectionId: uuid(), timeoutMs: integer({ minimum: 1 }),
+      maxResponseBytes: integer({ minimum: 1 }),
+      includeOperations: arr(str({ maxLength: 200 })),
+      excludeTags: arr(str({ maxLength: 100 }))
+    }, ["namespace"])
+  }),
+  OpenApiImport: obj({
+    importId: uuid(), status: str({ enum: ["queued", "processing", "succeeded", "failed", "cancelled"] }),
+    createdAt: date(), completedAt: nullable(date()), result: nullable({ type: "object" }),
+    errorCode: nullable(str()), errorMessage: nullable(str())
+  }, ["importId", "status"]),
+  OpenApiCandidate: obj({
+    operationId: str(), method: str({ enum: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] }),
+    path: str(), summary: str(), tags: arr(str()),
+    riskLevel: str({ enum: ["low", "medium", "high"] }), supported: bool(),
+    unsupportedReason: str()
+  }, ["operationId", "method", "path", "summary", "tags", "riskLevel", "supported"]),
+  OpenApiSelection: obj({ operationIds: arr(str({ maxLength: 200 })) }, ["operationIds"]),
+  McpClient: obj({
+    id: uuid(), ownerScope: str({ enum: ["platform", "tenant"] }), tenantId: nullable(uuid()),
+    externalClientId: str(), clientName: str({ maxLength: 160 }),
+    registrationType: str({ enum: ["pre_registered", "dynamic"] }),
+    redirectUris: arr(str()), status: str({ enum: ["active", "disabled"] }),
+    createdAt: date(), updatedAt: date()
+  }, ["id", "ownerScope", "externalClientId", "clientName", "registrationType",
+    "redirectUris", "status", "createdAt", "updatedAt"]),
+  OauthAuthorization: obj({
+    id: uuid(), userId: uuid(), mcpClientId: uuid(), clientName: nullable(str()),
+    externalClientId: nullable(str()), clientStatus: nullable(str()),
+    authorizationServerIssuer: str(), resourceAudience: str(), scopes: arr(str()),
+    expiresAt: date(), revokedAt: nullable(date()), createdAt: date(), active: bool()
+  }, ["id", "userId", "mcpClientId", "authorizationServerIssuer", "resourceAudience",
+    "scopes", "expiresAt", "createdAt", "active"]),
+  AuditLog: obj({
+    id: uuid(), actorType: str(), actorUserId: nullable(uuid()), action: str(),
+    resourceType: str(), resourceId: nullable(uuid()),
+    outcome: str({ enum: ["success", "denied", "failure"] }),
+    requestId: nullable(str()), ipHash: nullable(str()), userAgentHash: nullable(str()),
+    metadata: { type: "object" }, createdAt: date()
+  }, ["id", "actorType", "action", "resourceType", "outcome", "metadata", "createdAt"]),
+  UsageRecord: obj({
+    id: uuid(), subjectType: str({ enum: ["tenant", "user", "connection", "tool"] }),
+    subjectId: nullable(uuid()), metric: str(), quantity: integer({ minimum: 0 }),
+    unit: str(), periodStart: date(), periodEnd: date(), sourceType: str(),
+    sourceId: nullable(uuid()), createdAt: date()
+  }, ["id", "subjectType", "metric", "quantity", "unit", "periodStart", "periodEnd",
+    "sourceType", "createdAt"]),
   McpTool: obj({
     name: str({ maxLength: 261 }), description: str({ maxLength: 2000 }),
     inputSchema: { type: "object" }, version: integer({ minimum: 1 })
@@ -261,8 +349,9 @@ const pathParam = (name) => ({ name, in: "path", required: true, schema: uuid() 
 const queryParam = (name, schema, description) => ({ name, in: "query", schema, description });
 const idempotencyHeader = { name: "Idempotency-Key", in: "header", schema: str({ maxLength: 200 }) };
 
-function operation({ id, tag, summary, data, status = 200, body, params = [], publicOp = false,
-  internal = false, idempotent = false, errorStatuses = [400, 401, 403, 500] }) {
+function operation({ id, tag, summary, data, status = 200, body, bodyContentType = "application/json",
+  params = [], publicOp = false, internal = false, idempotent = false,
+  errorStatuses = [400, 401, 403, 500] }) {
   const responses = { [status]: response("成功", envelope(data)) , ...errors(errorStatuses) };
   if (status === 204) delete responses[status];
   const effectiveParams = idempotent && !params.some((item) => item.name === "Idempotency-Key")
@@ -272,7 +361,7 @@ function operation({ id, tag, summary, data, status = 200, body, params = [], pu
     ...(publicOp ? { security: [] } : internal ? { security: [{ serviceBearer: [] }] } : {}),
     ...(effectiveParams.length ? { parameters: effectiveParams } : {}),
     ...(idempotent ? { "x-idempotent": true } : {}),
-    ...(body ? { requestBody: { required: true, content: { "application/json": { schema: body } } } } : {}),
+    ...(body ? { requestBody: { required: true, content: { [bodyContentType]: { schema: body } } } } : {}),
     responses: status === 204 ? { 204: { description: "已处理" }, ...errors(errorStatuses) } : responses
   };
 }
@@ -329,7 +418,7 @@ const paths = {
   },
   "/api/v1/tenants/{tenantId}/invitations": {
     get: operation({ id: "listInvitations", tag: "Tenant", summary: "邀请列表",
-      data: list("Invitation"), params: [pathParam("tenantId")], errorStatuses: [401, 403, 500] }),
+      data: list("InvitationSummary"), params: [pathParam("tenantId")], errorStatuses: [401, 403, 500] }),
     post: operation({ id: "createInvitation", tag: "Tenant", summary: "创建邀请",
       data: ref("Invitation"), status: 201, params: [pathParam("tenantId")],
       body: ref("InvitationCreate"), errorStatuses: [400, 401, 403, 409, 500] })
@@ -377,6 +466,36 @@ const paths = {
       data: ref("Connection"), params: [pathParam("connectionId")],
       errorStatuses: [401, 403, 404, 409, 500] })
   },
+  "/api/v1/connections/{connectionId}/credentials": {
+    get: operation({ id: "listConnectionCredentials", tag: "Connection", summary: "脱敏凭证列表",
+      data: list("ConnectionCredentialSummary"), params: [pathParam("connectionId")],
+      errorStatuses: [401, 403, 404, 500] }),
+    post: operation({ id: "createConnectionCredential", tag: "Connection", summary: "添加或替换业务凭证",
+      data: ref("ConnectionCredentialMutation"), status: 201, params: [pathParam("connectionId")],
+      body: ref("ConnectionCredentialCreate"), idempotent: true,
+      errorStatuses: [400, 401, 403, 404, 409, 413, 422, 500] })
+  },
+  "/api/v1/credentials/{credentialId}": {
+    delete: operation({ id: "deleteConnectionCredential", tag: "Connection", summary: "删除凭证元数据与密文",
+      data: null, status: 204, params: [pathParam("credentialId")],
+      errorStatuses: [401, 403, 404, 500] })
+  },
+  "/api/v1/credentials/{credentialId}/validate": {
+    post: operation({ id: "validateConnectionCredential", tag: "Connection", summary: "验证业务凭证",
+      data: ref("ConnectionCredentialValidation"), params: [pathParam("credentialId")],
+      errorStatuses: [401, 403, 404, 409, 422, 500, 502, 504] })
+  },
+  "/api/v1/credentials/{credentialId}/replace": {
+    post: operation({ id: "replaceConnectionCredential", tag: "Connection", summary: "验证并替换业务凭证",
+      data: ref("ConnectionCredentialMutation"), params: [pathParam("credentialId")],
+      body: ref("ConnectionCredentialReplace"), idempotent: true,
+      errorStatuses: [400, 401, 403, 404, 409, 422, 500] })
+  },
+  "/api/v1/credentials/{credentialId}/revoke": {
+    post: operation({ id: "revokeConnectionCredential", tag: "Connection", summary: "撤销业务凭证",
+      data: ref("ConnectionCredentialMutation"), params: [pathParam("credentialId")],
+      errorStatuses: [401, 403, 404, 409, 500] })
+  },
   "/api/v1/providers": {
     get: operation({ id: "listProviders", tag: "Provider", summary: "Provider 配置列表",
       data: list("ProviderConfig"), errorStatuses: [401, 403, 500] }),
@@ -401,17 +520,18 @@ const paths = {
   },
   "/api/v1/provider-credentials/{credentialId}/validate": {
     post: operation({ id: "validateProviderCredential", tag: "Provider", summary: "验证 BYOK Key",
-      data: ref("ProviderCredentialSummary"), params: [pathParam("credentialId")],
+      data: ref("ProviderCredentialValidation"), params: [pathParam("credentialId")],
       errorStatuses: [401, 403, 404, 409, 422, 500] })
   },
   "/api/v1/provider-credentials/{credentialId}/revoke": {
     post: operation({ id: "revokeProviderCredential", tag: "Provider", summary: "撤销 BYOK Key",
-      data: ref("ProviderCredentialSummary"), params: [pathParam("credentialId")],
+      data: ref("ProviderCredentialMutation"), params: [pathParam("credentialId")],
       errorStatuses: [401, 403, 404, 409, 500] })
   },
   "/api/v1/providers/{providerConfigId}/test": {
     post: operation({ id: "testProvider", tag: "Provider", summary: "使用当前凭证测试 Provider",
-      data: ref("ProviderCapabilities"), params: [pathParam("providerConfigId")],
+      data: obj({ providerConfigId: uuid(), valid: bool() }, ["providerConfigId", "valid"]),
+      params: [pathParam("providerConfigId")],
       errorStatuses: [401, 403, 404, 409, 500, 502, 504] })
   },
   "/api/v1/tools": {
@@ -432,7 +552,7 @@ const paths = {
   },
   "/api/v1/tools/{toolId}/test": {
     post: operation({ id: "testTool", tag: "Tool", summary: "受控测试执行",
-      data: { type: "object" }, params: [pathParam("toolId")], idempotent: true,
+      data: { type: "object" }, params: [pathParam("toolId")], body: ref("ToolTest"), idempotent: true,
       errorStatuses: [400, 401, 403, 404, 409, 429, 500, 502, 504] })
   },
   "/api/v1/tools/{toolId}/publish": {
@@ -511,10 +631,10 @@ const paths = {
       errorStatuses: [401, 403, 404, 409, 500] })
   },
   "/api/v1/files": {
-    post: operation({ id: "uploadFile", tag: "File", summary: "上传文件或申请上传授权",
+    post: operation({ id: "uploadFile", tag: "File", summary: "上传文件",
       data: obj({ file: ref("File") }, ["file"]), status: 201,
-      body: obj({ filename: str({ maxLength: 512 }), contentType: str({ maxLength: 160 }),
-        sizeBytes: integer({ minimum: 0 }) }, ["filename", "contentType", "sizeBytes"]),
+      bodyContentType: "multipart/form-data",
+      body: obj({ file: str({ format: "binary" }), taskId: uuid() }, ["file"]),
       errorStatuses: [400, 401, 403, 413, 429, 500] })
   },
   "/api/v1/files/{fileId}": {
@@ -529,6 +649,80 @@ const paths = {
     post: operation({ id: "createFileDownloadUrl", tag: "File", summary: "生成短期下载 URL",
       data: ref("DownloadUrl"), params: [pathParam("fileId")],
       errorStatuses: [401, 403, 404, 500] })
+  },
+  "/api/v1/openapi/imports": {
+    post: operation({ id: "createOpenApiImport", tag: "OpenAPI", summary: "创建异步导入任务",
+      data: ref("OpenApiImport"), status: 202, body: ref("OpenApiImportCreate"), idempotent: true,
+      errorStatuses: [400, 401, 403, 409, 413, 500] })
+  },
+  "/api/v1/openapi/imports/{importId}": {
+    get: operation({ id: "getOpenApiImport", tag: "OpenAPI", summary: "查询导入状态与结果",
+      data: ref("OpenApiImport"), params: [pathParam("importId")],
+      errorStatuses: [401, 403, 404, 500] })
+  },
+  "/api/v1/openapi/imports/{importId}/candidates": {
+    get: operation({ id: "listOpenApiCandidates", tag: "OpenAPI", summary: "候选 API 列表",
+      data: obj({ candidates: arr(ref("OpenApiCandidate")) }, ["candidates"]),
+      params: [pathParam("importId")], errorStatuses: [401, 403, 404, 409, 500] })
+  },
+  "/api/v1/openapi/imports/{importId}/selection": {
+    post: operation({ id: "selectOpenApiCandidates", tag: "OpenAPI", summary: "保存候选选择",
+      data: obj({ importId: uuid(), selectedOperations: arr(str()) }, ["importId", "selectedOperations"]),
+      params: [pathParam("importId")], body: ref("OpenApiSelection"),
+      errorStatuses: [400, 401, 403, 404, 409, 500] })
+  },
+  "/api/v1/openapi/imports/{importId}/drafts": {
+    post: operation({ id: "createOpenApiDrafts", tag: "OpenAPI", summary: "生成 Tool Draft",
+      data: obj({ importId: uuid(),
+        drafts: arr(obj({ toolId: uuid(), externalName: str() }, ["toolId", "externalName"])) },
+      ["importId", "drafts"]), params: [pathParam("importId")], idempotent: true,
+      errorStatuses: [400, 401, 403, 404, 409, 500] })
+  },
+  "/api/v1/openapi/imports/{importId}/cancel": {
+    post: operation({ id: "cancelOpenApiImport", tag: "OpenAPI", summary: "取消导入",
+      data: obj({ importId: uuid(), status: str({ enum: ["cancelled"] }) }, ["importId", "status"]),
+      params: [pathParam("importId")], errorStatuses: [401, 403, 404, 409, 500] })
+  },
+  "/api/v1/mcp-clients": {
+    get: operation({ id: "listMcpClients", tag: "MCPClient", summary: "MCP 客户端列表",
+      data: list("McpClient"), errorStatuses: [401, 403, 500] })
+  },
+  "/api/v1/oauth-authorizations": {
+    get: operation({ id: "listOauthAuthorizations", tag: "MCPClient", summary: "租户授权记录",
+      data: list("OauthAuthorization"), params: [queryParam("limit", integer({ minimum: 1, maximum: 200 }))],
+      errorStatuses: [401, 403, 500] })
+  },
+  "/api/v1/oauth-authorizations/{authorizationId}/revoke": {
+    post: operation({ id: "revokeOauthAuthorization", tag: "MCPClient", summary: "撤销授权",
+      data: obj({ authorizationId: str(), active: bool(), revokedAt: date() },
+        ["authorizationId", "active"]), params: [pathParam("authorizationId")],
+      errorStatuses: [401, 403, 404, 409, 500] })
+  },
+  "/api/v1/audit-logs": {
+    get: operation({ id: "listAuditLogs", tag: "Audit", summary: "审计查询",
+      data: list("AuditLog"), params: [
+        queryParam("limit", integer({ minimum: 1, maximum: 500 })),
+        queryParam("action", str()), queryParam("resourceType", str()),
+        queryParam("outcome", str({ enum: ["success", "denied", "failure"] })),
+        queryParam("from", str()), queryParam("to", str())
+      ], errorStatuses: [400, 401, 403, 500] })
+  },
+  "/api/v1/usage": {
+    get: operation({ id: "getUsageSummary", tag: "Usage", summary: "用量汇总",
+      data: obj({ from: date(), to: date(), items: arr(ref("UsageRecord")) },
+        ["from", "to", "items"]),
+      params: [queryParam("from", str()), queryParam("to", str()),
+        queryParam("limit", integer({ minimum: 1, maximum: 500 }))],
+      errorStatuses: [400, 401, 403, 500] })
+  },
+  "/api/v1/usage/{category}": {
+    get: operation({ id: "getUsageByCategory", tag: "Usage", summary: "按分类读取用量",
+      data: obj({ from: date(), to: date(), items: arr(ref("UsageRecord")) },
+        ["from", "to", "items"]),
+      params: [pathParam("category"),
+        queryParam("from", str()), queryParam("to", str()),
+        queryParam("limit", integer({ minimum: 1, maximum: 500 }))],
+      errorStatuses: [400, 401, 403, 500] })
   },
   "/internal/v1/mcp/tools/list": {
     post: operation({ id: "internalListTools", tag: "InternalMCP", summary: "MCP 工具发现",
@@ -566,7 +760,8 @@ const spec = {
   tags: [
     { name: "System" }, { name: "Auth" }, { name: "Tenant" }, { name: "Connection" },
     { name: "Provider" }, { name: "Tool" }, { name: "Skill" }, { name: "Task" },
-    { name: "File" }, { name: "InternalMCP" }
+    { name: "File" }, { name: "OpenAPI" }, { name: "MCPClient" },
+    { name: "Audit" }, { name: "Usage" }, { name: "InternalMCP" }
   ],
   security: [{ session: [] }],
   paths,

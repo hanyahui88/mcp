@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import type { Database } from "../client.js";
 import { tenantInvitations, tenantMembers, tenants, users } from "../schema/identity.js";
 import { withTenantContext, withUserContext } from "../tenant-context.js";
@@ -194,6 +194,21 @@ export class TenantRepository {
       }).returning({ id: tenantInvitations.id, expiresAt: tenantInvitations.expiresAt, role: tenantInvitations.role });
       if (!row) throw new Error("TENANT_INVITATION_CREATE_FAILED");
       return row;
+    });
+  }
+
+  /** 邀请列表只返回状态元数据，不返回邀请 Token 或其哈希。 */
+  async listInvitations(tenantId: string, actorUserId: string) {
+    return withTenantContext(this.db, tenantId, async (tx) => {
+      const role = await actorRole(tx, tenantId, actorUserId);
+      if (role !== "owner" && role !== "admin") throw new Error("AUTHORIZATION_DENIED");
+      return tx.select({
+        id: tenantInvitations.id, email: tenantInvitations.emailNormalized,
+        role: tenantInvitations.role, expiresAt: tenantInvitations.expiresAt,
+        acceptedAt: tenantInvitations.acceptedAt, revokedAt: tenantInvitations.revokedAt,
+        createdAt: tenantInvitations.createdAt
+      }).from(tenantInvitations).where(eq(tenantInvitations.tenantId, tenantId))
+        .orderBy(desc(tenantInvitations.createdAt)).limit(100);
     });
   }
 

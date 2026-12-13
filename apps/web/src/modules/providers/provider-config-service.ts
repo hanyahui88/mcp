@@ -8,6 +8,7 @@ import {
 } from "@mcp/database";
 import type { PlatformSession } from "../identity/identity-service";
 import { TenantAccessError, TenantService } from "../tenant/tenant-service";
+import { tenantActionAllowed } from "../authorization/policy";
 import {
   PROVIDER_CAPABILITIES,
   ProviderModuleError,
@@ -75,7 +76,7 @@ export class ProviderConfigService {
 
   private async authorize(session: PlatformSession, tenantId: string, requestId: string, manage = false) {
     const result = await this.tenantService.authorize(session, tenantId, requestId);
-    if (manage && result.actor.role !== "owner" && result.actor.role !== "admin") {
+    if (manage && !tenantActionAllowed(result.actor.role, "provider.manage")) {
       fail("AUTHORIZATION_DENIED", 403);
     }
     return result.actor;

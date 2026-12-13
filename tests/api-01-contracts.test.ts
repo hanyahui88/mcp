@@ -76,7 +76,8 @@ test("API-01 every path parameter is declared and every idempotent operation acc
     }
     if (operation.requestBody) {
       assert.ok(["post", "put", "patch"].includes(method), `${method} ${path} must not have a body`);
-      assert.ok(operation.requestBody.content["application/json"].schema, `${operation.operationId} body schema`);
+      const media = Object.values(operation.requestBody.content as Record<string, { schema?: unknown }>)[0];
+      assert.ok(media?.schema, `${operation.operationId} body schema`);
     }
   }
 });
@@ -138,4 +139,12 @@ test("API-01 Zod contracts match documented request shapes and reject unknown fi
     code: "IDEMPOTENCY_CONFLICT", message: "conflict", requestId: "req-1"
   }));
   assert.throws(() => ApiErrorResponseSchema.parse({ code: "X", message: "m" }));
+});
+
+test("API-01 tool test contract accepts arbitrary business arguments", async () => {
+  const spec = await loadSpec() as {
+    components: { schemas: Record<string, { properties: Record<string, Record<string, unknown>> }> };
+  };
+  const argumentsSchema = spec.components.schemas.ToolTest?.properties.arguments;
+  assert.equal(argumentsSchema?.additionalProperties, true);
 });

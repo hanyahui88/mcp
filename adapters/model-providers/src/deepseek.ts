@@ -13,6 +13,7 @@ export interface DeepSeekProviderConfig {
   timeoutMs?: number;
   thinkingEnabled?: boolean;
   reasoningEffort?: "low" | "high" | "max";
+  endpointPolicy?: (endpoint: string | URL) => Promise<void>;
 }
 
 /** DeepSeek 专用参数映射到官方 Chat Completions 扩展字段。 */
@@ -24,6 +25,7 @@ export class DeepSeekProvider extends OpenAICompatibleProvider {
       model: config.model,
       baseUrl: config.baseUrl ?? "https://api.deepseek.com",
       timeoutMs: config.timeoutMs,
+      endpointPolicy: config.endpointPolicy,
       extraBody: {
         thinking: { type: enabled ? "enabled" : "disabled" },
         ...(enabled ? { reasoning_effort: config.reasoningEffort ?? "high" } : {})

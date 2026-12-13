@@ -39,6 +39,8 @@ export const taskAttempts = pgTable("task_attempts", {
   status: varchar("status", { length: 24 }).notNull().default("running"),
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
   heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }),
+  /** 开始调用上游前写入；非空表示可能已产生外部副作用，租约过期后禁止自动重放。 */
+  executionStartedAt: timestamp("execution_started_at", { withTimezone: true }),
   finishedAt: timestamp("finished_at", { withTimezone: true }),
   errorCode: varchar("error_code", { length: 80 }),
   errorMessage: text("error_message"),
@@ -103,7 +105,7 @@ export const openapiImports = pgTable("openapi_imports", {
   index("openapi_imports_tenant_created_idx").on(t.tenantId, t.createdAt),
   index("openapi_imports_tenant_status_idx").on(t.tenantId, t.status, t.createdAt),
   check("openapi_imports_source_check", sql`(${t.sourceType} = 'url' and ${t.sourceUrl} is not null and ${t.sourceDocument} is null) or (${t.sourceType} = 'text' and ${t.sourceDocument} is not null and ${t.sourceUrl} is null)`),
-  check("openapi_imports_status_check", sql`${t.status} in ('queued','processing','succeeded','failed')`),
+  check("openapi_imports_status_check", sql`${t.status} in ('queued','processing','succeeded','failed','cancelled')`),
   check("openapi_imports_attempts_check", sql`${t.attempts} >= 0`)
 ]);
 
