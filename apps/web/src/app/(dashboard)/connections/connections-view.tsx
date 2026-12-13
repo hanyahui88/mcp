@@ -42,8 +42,8 @@ export function ConnectionsView() {
     catch (cause) { message.error(cause instanceof ApiClientError ? cause.message : "操作失败"); }
   };
 
-  if (loading) return <Spin tip="加载连接…"><div style={{ minHeight: 120 }} /></Spin>;
-  if (error) return <Alert type="error" showIcon message={error} action={<Button onClick={() => void load()}>重试</Button>} />;
+  if (loading) return <Spin description="加载连接…"><div style={{ minHeight: 120 }} /></Spin>;
+  if (error) return <Alert type="error" showIcon title={error} action={<Button onClick={() => void load()}>重试</Button>} />;
 
   return (
     <div>

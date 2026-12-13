@@ -68,6 +68,17 @@ export class TenantService {
 
   list(userId: string) { return this.tenants.listForUser(userId); }
 
+  /** 为首次登录选择第一个仍有效的成员租户；返回前重新验证数据库成员关系。 */
+  async resolveDefault(session: PlatformSession, requestId: string) {
+    const memberships = await this.list(session.userId);
+    for (const membership of memberships) {
+      if (membership.tenantStatus !== "active" || membership.membershipStatus !== "active") continue;
+      const { context, actor } = await this.authorize(session, membership.tenantId, requestId);
+      return { tenantId: context.tenantId, role: actor.role };
+    }
+    return null;
+  }
+
   async authorize(session: PlatformSession, tenantId: string, requestId: string) {
     const { context, membership } = await new TenantContextFactory(this.tenants).resolve(session, tenantId, requestId);
     return { context, actor: { userId: session.userId, role: membership.role } satisfies TenantActor };

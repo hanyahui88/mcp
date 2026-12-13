@@ -16,8 +16,14 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   const tenantId = cookieStore.get("mcp_tenant_id")?.value;
   const memberships = await withTenantRuntime(({ tenants }) => tenants.listForUser(session.userId));
   const current = tenantId
-    ? memberships.find((membership) => membership.tenantId === tenantId)
-    : memberships[0];
+    ? memberships.find((membership) =>
+        membership.tenantId === tenantId &&
+        membership.tenantStatus === "active" &&
+        membership.membershipStatus === "active"
+      )
+    : memberships.find((membership) =>
+        membership.tenantStatus === "active" && membership.membershipStatus === "active"
+      );
   return (
     <AppProviders>
       <AdminShell
