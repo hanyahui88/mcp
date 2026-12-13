@@ -82,6 +82,7 @@ export function ProvidersView() {
 }
 
 function CredentialsModal({ provider, onClose }: { provider: ProviderRow; onClose: () => void }) {
+  const { message } = App.useApp();
   const [rows, setRows] = useState<CredentialRow[]>([]);
   const [form] = Form.useForm<{ scope: string; secret: string; expiresAt?: string }>();
   const load = useCallback(async () => {
