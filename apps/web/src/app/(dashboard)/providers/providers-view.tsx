@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Form, Input, Modal, Select, Space, Table, Tag, Typography, message } from "antd";
+import { Alert, Button, Form, Input, Modal, Select, Space, Table, Tag, Typography, App } from "antd";
 import { ApiClientError, apiGet, apiPost } from "@/lib/api-client";
 
 interface ProviderRow {
@@ -13,6 +13,7 @@ interface CredentialRow { credentialId: string; scope: string; status: string; e
 
 /** Provider 列表、创建、测试与 BYOK Key 管理；页面从不读取 Key 明文。 */
 export function ProvidersView() {
+  const { message } = App.useApp();
   const [rows, setRows] = useState<ProviderRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -36,7 +37,7 @@ export function ProvidersView() {
         <Typography.Title level={2} style={{ margin: 0 }}>模型 Provider</Typography.Title>
         <Button type="primary" onClick={() => setCreating(true)}>新建 Provider</Button>
       </Space>
-      {error ? <Alert type="error" showIcon message={error} /> : null}
+      {error ? <Alert type="error" showIcon title={error} /> : null}
       <Table<ProviderRow>
         rowKey="id" dataSource={rows} pagination={false}
         columns={[
