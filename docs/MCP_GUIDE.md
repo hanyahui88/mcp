@@ -156,3 +156,10 @@ SaaS 模式的商标业务能力由 Web Tool Registry 和 ToolExecutionService �
 - 自动选择使用 TenantService 再次验证成员关系。租户业务页面在初始化完成前不会发起数据请求，避免 `TENANT_NOT_SELECTED`。
 - 没有有效租户成员关系时，引导用户前往 `/tenants` 创建租户或通过邀请加入；租户创建/切换仍由原有服务端 API 写入 Cookie。
 - Cookie 仅表示当前选择，不是授权凭证。所有租户 API 仍须按当前 Session 重新校验租户成员关系和状态；不得信任浏览器传入的 tenantId。
+
+
+## SaaS Web 管理端 Ant Design 与侧栏
+
+- Ant Design 的消息提示必须通过 `App.useApp()` 获取上下文实例；禁止使用静态 `message.success/error`，避免静态函数无法读取 ConfigProvider 动态主题。
+- Spin 加载提示使用 `description`；Space 纵向布局使用 `orientation="vertical"`；Alert 标题使用 `title`，不再使用已弃用属性。
+- Dashboard 侧栏在响应式断点收起时必须保留可访问的折叠/展开触发器；不能仅设置 `collapsedWidth={0}` 而隐藏导航入口。
