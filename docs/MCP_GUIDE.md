@@ -151,7 +151,7 @@ SaaS 模式的商标业务能力由 Web Tool Registry 和 ToolExecutionService �
 ## SaaS Web Dashboard 租户上下文初始化
 
 - 受保护 Dashboard 在渲染租户业务页面前，先调用 `POST /api/v1/tenant-context` 完成幂等初始化；浏览器不会自行写入租户 Cookie。
-- 当前请求已有 `mcp_tenant_id` 时，服务端通过当前 OIDC Session 和 TenantService 重新校验成员关系，不覆盖用户已选择的租户。
+- 当前请求已有 `mcp_tenant_id` 时，服务端通过当前 OIDC Session 和 TenantService 重新校验成员关系，不覆盖有效的用户选择；若该租户已失效，则清理旧 Cookie 并尝试恢复到其他有效成员租户。
 - Cookie 缺失时，服务端从当前用户的成员关系中选择第一个状态有效的租户，并在响应中设置 HttpOnly、SameSite=Lax、Path=/ Cookie；生产环境启用 Secure。
 - 自动选择使用 TenantService 再次验证成员关系。租户业务页面在初始化完成前不会发起数据请求，避免 `TENANT_NOT_SELECTED`。
 - 没有有效租户成员关系时，引导用户前往 `/tenants` 创建租户或通过邀请加入；租户创建/切换仍由原有服务端 API 写入 Cookie。
