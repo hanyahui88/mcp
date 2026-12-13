@@ -22,6 +22,7 @@ function service(overrides: Record<string, unknown> = {}) {
   const calls: Array<{ method: string; args: unknown[] }> = [];
   const repository = {
     async resolveMembership(...args: unknown[]) { calls.push({ method: "resolveMembership", args }); return membership(); },
+    async listForUser(...args: unknown[]) { calls.push({ method: "listForUser", args }); return [membership()]; },
     async getTenant(...args: unknown[]) { calls.push({ method: "getTenant", args }); return { id: tenantId, name: "Example", slug: "example" }; },
     async updateTenant(...args: unknown[]) { calls.push({ method: "updateTenant", args }); return { id: tenantId, name: "Updated", slug: "updated" }; },
     ...overrides
@@ -75,4 +76,26 @@ test("API-03 tenant errors use the standard requestId error envelope", async () 
     code: "AUTHORIZATION_DENIED", message: "请求处理失败", requestId: "req-api-03"
   });
   assert.equal(response.headers.get("x-request-id"), "req-api-03");
+});
+
+
+test("API-03 default tenant resolution selects the first active membership and revalidates it", async () => {
+  const mock = service();
+  const result = await mock.service.resolveDefault(session, "req-default");
+  assert.deepEqual(result, { tenantId, role: "owner" });
+  assert.equal(mock.calls.some((call) => call.method === "listForUser"), true);
+  assert.equal(mock.calls.some((call) => call.method === "resolveMembership"), true);
+});
+
+test("API-03 default tenant resolution ignores inactive memberships and returns null when none remain", async () => {
+  const mock = service({
+    async listForUser() {
+      return [
+        { ...membership(), tenantId: "00000000-0000-4000-8000-000000000003", tenantStatus: "suspended" },
+        { ...membership(), membershipStatus: "suspended" }
+      ];
+    }
+  });
+  assert.equal(await mock.service.resolveDefault(session, "req-empty"), null);
+  assert.equal(mock.calls.some((call) => call.method === "resolveMembership"), false);
 });
