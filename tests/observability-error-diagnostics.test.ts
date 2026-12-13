@@ -24,10 +24,11 @@ test("redacts credential-like values embedded in error text", () => {
 
 test("bounds error cause traversal and long messages", () => {
   const root = new Error("root");
-  const level3 = new Error("level3", { cause: root });
+  const level4 = new Error("level4", { cause: root });
+  const level3 = new Error("level3", { cause: level4 });
   const level2 = new Error("level2", { cause: level3 });
   const level1 = new Error("level1", { cause: level2 });
   const serialized = serializeErrorForLog(level1);
-  assert.equal(serialized.cause?.cause?.cause?.message, "[CAUSE_DEPTH_LIMIT]");
+  assert.equal(serialized.cause?.cause?.cause?.cause?.message, "[CAUSE_DEPTH_LIMIT]");
   assert.ok(sanitizeLogText("x".repeat(5_000)).length < 4_100);
 });
