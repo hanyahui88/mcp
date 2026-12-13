@@ -126,7 +126,10 @@ export async function resolvePinnedAddress(url: URL, resolver: DnsResolver, time
     ]);
   } catch (error) {
     if (error instanceof ConnectorError) throw error;
-    throw new ConnectorError("DNS_RESOLUTION_FAILED", "Connector destination DNS resolution failed");
+    throw new ConnectorError("DNS_RESOLUTION_FAILED", "Connector destination DNS resolution failed", undefined, {
+      reason: "DNS_LOOKUP_FAILED",
+      hostname
+    }, error);
   } finally {
     if (timeout) clearTimeout(timeout);
   }
