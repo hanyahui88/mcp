@@ -4,7 +4,7 @@ import { createTenantContext } from "../packages/core/dist/index.js";
 import { SecureHttpConnector } from "../adapters/rest/src/connector.js";
 import { ConnectorError } from "../adapters/rest/src/errors.js";
 import { isPublicAddress } from "../adapters/rest/src/ip-policy.js";
-import { buildTargetUrl } from "../adapters/rest/src/url-policy.js";
+import { buildTargetUrl, resolvePinnedAddress } from "../adapters/rest/src/url-policy.js";
 import type { TransportRequest, TransportResponse } from "../adapters/rest/src/http-transport.js";
 
 const context = createTenantContext({
@@ -239,4 +239,48 @@ test("tenant rate limits and concurrency queue are enforced", async () => {
   );
   finish?.(ok());
   await first;
+});
+
+
+test("SSRF rejections include safe machine-readable diagnostic reasons without exposing IPs", async () => {
+  await assert.rejects(
+    resolvePinnedAddress(
+      new URL("https://service.internal"),
+      async () => [{ address: "93.184.216.34", family: 4 }]
+    ),
+    (error: unknown) => {
+      assert.ok(error instanceof ConnectorError);
+      assert.equal(error.code, "SSRF_BLOCKED");
+      assert.equal(error.details?.reason, "LOCAL_HOSTNAME");
+      return true;
+    }
+  );
+
+  await assert.rejects(
+    resolvePinnedAddress(
+      new URL("https://erp.example.com"),
+      async () => [
+        { address: "93.184.216.34", family: 4 },
+        { address: "10.0.0.12", family: 4 }
+      ]
+    ),
+    (error: unknown) => {
+      assert.ok(error instanceof ConnectorError);
+      assert.equal(error.code, "SSRF_BLOCKED");
+      assert.equal(error.details?.reason, "DNS_CONTAINS_NON_PUBLIC_ADDRESS");
+      assert.equal(error.details?.addressCount, 2);
+      assert.equal(error.details?.rejectedAddressCount, 1);
+      assert.equal(JSON.stringify(error.details).includes("10.0.0.12"), false);
+      return true;
+    }
+  );
+
+  await assert.rejects(
+    resolvePinnedAddress(new URL("https://empty.example.com"), async () => []),
+    (error: unknown) => {
+      assert.ok(error instanceof ConnectorError);
+      assert.equal(error.details?.reason, "DNS_NO_RECORDS");
+      return true;
+    }
+  );
 });
