@@ -23,18 +23,22 @@ function safeOutput(body: string, sensitiveFields: readonly string[]): string {
   try {
     parsed = JSON.parse(body);
   } catch {
-    const text = body.replace(
-      /(["']?(?:access[_-]?token|refresh[_-]?token|token|password|secret|authorization|cookie)["']?\s*[:=]\s*["']?)[^"'\s,}]+/gi,
-      "$1[REDACTED]"
-    );
-    return text.length > MAX_OUTPUT_CHARS
-      ? `${text.slice(0, MAX_OUTPUT_CHARS)}\n[响应已截断]`
-      : text;
+    return truncateOutput(redactText(body));
   }
-  const output = JSON.stringify(sanitizeToolOutput(parsed, sensitiveFields));
-  return output.length > MAX_OUTPUT_CHARS
-    ? `${output.slice(0, MAX_OUTPUT_CHARS)}\n[响应已截断]`
-    : output;
+  return truncateOutput(redactText(JSON.stringify(sanitizeToolOutput(parsed, sensitiveFields))));
+}
+
+function redactText(value: string): string {
+  return value.replace(
+    /(["']?(?:access[_-]?token|refresh[_-]?token|token|password|secret|authorization|cookie)["']?\s*[:=]\s*["']?)[^"'\s,}]+/gi,
+    "$1[REDACTED]"
+  );
+}
+
+function truncateOutput(value: string): string {
+  return value.length > MAX_OUTPUT_CHARS
+    ? `${value.slice(0, MAX_OUTPUT_CHARS)}\n[响应已截断]`
+    : value;
 }
 
 /**
