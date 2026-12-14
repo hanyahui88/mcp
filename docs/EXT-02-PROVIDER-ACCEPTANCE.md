@@ -62,6 +62,16 @@
 - 本轮对象 Key 固定使用 ext-02-acceptance/<run-id>/...。禁止覆盖此前对象；删除用例只删除当前 Run ID 创建的对象。
 - 不将 Bucket 设为公共读作为测试捷径。验证签名 URL 时使用私有对象和短时签名。
 
+### 2.5 自动化 Smoke 覆盖范围
+
+`bun run ext02:smoke` 提供部署网络中的直接 Adapter 验收入口：
+- OpenBao：健康与 Key metadata、合成凭证加解密、AAD 不匹配拒绝；可选使用独立受限 Token 验证权限拒绝。
+- Qwen：使用已确认的 Base URL/Model 发起真实 Chat Completion；可选验证无效 Key 返回 HTTP 401/403。
+- OSS：在本 Run ID 前缀内上传、Head、下载、SHA-256、900 秒签名 URL 下载和删除后不存在检查。
+- Auth0 不由该脚本覆盖，继续使用 `bun run auth01:sdk-client` 及本 Runbook 中的负向授权用例。
+
+脚本的 PASS 仅证明相应 Adapter 级 Smoke 用例在执行环境成功；不等于 SaaS Provider Credential/BYOK 管理链路、应用级 presign 开关、Auth0 完整授权矩阵或轮换流程已通过。未配置项为 SKIP，不能计作通过。所有矩阵项目仍以真实证据为准。
+
 ## 3. 验收矩阵
 
 状态定义：待验证、通过、失败、不适用。只有附带可复核真实证据才可改为“通过”。
