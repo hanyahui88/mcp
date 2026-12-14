@@ -35,7 +35,9 @@
 ### 2.3 Qwen
 
 - Qwen Adapter 使用阿里云百炼 OpenAI-compatible Chat Completions API。
-- Base URL 必须使用实际百炼工作空间和地域生成的 endpoint；不得猜测 Workspace ID、地域或拼接未确认路径。
+- 已确认本轮测试 Base URL：`https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1`。
+- 已确认本轮测试 Model ID：`qwen3.8-flash`。
+- API Key 仅通过 Secret Manager/Provider Credential 注入，不记录在仓库或验收证据中。
 - SaaS BYOK 运行时通过 Provider Config + Provider Credential 取 Key；独立 Runtime 的 QWEN_API_KEY 环境变量不是 SaaS 凭证已绑定的证据。
 - 需验证正常对话、模型/endpoint 配置错误、无效 Key、超时和供应商配额/限流响应；不得通过故意耗尽真实账户配额来测试。
 
