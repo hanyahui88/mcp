@@ -27,5 +27,5 @@ description: Use this skill when the user explicitly asks to import a trademark 
 - SaaS 文件读取由 Web FileService 在可信服务端执行，重新校验租户成员、文件所有权、对象存储 Provider 和 SHA-256；文件正文只传给商标 Adapter，不进入模型上下文或审计。
 - 商标凭证由 Connection Credential Resolver 提供；不得将 Token 放进 Tool 参数、Skill、执行配置或普通 Header。
 - `agencyId` 与 `upstreamUserId` 是租户管理员配置的可信业务系统身份映射，不是模型输入；业务系统仍负责最终角色和数据权限判断。
-- 导入是非幂等写操作。发生超时或连接中断时，不要盲目重试；先在商标仓库核对是否已产生导入结果，以免重复写入。
+- Adapter 会发送稳定 `Idempotency-Key`，但在目标仓库确认支持前，仍按非幂等写操作处理。发生超时或连接中断时，不要盲目重试；先在商标仓库核对是否已产生导入结果，以免重复写入。
 - 错误消息只报告稳定错误码/安全提示，不要求回显或保留上游原始响应正文。
