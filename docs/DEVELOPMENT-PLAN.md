@@ -547,7 +547,7 @@
 - **前置依赖任务：** BE-07、BE-10、OBJ-01。
 - **当前状态：** [代码验收完成，待真实业务 E2E 与生产联调] PR #63 已 squash merge 至 `main`（合并提交 `5657731425592eac1ab8621bf7e7ed3aa5705f83`）。CI Run #737 全部通过：Lint、全 Workspace 类型检查、回归测试、PostgreSQL 空库迁移、Web/MCP Server/Worker 构建、Docker 镜像构建及依赖安全审计。真实商标仓库凭证、租户身份映射和上游 Idempotency-Key 行为仍待联调。
 
-- **当前交付（开发中）：** 商标 Adapter 通过专用 SecureHttpConnector 发起请求；SaaS `trademark.import_excel` 仅接受 `fileId/importType`，高风险确认、可信 agency/user 映射、凭证 Header 和统一错误映射已接线；FileService 内部读取校验成员、所有权、Provider、大小和 SHA-256。独立本地 `import_trademark_excel` 保持兼容。详细决策见 ADR-017。
+- **当前交付：** `adapters/trademark` 实现 Multipart 商标导入 Adapter，并接入 SaaS ToolExecutionService、Tool Registry、Credential Resolver、统一错误处理和审计；SaaS 工具仅接收 `fileId/importType`，Web FileService 在服务端校验租户成员、文件所有权、Provider、大小和 SHA-256 后经 ObjectStorage Port 读取。高风险操作使用一次性确认；Connection 使用专用 Connector、请求/Trace 传播和受限并发/速率；Adapter 发送确定性 `Idempotency-Key`，但不向 MCP 客户端宣称幂等。独立本地 `import_trademark_excel` 保持兼容。详细决策见 ADR-017。
 - **当前边界：** SaaS 单文件限制 9,000,000 字节、Multipart 请求限制 10 MiB，单次请求超时上限 60 秒；Adapter 发送稳定 `Idempotency-Key`，但上游去重支持仍待真实联调；不实现通用文件生命周期、分段上传或新文件元数据模型，不扩展 OBJ-01。当前 `agencyId`/`upstreamUserId` 是租户级静态映射，Connection 必须使用 `user_then_tenant_shared` fallback，Adapter 仅接受 `tenant_shared` Credential，不提供逐 SaaS Member 的上游身份映射；若业务要求逐成员授权，需要另行设计。真实仓库若常规处理超过 60 秒，需要另行设计异步契约。真实商标仓库凭证与身份映射未配置前，不得声称生产 E2E 已验收。
 
 #### EXT-02：外部身份、KMS、模型与云存储 Provider 联调
