@@ -171,6 +171,7 @@ export interface RestToolExecutionInput {
   readonly arguments: Readonly<Record<string, unknown>>;
   readonly idempotencyKey?: string;
   readonly auth?: ConnectorAuthContext;
+  readonly credentialMetadata?: CredentialResolutionMetadata;
 }
 
 export interface ToolExecutionEngine {
