@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 export async function GET(request: NextRequest) {
   return withTenantApi(request, async ({ session, tenantId, requestId }) =>
     withToolRegistryRuntime(async ({ registry }) =>
-      apiOk({ items: await registry.discover(session, tenantId, requestId) }, requestId)));
+      apiOk(await registry.listTenantTools(session, tenantId, requestId), requestId)));
 }
 
 export async function POST(request: NextRequest) {
