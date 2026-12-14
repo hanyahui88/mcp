@@ -125,7 +125,8 @@ function mapExecutionError(error: unknown): ToolExecutionServiceError {
 function outcomeFor(error: ToolExecutionServiceError): ToolExecutionOutcome {
   return ["TENANT_MEMBERSHIP_REQUIRED", "TENANT_CONTEXT_INVALID", "AUTHORIZATION_DENIED",
     "CONFIRMATION_REQUIRED", "AUTHENTICATION_REQUIRED", "UPSTREAM_AUTHENTICATION_REQUIRED",
-    "UPSTREAM_AUTHORIZATION_DENIED", "TRADEMARK_CREDENTIAL_SCOPE_UNSUPPORTED"].includes(error.code)
+    "UPSTREAM_AUTHORIZATION_DENIED", "TRADEMARK_CREDENTIAL_SCOPE_UNSUPPORTED",
+    "TRADEMARK_CONNECTION_CREDENTIAL_POLICY_INVALID"].includes(error.code)
     ? "denied"
     : "failure";
 }
