@@ -120,7 +120,7 @@ export class TrademarkImportAdapter {
     }
     for (const [name, value] of Object.entries(input.propagationHeaders ?? {})) {
       const normalized = name.toLowerCase();
-      if (!value || /[\\r\\n]/u.test(value) ||
+      if (!value || /[\u0000-\u001f\u007f]/u.test(value) ||
           (normalized === "x-request-id" && !/^[a-zA-Z0-9._:-]{8,128}$/.test(value)) ||
           (normalized === "traceparent" && !/^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/i.test(value)) ||
           !["x-request-id", "traceparent"].includes(normalized)) {
