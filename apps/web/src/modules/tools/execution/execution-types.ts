@@ -143,7 +143,18 @@ export interface ResponseMapping {
   readonly sensitiveFields: readonly string[];
 }
 
+export interface TrademarkExecutionConfig {
+  readonly agencyId: string;
+  readonly upstreamUserId: string;
+  readonly agencyName?: string;
+  readonly fileField?: string;
+  readonly typeField?: string;
+}
+
 export interface RestExecutionPlan {
+  readonly versionId?: string;
+  readonly adapter: "rest" | "trademark_import";
+  readonly trademark?: TrademarkExecutionConfig;
   readonly method: ConnectorHttpMethod;
   readonly pathTemplate: string;
   readonly contentType: "application/json" | "application/x-www-form-urlencoded";
@@ -161,6 +172,7 @@ export interface RestToolExecutionInput {
   readonly arguments: Readonly<Record<string, unknown>>;
   readonly idempotencyKey?: string;
   readonly auth?: ConnectorAuthContext;
+  readonly credentialMetadata?: CredentialResolutionMetadata;
 }
 
 export interface ToolExecutionEngine {

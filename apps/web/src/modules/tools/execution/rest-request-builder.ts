@@ -10,7 +10,7 @@ import type {
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
-const EXECUTION_KEYS = new Set(["connectionId", "method", "path", "timeoutMs", "maxResponseBytes", "contentType"]);
+const EXECUTION_KEYS = new Set(["connectionId", "method", "path", "timeoutMs", "maxResponseBytes", "contentType", "adapter", "agencyId", "upstreamUserId", "agencyName", "fileField", "typeField"]);
 const CONTENT_TYPES = new Set(["application/json", "application/x-www-form-urlencoded"]);
 const BODY_FORMATS = new Set(["auto", "json", "text"]);
 const PLACEHOLDER = /\{([A-Za-z0-9_.-]+)\}/g;
@@ -151,7 +151,43 @@ export function createExecutionPlan(tool: ExecutableTool): RestExecutionPlan {
   const config = tool.executionConfig;
   if (!isRecord(config)) throw invalidExecutionConfig("Tool 执行配置不合法");
   rejectUnknownKeys(config, EXECUTION_KEYS, "TOOL_EXECUTION_CONFIG_INVALID");
+  const adapter = config.adapter === undefined ? "rest" : config.adapter;
+  if (adapter !== "rest" && adapter !== "trademark_import") {
+    throw invalidExecutionConfig("Tool Adapter 类型不受支持");
+  }
+  let trademark: RestExecutionPlan["trademark"];
+  if (adapter === "trademark_import") {
+    if (typeof config.agencyId !== "string" || !config.agencyId.trim() || config.agencyId.length > 160 ||
+        typeof config.upstreamUserId !== "string" || !config.upstreamUserId.trim() || config.upstreamUserId.length > 160 ||
+        (config.agencyName !== undefined && (typeof config.agencyName !== "string" || config.agencyName.length > 160)) ||
+        (config.fileField !== undefined && (typeof config.fileField !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(config.fileField))) ||
+        (config.typeField !== undefined && (typeof config.typeField !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(config.typeField)))) {
+      throw invalidExecutionConfig("商标 Adapter 的可信业务身份配置不完整");
+    }
+    trademark = {
+      agencyId: config.agencyId,
+      upstreamUserId: config.upstreamUserId,
+      ...(typeof config.agencyName === "string" && config.agencyName ? { agencyName: config.agencyName } : {}),
+      ...(typeof config.fileField === "string" ? { fileField: config.fileField } : {}),
+      ...(typeof config.typeField === "string" ? { typeField: config.typeField } : {})
+    };
+    const fileField = String(config.fileField ?? "file").toLowerCase();
+    const typeField = String(config.typeField ?? "type").toLowerCase();
+    if (String(config.method).toUpperCase() !== "POST" ||
+        fileField === typeField ||
+        ["userid", "agencyid", "agencyname"].includes(fileField) ||
+        ["userid", "agencyid", "agencyname"].includes(typeField) ||
+        config.contentType !== undefined || config.maxResponseBytes !== undefined ||
+        config.connectionId !== undefined ||
+        (config.timeoutMs !== undefined && (Number(config.timeoutMs) < 250 || Number(config.timeoutMs) > 60_000))) {
+      throw invalidExecutionConfig("商标导入 Adapter 执行配置不合法");
+    }
+  } else if (["agencyId", "upstreamUserId", "agencyName", "fileField", "typeField"].some((key) => key in config)) {
+    throw invalidExecutionConfig("商标 Adapter 配置字段不能用于 REST 工具");
+  }
   return {
+    adapter,
+    ...(trademark ? { trademark } : {}),
     method: normalizeMethod(config.method),
     pathTemplate: normalizePath(config.path),
     contentType: normalizeContentType(config.contentType),

@@ -24,7 +24,7 @@ export function buildCredentialAuthContext(authType: string, secret: Buffer): Co
     const headers: Record<string, string> = {};
     for (const [name, headerValue] of Object.entries(parsed)) {
       const normalized = name.toLowerCase();
-      if (!["authorization", "cookie", "x-api-key"].includes(normalized) ||
+      if (!["authorization", "cookie", "x-api-key", "token"].includes(normalized) ||
           typeof headerValue !== "string" || !headerValue) {
         throw new Error("Custom credential header is not allowed");
       }

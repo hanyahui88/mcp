@@ -116,6 +116,7 @@ test("model-controlled protected headers and CRLF injection are rejected", async
     { Host: "attacker.example" },
     { Authorization: "Bearer attacker" },
     { Cookie: "session=attacker" },
+    { Token: "attacker-token" },
     { "Proxy-Authorization": "Basic attacker" },
     { "X-Request-Id": "safe\r\nHost: attacker.example" }
   ]) {
@@ -139,14 +140,16 @@ test("trusted credentials are injected by server boundary and are stripped on cr
     }
   });
   const result = await connector.request(context, request(), {
-    headers: { Authorization: "Bearer server-secret", Cookie: "session=server-secret" }
+    headers: { Authorization: "Bearer server-secret", Cookie: "session=server-secret", token: "warehouse-secret" }
   });
   assert.equal(result.status, 200);
   assert.equal(calls.length, 2);
   assert.equal(calls[0]?.headers.authorization, "Bearer server-secret");
   assert.equal(calls[0]?.headers.cookie, "session=server-secret");
+  assert.equal(calls[0]?.headers.token, "warehouse-secret");
   assert.equal(calls[1]?.headers.authorization, undefined);
   assert.equal(calls[1]?.headers.cookie, undefined);
+  assert.equal(calls[1]?.headers.token, undefined);
   assert.equal(result.headers.location, undefined);
 });
 
