@@ -85,20 +85,59 @@
 | Auth0 | Token 过期、撤销和传播语义 | 待验证 | 不预设 JWT 即时撤销 |
 | Auth0 | 标准 MCP SDK Client 正向授权 | 已有历史正向记录 | 详见 AUTH-01 评估文档；需核对本次部署基线 |
 | Auth0 | 其他目标客户端兼容性 | 待验证 | 每个客户端独立记录版本和证据 |
-| OpenBao | 本地服务健康、未封印、Key metadata | 待验证 | 从 Web/Worker 网络执行 |
-| OpenBao | App Token encrypt/decrypt/rewrap | 待验证 | 必须真实调用本地 Transit |
-| OpenBao | 错误权限被拒绝 | 待验证 | 使用单独的受限测试 Token，不修改 App Policy 放宽权限 |
+| OpenBao | 本地服务健康、未封印、Key metadata | 通过（Smoke） | `ext02-20261214115223-ba1226bd`：`transit-health-key-wrap-unwrap-aad` PASS，147ms；此结果仅覆盖脚本实际执行的本地 Transit 正向检查 |
+| OpenBao | App Token encrypt/decrypt/rewrap | 部分通过 | 本次 Transit 正向加解密/AAD 用例 PASS；独立 rewrap 与轮换后旧密文解密仍待验证 |
+| OpenBao | 错误权限被拒绝 | 待验证（本次 SKIP） | `OPENBAO_DENIED_TEST_TOKEN_NOT_SET`；需配置独立受限测试 Token 后重测 |
 | OpenBao | 轮换后旧密文仍可解密、rewrap 到新版本 | 待验证 | 仅在测试 Key 上执行；operator Token 单独注入 |
-| Qwen | 正常 Chat Completion | 待验证 | 使用真实百炼测试 Key、Model、Workspace Base URL |
-| Qwen | 无效 Key / 错误 Model / 错误 endpoint | 待验证 | 记录脱敏状态码和稳定错误语义 |
+| Qwen | 正常 Chat Completion | 通过（Smoke） | `ext02-20261214115223-ba1226bd`：`chat-completion` PASS，802ms；仅证明当前 Adapter 真实请求成功 |
+| Qwen | 无效 Key / 错误 Model / 错误 endpoint | 待验证（无效 Key 本次 SKIP） | `SET_QWEN_INVALID_KEY_TEST_1_TO_ENABLE`；错误 Model/endpoint 也未在本次 Smoke 覆盖 |
 | Qwen | 超时、限流/配额响应 | 待验证 | 超时可使用短 timeout；不得主动耗尽配额 |
-| OSS | 上传、Head、下载及 SHA-256 一致 | 待验证 | 仅使用测试前缀对象 |
-| OSS | 签名 URL 下载与过期拒绝 | 待验证 | 使用 1–3,600 秒有效期；当前配置关闭 presign |
-| OSS | 删除当前 Run 创建的对象 | 待验证 | 删除后 Head 应返回不存在 |
+| OSS | 上传、Head、下载及 SHA-256 一致 | 通过 | `ext02-20261214115223-ba1226bd`：Put 245ms、Head 49ms、Get/SHA-256 49ms，均 PASS |
+| OSS | 签名 URL 下载与过期拒绝 | 部分通过 | V4 签名创建 45ms、签名下载 226ms，均 PASS；本次未执行过期 URL 拒绝测试，仍待验证 |
+| OSS | 删除当前 Run 创建的对象 | 通过 | `delete` 51ms、`delete-verify-head` 51ms，均 PASS；仅清理本次 Run ID 前缀对象 |
 | OSS | 无权限请求被拒绝 | 待验证 | 使用单独的受限 RAM 子账号/策略 |
 | OSS | Bucket/Region/Endpoint 错误处理 | 待验证 | 使用无效测试配置，不更改真实 Bucket |
 
-## 4. 完成标准
+
+## 4. 本次真实 Smoke 证据
+
+### 4.1 执行摘要
+
+| 字段 | 内容 |
+|---|---|
+| Run ID | `ext02-20261214115223-ba1226bd` |
+| Execution date | 2026-12-14（按执行输出记录；输出未提供具体时区时间） |
+| Command | `bun run ext02:smoke` |
+| Result | **9 PASS / 0 FAIL / 2 SKIP** |
+| Evidence source | 用户提供的部署环境终端 Smoke 输出；未将 Mock/CI 结果计入本次真实联调 |
+| Cleanup | OSS `delete` 与 `delete-verify-head` 均 PASS；本次 Run ID 对象已删除并验证不存在 |
+
+### 4.2 分项结果
+
+| Provider | Case | Result | Duration / Details |
+|---|---|---|---|
+| OpenBao | `transit-health-key-wrap-unwrap-aad` | PASS | 147ms |
+| OpenBao | `restricted-token-denied` | SKIP | `OPENBAO_DENIED_TEST_TOKEN_NOT_SET` |
+| Qwen | `chat-completion` | PASS | 802ms |
+| Qwen | `invalid-api-key-rejected` | SKIP | `SET_QWEN_INVALID_KEY_TEST_1_TO_ENABLE` |
+| OSS | `put` | PASS | 245ms |
+| OSS | `head` | PASS | 49ms |
+| OSS | `get-checksum` | PASS | 49ms |
+| OSS | `presign-create` | PASS | 45ms |
+| OSS | `presign-download` | PASS | 226ms |
+| OSS | `delete` | PASS | 51ms |
+| OSS | `delete-verify-head` | PASS | 51ms |
+
+### 4.3 证据边界与后续事项
+
+- 本次 OSS 正向流程覆盖 Put、Head、Get/SHA-256、V4 签名 URL 创建与下载、Delete 及删除后 Head 验证。测试对象限定在 `ext-02-acceptance/ext02-20261214115223-ba1226bd/`。
+- 本次未验证签名 URL 过期后的拒绝行为、OSS 受限 RAM 权限拒绝、错误 Bucket/Region/Endpoint 行为。
+- OpenBao 正向 Transit Smoke 已通过；受限 Token 权限拒绝因未配置独立测试 Token 而 SKIP；独立 rewrap 和 Key rotation 仍待执行。
+- Qwen 正常 Chat Completion 已通过；无效 Key 用例因未启用而 SKIP；错误 Model/endpoint、超时和限流/配额仍待验证。
+- Auth0 不在本次 Smoke 脚本覆盖范围内，仍按 AUTH-01 与 Runbook 单独验收。
+- 终端提示 `.env.local not found. Continuing without it.`，但本次已执行的 Provider 请求结果如上；该提示本身不计作测试失败，也不作为配置完整性的证明。
+
+## 5. 完成标准
 
 - Auth0、OpenBao、Qwen、OSS 的启用能力均有真实部署证据。
 - 正向与负向权限/配置用例均完成；每个 Provider 的已知能力限制和运维配置已记录。
@@ -107,7 +146,7 @@
 - 失败项有明确责任边界、复现条件和后续处理，不得将“配置成功”写成“端到端通过”。
 - docs/DEVELOPMENT-PLAN.md 只有在证据齐全后才能将 EXT-02 标记为已完成并通过验收。
 
-## 5. 证据记录模板
+## 6. 证据记录模板
 
 每个真实用例按以下格式追加记录：
 
