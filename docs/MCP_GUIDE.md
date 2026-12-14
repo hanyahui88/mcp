@@ -10,7 +10,7 @@
 - SaaS Web 位于 `apps/web`；共享领域、契约、配置、数据库和可观测性能力位于 `packages/*`。
 - 现有模型无关 Runtime、Provider 和 Runtime 侧 Skills 加载器仍暂存于根目录 `src/runtime`、`src/providers`、`src/skills/runtime.ts`；业务 Skill 文档位于根目录 `skills/`。
 - MCP Server 是协议网关，不负责模型推理，不读取模型 Provider API Key，也不直接访问 SaaS 业务数据库、Redis、对象存储或 OpenBao/KMS。
-- MCP Server 的文件存储、Token 存储和商标仓库客户端代码位于 `apps/mcp-server/src`。
+- 独立本地兼容模式的临时文件存储、Token 存储和旧商标客户端位于 `apps/mcp-server/src`；SaaS 商标导入由 `adapters/trademark`、Web FileService 和统一 ToolExecutionService 承担。
 
 ## 3. HTTP 端点
 
@@ -35,7 +35,7 @@ Token 保存在服务端本机数据目录，不通过工具参数、Prompt 或�
 ### Tools
 
 - `ping`：检查服务是否正常运行。
-- SaaS 模式：工具列表来自 Web Tool Registry，名称、描述和 JSON Schema 按当前授权用户动态加载；工具调用只转发至 Web ToolExecutionService。
+- SaaS 模式：工具列表来自 Web Tool Registry，名称、描述和 JSON Schema 按当前授权用户动态加载；工具调用只转发至 Web ToolExecutionService。商标导入以 `trademark.import_excel` 发布，执行前必须完成一次性用户确认。
 - 独立本地兼容模式：保留 `import_trademark_excel`，接收上传文件的 `fileId` 和导入类型，并在实际导入前通过 Elicitation 请求用户明确确认。SaaS 模式不会注册该本地直连工具。
 
 ### Resources
@@ -49,10 +49,10 @@ Token 保存在服务端本机数据目录，不通过工具参数、Prompt 或�
 ### Skills
 
 - 独立本地兼容模式：`trademark-import` 从 `skills/trademark-import/SKILL.md` 由官方 MCP Skills 扩展加载。
-- SaaS 模式：只从 Web `SkillRuntimeCatalog` 加载已发布的平台/租户 Skills；每个 MCP HTTP 请求绑定当前用户/租户身份，通过签名内部 API 复核 `tools:read`、成员关系和发布状态。
+- SaaS 模式：只从 Web `SkillRuntimeCatalog` 加载已发布的平台/租户 Skills；每个 MCP HTTP 请求绑定当前用户/租户身份，通过签名内部 API 复核 `tools:read`、成员关系和发布状态。`trademark-import` Skill 现可用于 SaaS，工作流调用已发布的 `trademark.import_excel`。
 - SaaS Skills 使用 `skill://saas/{name}/SKILL.md`；列表仅返回 frontmatter、SHA-256 和字节长度，正文读取时再次验证摘要与长度。缓存为 private、TTL 0，不跨请求共享租户内容。
 - 平台管理员对平台 Skill 的创建、版本追加、发布和禁用写入独立 `platform_audit_logs`；只记录动作、资源标识和内容摘要，不记录 Skill 正文或凭证。
-- 现有 `trademark-import` 依赖本地 `/api/files` 和旧 `import_trademark_excel` 工具，因此暂只在独立本地模式提供；待 EXT-01 商标 Adapter 接入后再迁移 SaaS 版本。
+- SaaS 商标文件通过 Web `POST /api/v1/files` 上传，工具只接收 `fileId` 与 `importType`。执行时 Web FileService 重新验证租户成员、文件所有权、Provider、大小和 SHA-256，再经 ObjectStorage Port 读取文件；文件正文不经 MCP 参数或模型上下文传递。独立本地兼容模式继续使用 MCP Server 的 `/api/files` 与 `import_trademark_excel`。
 
 修改 MCP Tools、Resources、Prompts、Skills 或其参数时，必须同步更新协议测试和本文档。
 
@@ -71,7 +71,7 @@ Token 保存在服务端本机数据目录，不通过工具参数、Prompt 或�
 - MCP-01 代码已通过 PR #40 合并到 `main`（Merge Commit：`865a6632218c777240e5f2f12ca914c4c4c8f497`），Required CI Gate Run #48934465295 全部通过。该结果代表代码与自动化验收完成，不代表 Auth0 测试租户和第三方 MCP 客户端的生产 E2E 已完成。
 - 租户授权记录可通过 `GET /api/v1/oauth-authorizations` 查看，并通过 `POST /api/v1/oauth-authorizations/{authorizationId}/revoke` 撤销。Member 只能查看/撤销本人记录；Owner/Admin 可管理本租户记录。MCP 请求会在线复核该记录，撤销后已签发 Access Token 立即无法继续访问。该操作不等同于 Auth0 Refresh Token Family 撤销。
 - 每个 MCP HTTP 请求创建独立 Server 实例；网关先通过 Web 内部 API introspect 当前授权，再按当前租户/用户加载工具快照。`tools/list` 与 `tools/call` 均由 Web 端重新校验成员关系、授权状态和 Scope，调用统一 ToolExecutionService。
-- 配置 SaaS 内部 API 后，旧的本机商标 Token 导入工具不再注册；商标业务能力应通过 Web Tool Registry 和统一执行服务发布。独立本地模式仍保留原有工具供开发兼容。
+- 配置 SaaS 内部 API 后，旧的本机商标 Token 导入工具不再注册。SaaS 租户需在 Tool Registry 发布 `trademark.import_excel`，绑定商标仓库 Business Connection，并通过 Credential 管理凭证。Connection 使用 `custom` 认证时，凭证 JSON 可使用受信任的 `token` Header；明文只在 Credential Resolver 回调内短暂存在。Tool 执行配置中的 `adapter: trademark_import`、`agencyId`、`upstreamUserId`、`path` 均为管理员维护的可信配置，不允许模型提供。独立本地模式仍保留原有工具供开发兼容。
 - 不得提交真实 Token、API Key、Cookie 或 OpenBao 凭证。
 
 ## 6. 本地运行
