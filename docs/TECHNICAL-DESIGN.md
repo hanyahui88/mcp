@@ -700,3 +700,17 @@ Web/Worker 的可信服务端配置使用 CREDENTIAL_ENCRYPTION_PROVIDER=openbao
 ### Provider 可替换性
 
 KeyEncryptionPort 只定义 DEK wrap/unwrap，并可选提供不返回明文的 provider-side rewrap。OpenBao 使用 Transit rewrap；未来 AWS KMS Adapter 可以实现同一 Port，若不支持 provider-side rewrap，则使用受控服务端 unwrap/wrap 兼容路径。数据库只存 provider key ID 和版本，不把 OpenBao 专有类型泄漏到领域层。
+
+## 25. EXT-01 SaaS 商标 Adapter 与文件访问边界
+
+独立本地模式和 SaaS 模式使用不同的商标调用边界。独立模式保留 `apps/mcp-server/src/warehouse-client.ts`、本地 FileStorage、TokenStorage 与 `import_trademark_excel`；SaaS 模式不复用这些本机状态，也不允许 MCP Server 直接读取 Web/对象存储。
+
+SaaS Tool Registry 通过租户 Tool Version 发布 `trademark.import_excel`，其执行配置显式声明 `adapter: "trademark_import"`，绑定租户 Business Connection，并固定 POST 相对路径。导入是高风险、非幂等写操作：必须要求一次性服务端确认，不启用自动重试或幂等键。Tool 输入 Schema 仅允许 `fileId` 与 `importType`；`agencyId`、`upstreamUserId`、`agencyName` 和 multipart 字段名来自已发布版本的可信配置，不能由模型覆盖。
+
+商标凭证由现有 CredentialService 解密并在回调范围内构造成 ConnectorAuthContext。旧仓库要求的 `token` Header 仅作为 custom Credential 中的可信 Header 名称开放；它不属于普通请求 Header，模型无法传入。SecureHttpConnector 仍负责 HTTPS、端口/DNS/SSRF 校验、DNS IP 固定、Header 分层、租户限流、并发、超时和请求/响应大小限制。
+
+SaaS 文件由 Web FileService 的 `readForContext` 内部执行方法读取。每次调用重新校验 TenantContext 生命周期、租户/成员状态、文件归属、文件状态、Provider、大小和 SHA-256，再由 ObjectStorage Port 读取对象。文件正文不会进入 MCP 参数、模型上下文、Tool 审计或 Skill；不引入新的文件表、上传协议、签名 URL 传递链或分段上传。商标 Adapter 单文件限制 9,000,000 字节，Multipart 请求上限 10 MiB。更大文件和完整文件生命周期能力继续归属后续 OBJ-01 范围。
+
+上游认证失败、授权拒绝、超时、限流、业务拒绝和不可用状态映射为稳定错误码，不返回上游错误正文。成功响应先进行结构化敏感字段脱敏，再限制返回长度。超时不能证明上游未处理请求，因此调用方必须先核对商标仓库结果再重试。业务系统继续负责最终角色和数据权限，SaaS 平台角色不映射为商标业务授权。
+
+详细决策见 [ADR-017：SaaS 商标仓库 Adapter 与文件访问边界](./ADR/ADR-017-trademark-adapter.md)。
