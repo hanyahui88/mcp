@@ -27,7 +27,13 @@ const runId = `ext02-${new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0,
 function safeError(error: unknown): string {
   if (error && typeof error === "object" && "code" in error &&
       typeof (error as { code?: unknown }).code === "string") {
-    return (error as { code: string }).code;
+    const code = (error as { code: string }).code;
+    const normalized = code.toLowerCase();
+    if (normalized === "accessdenied") return "ACCESS_DENIED";
+    if (normalized === "nosuchbucket") return "BUCKET_NOT_FOUND";
+    if (normalized === "invalidaccesskeyid") return "INVALID_ACCESS_KEY_ID";
+    if (normalized === "signaturedoesnotmatch") return "SIGNATURE_MISMATCH";
+    return code;
   }
   const message = error instanceof Error ? error.message : "UNKNOWN_ERROR";
   const status = /HTTP (\d{3})/.exec(message)?.[1];
