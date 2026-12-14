@@ -216,6 +216,32 @@ test("SaaS engine reads the tenant file and injects only trusted connection and 
   assert.doesNotMatch(String(result.output), /must-not-be-returned/);
 });
 
+test("SaaS engine requires the legacy custom token Header", async () => {
+  let reads = 0;
+  const files = {
+    readForContext: async () => { reads += 1; throw new Error("must not read"); }
+  } as unknown as FileService;
+  const adapter = { importExcel: async () => ({ status: 200, body: "" }) } as unknown as TrademarkImportAdapter;
+  const engine = new TrademarkToolExecutionEngine(
+    { execute: async () => ({ output: "rest", isError: false }) },
+    adapter,
+    async () => files
+  );
+  await assert.rejects(() => engine.execute({
+    ...input,
+    connection: { ...input.connection, authType: "bearer" }
+  }),
+  (error: unknown) => error instanceof ToolExecutionServiceError &&
+    error.code === "TRADEMARK_CONNECTION_AUTH_TYPE_INVALID");
+  await assert.rejects(() => engine.execute({
+    ...input,
+    auth: { headers: { authorization: "Bearer wrong-contract" } }
+  }),
+  (error: unknown) => error instanceof ToolExecutionServiceError &&
+    error.code === "TRADEMARK_CONNECTION_AUTH_TYPE_INVALID");
+  assert.equal(reads, 0);
+});
+
 test("SaaS engine rejects connections that cannot resolve a tenant-shared credential", async () => {
   const files = {
     readForContext: async () => { throw new Error("must not read"); }
