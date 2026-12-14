@@ -33,6 +33,7 @@ const context = {
 const input = {
   context,
   plan: {
+    versionId: "66666666-6666-4666-8666-666666666666",
     adapter: "trademark_import",
     trademark: {
       agencyId: "agency-1",
@@ -136,6 +137,7 @@ test("execution plan preserves the trusted trademark adapter configuration", () 
     idempotencyPolicy: { enabled: false }
   });
   assert.equal(plan.adapter, "trademark_import");
+  assert.equal(plan.versionId, "66666666-6666-4666-8666-666666666666");
   assert.equal(plan.trademark?.agencyId, "agency-1");
   assert.equal(plan.trademark?.upstreamUserId, "warehouse-user");
   assert.equal(plan.pathTemplate, "/warehouse/warehouse/batchImport");
