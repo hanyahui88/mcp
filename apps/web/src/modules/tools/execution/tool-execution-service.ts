@@ -259,9 +259,7 @@ export class ToolExecutionService implements ToolExecutionServicePort {
       plan,
       connection,
       arguments: command.arguments,
-      ...(plan.idempotencyEnabled
-        ? { idempotencyKey: command.idempotencyKey ?? context.requestId }
-        : command.idempotencyKey !== undefined ? { idempotencyKey: command.idempotencyKey } : {})
+      ...(command.idempotencyKey !== undefined ? { idempotencyKey: command.idempotencyKey } : {})
     };
     if (connection.authType === "none") return this.options.engine.execute(execution);
     return this.options.credentials.withResolvedCredentialForContext(
