@@ -19,7 +19,7 @@ export interface OssClientLike {
     res?: { headers?: Record<string, string> };
     meta?: Record<string, string>;
   }>;
-  signatureUrl(key: string, options: { expires: number }): string;
+  signatureUrlV4(method: "GET", expires: number, request: undefined, key: string): Promise<string>;
   initMultipartUpload(key: string, options: { mime: string }): Promise<{ uploadId: string }>;
   uploadPart(key: string, uploadId: string, partNo: number, body: Uint8Array): Promise<{ etag: string }>;
   completeMultipartUpload(
@@ -119,7 +119,7 @@ export class OssObjectStorage implements ObjectStorage {
     if (!Number.isInteger(expiresInSeconds) || expiresInSeconds < 1 || expiresInSeconds > 86_400) {
       throw new Error("Invalid signed URL expiry");
     }
-    return this.client.signatureUrl(key, { expires: expiresInSeconds });
+    return this.client.signatureUrlV4("GET", expiresInSeconds, undefined, key);
   }
 }
 
