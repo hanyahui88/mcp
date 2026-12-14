@@ -105,6 +105,7 @@ export class TrademarkToolExecutionEngine implements ToolExecutionEngine {
         isError: false
       };
     } catch (error) {
+      if (error instanceof ToolExecutionServiceError) throw error;
       if (error instanceof TrademarkAdapterError) {
         const status = error.code === "INVALID_INPUT" ? 400
           : error.code === "UPSTREAM_AUTHENTICATION_REQUIRED" ? 401
