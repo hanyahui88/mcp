@@ -19,17 +19,21 @@ const ERROR_MESSAGES: Readonly<Record<string, string>> = {
 };
 
 function safeOutput(body: string, sensitiveFields: readonly string[]): string {
-  let output = body;
+  let parsed: unknown;
   try {
-    output = JSON.stringify(sanitizeToolOutput(JSON.parse(body), sensitiveFields));
+    parsed = JSON.parse(body);
   } catch {
-    output = body.replace(
-      /(["']?(?:access[_-]?token|refresh[_-]?token|token|password|secret|authorization|cookie)["']?\s*[:=]\s*["']?)[^"'\s,}]+/gi,
+    const text = body.replace(
+      /(["']?(?:access[_-]?token|refresh[_-]?token|token|password|secret|authorization|cookie)["']?\\s*[:=]\\s*["']?)[^"'\\s,}]+/gi,
       "$1[REDACTED]"
     );
+    return text.length > MAX_OUTPUT_CHARS
+      ? `${text.slice(0, MAX_OUTPUT_CHARS)}\\n[响应已截断]`
+      : text;
   }
+  const output = JSON.stringify(sanitizeToolOutput(parsed, sensitiveFields));
   return output.length > MAX_OUTPUT_CHARS
-    ? `${output.slice(0, MAX_OUTPUT_CHARS)}\n[响应已截断]`
+    ? `${output.slice(0, MAX_OUTPUT_CHARS)}\\n[响应已截断]`
     : output;
 }
 
