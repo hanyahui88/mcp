@@ -85,11 +85,10 @@ export class FileService {
 
   async get(session: PlatformSession, tenantId: string, fileId: string, requestId: string) {
     if (!UUID.test(fileId)) throw new TenantAccessError("VALIDATION_FAILED", 400);
-    const { actor } = await this.tenantService.authorize(session, tenantId, requestId);
+    await this.tenantService.authorize(session, tenantId, requestId);
     const [record] = await withTenantContext(this.database, tenantId, (tx) =>
       new FileRepository(tx, tenantId).getById(fileId));
-    if (!record || record.status !== "available") throw new TenantAccessError("FILE_NOT_FOUND", 404);
-    assertVisible(actor, record);
+    if (!record || record.status === "deleted") throw new TenantAccessError("FILE_NOT_FOUND", 404);
     return publicFile(record as unknown as Record<string, unknown>);
   }
 
