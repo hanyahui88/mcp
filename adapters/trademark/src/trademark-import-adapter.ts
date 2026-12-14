@@ -38,9 +38,17 @@ export class TrademarkAdapterError extends Error {
   }
 }
 
+function hasControlCharacters(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
 function safeFileName(value: string): string {
   if (!value || value.length > 255 || value.includes("/") || value.includes("\\") ||
-      /[\u0000-\u001f\u007f"]/u.test(value) || value === "." || value === "..") {
+      (hasControlCharacters(value) || value.includes('"')) || value === "." || value === "..") {
     throw new TrademarkAdapterError("INVALID_INPUT");
   }
   return value;
@@ -55,7 +63,7 @@ function mimeType(fileName: string): string {
 }
 
 function field(boundary: string, name: string, value: string): string {
-  if (!/^[A-Za-z0-9_-]{1,80}$/.test(name) || /[\u0000-\u001f\u007f]/u.test(value) || value.length > 1024) {
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(name) || hasControlCharacters(value) || value.length > 1024) {
     throw new TrademarkAdapterError("INVALID_INPUT");
   }
   return `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
