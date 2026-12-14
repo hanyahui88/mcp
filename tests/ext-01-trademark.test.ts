@@ -172,6 +172,7 @@ test("registry requires a connection, high risk and one-time confirmation", () =
 
 test("SaaS engine reads the tenant file and injects only trusted connection and adapter identity", async () => {
   let captured: Record<string, unknown> | undefined;
+  const idempotencyKeys: string[] = [];
   let reads = 0;
   const files = {
     readForContext: async (_context: TenantContext, fileId: string) => {
@@ -186,6 +187,7 @@ test("SaaS engine reads the tenant file and injects only trusted connection and 
   const adapter = {
     importExcel: async (value: Record<string, unknown>) => {
       captured = value;
+      idempotencyKeys.push(String(value.idempotencyKey));
       return { status: 200, body: '{"success":true,"message":"imported"}' };
     }
   } as unknown as TrademarkImportAdapter;
@@ -193,7 +195,9 @@ test("SaaS engine reads the tenant file and injects only trusted connection and 
   const engine = new TrademarkToolExecutionEngine(rest, adapter, async () => files);
 
   const result = await engine.execute(input);
-  assert.equal(reads, 1);
+  await engine.execute(input);
+  assert.equal(reads, 2);
+  assert.equal(idempotencyKeys[0], idempotencyKeys[1]);
   assert.equal(captured?.userId, "warehouse-user");
   assert.equal(captured?.agencyId, "agency-1");
   assert.match(String(captured?.idempotencyKey), /^[a-f0-9]{64}$/);
