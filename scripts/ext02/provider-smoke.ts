@@ -170,7 +170,7 @@ async function testOss(): Promise<void> {
   const required = ["STORAGE_BUCKET", "STORAGE_REGION", "STORAGE_ACCESS_KEY_ID", "STORAGE_ACCESS_KEY_SECRET"];
   const missing = required.filter((name) => !process.env[name]?.trim());
   if (missing.length) {
-    skip("oss", "put", \`MISSING_ENV:\${missing.join(",")}\`);
+    skip("oss", "put", `MISSING_ENV:${missing.join(",")}`);
     return;
   }
 
@@ -180,8 +180,8 @@ async function testOss(): Promise<void> {
   const client = createOssClient(config);
   assert.equal(storage.provider, "oss");
 
-  const key = \`ext-02-acceptance/\${runId}/probe.txt\`;
-  const body = Buffer.from(\`EXT-02 OSS smoke test \${runId}\\n\`, "utf8");
+  const key = `ext-02-acceptance/${runId}/probe.txt`;
+  const body = Buffer.from(`EXT-02 OSS smoke test ${runId}\n`, "utf8");
   const expectedSha256 = createHash("sha256").update(body).digest("hex");
   let uploadAttempted = false;
   let deleteVerified = false;
@@ -229,7 +229,7 @@ async function testOss(): Promise<void> {
       skip("oss", "presign-create", "HEAD_FAILED");
       skip("oss", "presign-download", "HEAD_FAILED");
     } else {
-      const downloaded = await stage("get-checksum", async () => {
+      await stage("get-checksum", async () => {
         const response = await client.get(key);
         const downloadedBody = Buffer.from(response.content);
         try {
@@ -262,9 +262,6 @@ async function testOss(): Promise<void> {
         skip("oss", "presign-download", "PRESIGN_CREATE_FAILED");
       }
 
-      if (!downloaded.ok) {
-        // Continue to delete even if content verification fails.
-      }
     }
 
     if (objectExists || put.ok) {
@@ -294,7 +291,7 @@ async function testOss(): Promise<void> {
       deleteVerified = cleanupDelete.ok && cleanupHead.ok;
       if (!deleteVerified) {
         process.stderr.write(
-          \`OSS cleanup incomplete for Run ID \${runId}; inspect only ext-02-acceptance/\${runId}/ and remove it manually.\\n\`
+          `OSS cleanup incomplete for Run ID ${runId}; inspect only ext-02-acceptance/${runId}/ and remove it manually.\n`
         );
       }
     }
