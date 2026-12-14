@@ -69,10 +69,13 @@ export class TrademarkToolExecutionEngine implements ToolExecutionEngine {
 
     let uploaded: Awaited<ReturnType<FileService["readForContext"]>>;
     try {
-      uploaded = await (await this.resolveFiles()).readForContext(input.context, fileId);
+      uploaded = await (await this.resolveFiles()).readForContext(input.context, fileId, MAX_TRADEMARK_FILE_BYTES);
     } catch (error) {
       if (error instanceof TenantAccessError) {
-        throw new ToolExecutionServiceError(error.code, error.status, "商标导入文件不可用或当前用户无权访问");
+        const message = error.code === "FILE_TOO_LARGE"
+          ? "商标导入文件超过 9 MB 限制"
+          : "商标导入文件不可用或当前用户无权访问";
+        throw new ToolExecutionServiceError(error.code, error.status, message);
       }
       throw new ToolExecutionServiceError("FILE_READ_FAILED", 502, "无法安全读取商标导入文件");
     }
