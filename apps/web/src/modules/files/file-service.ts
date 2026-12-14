@@ -3,7 +3,7 @@ import { assertTenantContextActive, type ObjectStorage, type TenantContext } fro
 import {
   FileRepository,
   QuotaRepository,
-  TenantRepository,
+  type TenantRepository,
   withTenantContext,
   type Database
 } from "@mcp/database";
