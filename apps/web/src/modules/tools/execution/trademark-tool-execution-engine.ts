@@ -1,0 +1,114 @@
+import { ToolExecutionServiceError } from "./tool-execution-errors";
+import { sanitizeToolOutput } from "./result-sanitizer";
+import type { RestToolExecutionInput, ToolExecutionEngine } from "./execution-types";
+import { TrademarkAdapterError, TrademarkImportAdapter } from "../../../../../../adapters/trademark/dist/index.js";
+import { FileService } from "../../files/file-service";
+import { TenantAccessError } from "../../tenant/tenant-service";
+
+const MAX_TRADEMARK_FILE_BYTES = 9_000_000;
+const MAX_OUTPUT_CHARS = 16_000;
+
+const ERROR_MESSAGES: Readonly<Record<string, string>> = {
+  INVALID_INPUT: "商标导入参数或文件不合法",
+  UPSTREAM_AUTHENTICATION_REQUIRED: "商标仓库凭证无效或已过期",
+  UPSTREAM_AUTHORIZATION_DENIED: "商标仓库拒绝当前凭证访问",
+  UPSTREAM_TIMEOUT: "商标仓库请求超时",
+  UPSTREAM_REJECTED: "商标仓库拒绝了导入请求",
+  UPSTREAM_UNAVAILABLE: "商标仓库暂时不可用或触发限流",
+  CONNECTOR_FAILURE: "商标仓库连接失败"
+};
+
+function safeOutput(body: string, sensitiveFields: readonly string[]): string {
+  let output = body;
+  try {
+    output = JSON.stringify(sanitizeToolOutput(JSON.parse(body), sensitiveFields));
+  } catch {
+    output = body.replace(
+      /(["']?(?:access[_-]?token|refresh[_-]?token|token|password|secret|authorization|cookie)["']?\s*[:=]\s*["']?)[^"'\s,}]+/gi,
+      "$1[REDACTED]"
+    );
+  }
+  return output.length > MAX_OUTPUT_CHARS
+    ? `${output.slice(0, MAX_OUTPUT_CHARS)}\n[响应已截断]`
+    : output;
+}
+
+/**
+ * SaaS 商标工具执行引擎。
+ * REST 工具仍走原执行引擎；仅已发布且显式声明 trademark_import 的工具
+ * 才能读取租户文件并调用商标 Adapter。
+ */
+export class TrademarkToolExecutionEngine implements ToolExecutionEngine {
+  constructor(
+    private readonly rest: ToolExecutionEngine,
+    private readonly adapter: TrademarkImportAdapter,
+    private readonly resolveFiles: () => Promise<FileService>
+  ) {}
+
+  async execute(input: RestToolExecutionInput) {
+    if (input.plan.adapter !== "trademark_import") {
+      return this.rest.execute(input);
+    }
+    const config = input.plan.trademark;
+    if (!config) {
+      throw new ToolExecutionServiceError("TOOL_EXECUTION_CONFIG_INVALID", 400, "商标 Adapter 配置不完整");
+    }
+    if (!input.auth) {
+      throw new ToolExecutionServiceError("AUTHENTICATION_REQUIRED", 409, "商标仓库连接尚未配置有效凭证");
+    }
+    const fileId = input.arguments.fileId;
+    const importType = input.arguments.importType;
+    if (typeof fileId !== "string" || typeof importType !== "string" ||
+        !importType.trim() || importType.length > 100) {
+      throw new ToolExecutionServiceError("TOOL_ARGUMENTS_INVALID", 400, "商标导入文件或导入类型不合法");
+    }
+
+    let uploaded: Awaited<ReturnType<FileService["readForContext"]>>;
+    try {
+      uploaded = await (await this.resolveFiles()).readForContext(input.context, fileId);
+    } catch (error) {
+      if (error instanceof TenantAccessError) {
+        throw new ToolExecutionServiceError(error.code, error.status, "商标导入文件不可用或当前用户无权访问");
+      }
+      throw new ToolExecutionServiceError("FILE_READ_FAILED", 502, "无法安全读取商标导入文件");
+    }
+    if (uploaded.file.sizeBytes > MAX_TRADEMARK_FILE_BYTES) {
+      throw new ToolExecutionServiceError("FILE_TOO_LARGE", 413, "商标导入文件超过 Adapter 请求大小限制");
+    }
+
+    try {
+      const result = await this.adapter.importExcel({
+        context: input.context,
+        baseUrl: input.connection.baseUrl,
+        path: input.plan.pathTemplate,
+        fileName: uploaded.file.originalName,
+        bytes: uploaded.bytes,
+        importType,
+        userId: config.upstreamUserId,
+        agencyId: config.agencyId,
+        ...(config.agencyName ? { agencyName: config.agencyName } : {}),
+        ...(config.fileField ? { fileField: config.fileField } : {}),
+        ...(config.typeField ? { typeField: config.typeField } : {}),
+        timeoutMs: Math.min(input.plan.timeoutMs ?? input.connection.timeoutMs, input.connection.timeoutMs, 60_000),
+        maxRequestBytes: 10_485_760,
+        auth: input.auth
+      });
+      return {
+        output: `商标仓库导入请求成功（HTTP ${result.status}）。\n${safeOutput(result.body, input.plan.responseMapping.sensitiveFields)}`,
+        isError: false
+      };
+    } catch (error) {
+      if (error instanceof TrademarkAdapterError) {
+        const status = error.code === "INVALID_INPUT" ? 400
+          : error.code === "UPSTREAM_AUTHENTICATION_REQUIRED" ? 401
+          : error.code === "UPSTREAM_AUTHORIZATION_DENIED" ? 403
+          : error.code === "UPSTREAM_TIMEOUT" ? 504
+          : error.code === "UPSTREAM_REJECTED" ? 422 : 502;
+        throw new ToolExecutionServiceError(
+          error.code, status, ERROR_MESSAGES[error.code], error.upstreamStatus
+        );
+      }
+      throw new ToolExecutionServiceError("UPSTREAM_ERROR", 502, "商标仓库调用失败");
+    }
+  }
+}
