@@ -40,7 +40,7 @@ export class TrademarkAdapterError extends Error {
 
 function safeFileName(value: string): string {
   if (!value || value.length > 255 || value.includes("/") || value.includes("\\") ||
-      /[\r\n\0"]/u.test(value) || value === "." || value === "..") {
+      /[\u0000-\u001f\u007f"]/u.test(value) || value === "." || value === "..") {
     throw new TrademarkAdapterError("INVALID_INPUT");
   }
   return value;
