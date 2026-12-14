@@ -26,7 +26,9 @@
 | GET | `/api/auth/status` | 查询本机授权状态 |
 | POST | `/api/auth/logout` | 清除本机授权，仅 loopback 且校验 Origin |
 
-以上 20 MiB 和 2 小时仅适用于独立本地模式。SaaS 文件通过 Web `POST /api/v1/files` 上传并写入 `stored_files` 元数据及配置的 ObjectStorage Provider；通用上传上限为 25 MiB，商标 Adapter 单文件上限为 9,000,000 字节。SaaS 商标工具只接收文件 ID，Web 服务端在调用期间读取文件正文，不向 MCP Server 或模型传递文件内容。
+独立本地模式文件默认最大 20 MiB、有效期 2 小时。服务重启时上传目录中的文件会保留，但进程内 fileId 索引会丢失，因此旧 fileId 失效，旧文件暂时无法通过 API 获取。清理器只删除当前进程登记且已过期的文件，不自动扫描或删除孤立文件。在元数据持久化与受控保留策略完成前，不应把该目录当作长期文件仓库，并应监控磁盘占用。
+
+SaaS 文件通过 Web `POST /api/v1/files` 上传并写入 `stored_files` 元数据及配置的 ObjectStorage Provider；通用上传上限为 25 MiB，商标 Adapter 单文件上限为 9,000,000 字节。SaaS 商标工具只接收文件 ID，Web 服务端在调用期间读取文件正文，不向 MCP Server 或模型传递文件内容。
 
 Token 保存在服务端本机数据目录，不通过工具参数、Prompt 或模型上下文传递。公网监听时，本机授权页面及 Token 写入/清除接口保持禁用。
 
