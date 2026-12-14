@@ -50,7 +50,7 @@ const input = {
     id: "33333333-3333-4333-8333-333333333333",
     baseUrl: "https://warehouse.example",
     authType: "custom",
-    fallbackPolicy: "user_only",
+    fallbackPolicy: "user_then_tenant_shared",
     timeoutMs: 10_000,
     status: "active"
   },
@@ -207,6 +207,24 @@ test("SaaS engine reads the tenant file and injects only trusted connection and 
   assert.equal(result.isError, false);
   assert.match(String(result.output), /"success":true/);
   assert.doesNotMatch(String(result.output), /must-not-be-returned/);
+});
+
+test("SaaS engine rejects connections that cannot resolve a tenant-shared credential", async () => {
+  const files = {
+    readForContext: async () => { throw new Error("must not read"); }
+  } as unknown as FileService;
+  const adapter = { importExcel: async () => ({ status: 200, body: "" }) } as unknown as TrademarkImportAdapter;
+  const engine = new TrademarkToolExecutionEngine(
+    { execute: async () => ({ output: "rest", isError: false }) },
+    adapter,
+    async () => files
+  );
+  await assert.rejects(() => engine.execute({
+    ...input,
+    connection: { ...input.connection, fallbackPolicy: "user_only" }
+  }),
+  (error: unknown) => error instanceof ToolExecutionServiceError &&
+    error.code === "TRADEMARK_CONNECTION_CREDENTIAL_POLICY_INVALID");
 });
 
 test("SaaS engine rejects personal credentials until per-user warehouse identity mapping exists", async () => {
