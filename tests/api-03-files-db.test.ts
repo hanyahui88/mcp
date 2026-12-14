@@ -95,7 +95,8 @@ test("API-03 stores tenant files with object metadata and signed download URLs",
     assert.deepEqual(ownerRead.bytes, Buffer.from(body));
     await assert.rejects(service.readForContext(ownerContext, file.id, 1),
       (error: unknown) => error instanceof Error && "code" in error && error.code === "FILE_TOO_LARGE");
-    const stored = storage.objects.get(file.objectKey)!;
+    const stored = storage.objects.get(file.objectKey);
+    assert.ok(stored);
     storage.objects.set(file.objectKey, { ...stored, bytes: new TextEncoder().encode("tampered") });
     await assert.rejects(service.readForContext(ownerContext, file.id),
       (error: unknown) => error instanceof Error && "code" in error && error.code === "FILE_INTEGRITY_FAILED");
