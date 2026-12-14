@@ -81,9 +81,12 @@ export class TrademarkToolExecutionEngine implements ToolExecutionEngine {
       );
     }
     const fileId = input.arguments.fileId;
-    const importType = input.arguments.importType;
-    if (typeof fileId !== "string" || typeof importType !== "string" ||
-        !importType.trim() || importType.length > 100) {
+    const rawImportType = input.arguments.importType;
+    if (typeof fileId !== "string" || typeof rawImportType !== "string") {
+      throw new ToolExecutionServiceError("TOOL_ARGUMENTS_INVALID", 400, "商标导入文件或导入类型不合法");
+    }
+    const importType = rawImportType.trim();
+    if (!importType || importType.length > 100) {
       throw new ToolExecutionServiceError("TOOL_ARGUMENTS_INVALID", 400, "商标导入文件或导入类型不合法");
     }
 
