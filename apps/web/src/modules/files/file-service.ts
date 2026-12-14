@@ -131,7 +131,8 @@ export class FileService {
     const stored = await this.storage.get(record.objectKey);
     const bytes = Buffer.from(stored.body);
     const checksum = createHash("sha256").update(bytes).digest("hex");
-    if (bytes.byteLength !== record.sizeBytes || checksum !== record.checksumSha256) {
+    if (stored.object.key !== record.objectKey || stored.object.sizeBytes !== record.sizeBytes ||
+        bytes.byteLength !== record.sizeBytes || checksum !== record.checksumSha256) {
       throw new TenantAccessError("FILE_INTEGRITY_FAILED", 422);
     }
     return {
