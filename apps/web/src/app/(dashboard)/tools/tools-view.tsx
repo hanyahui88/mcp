@@ -237,13 +237,13 @@ export function ToolsView() {
           <Form.Item name="riskLevel" label="风险等级" rules={[{ required: true }]} style={{ width: 180 }}>
             <Select options={["low", "medium", "high"].map((value) => ({ value, label: value }))} />
           </Form.Item>
-          <Form.Item name="connectionId" label="业务连接 ID（可选）" style={{ flex: 1 }}>
-            <Input placeholder="UUID；留空时使用 executionConfig.connectionId（如有）" />
+          <Form.Item name="connectionId" label="业务连接 ID（普通工具可选；商标导入必填）" style={{ flex: 1 }}>
+            <Input placeholder="UUID；商标导入必须绑定当前租户的商标仓库 Connection" />
           </Form.Item>
         </Space>
         {([
           ["inputSchema", "参数 JSON Schema"],
-          ["executionConfig", "执行配置（仅允许 method/path/connectionId/timeoutMs/maxResponseBytes/contentType）"],
+          ["executionConfig", "执行配置（REST：method/path/timeoutMs 等；商标导入：adapter/trusted agency/user 映射；Connection 使用 custom + user_then_tenant_shared，Credential 必须为 tenant_shared）"],
           ["responseMapping", "响应映射（JSON 或 null）"],
           ["confirmationPolicy", "确认策略"],
           ["idempotencyPolicy", "幂等策略"]

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { createDatabase, runMigrations, sql, TenantRepository, type Database } from "../packages/database/src/index.js";
+import { createTenantContext } from "../packages/core/src/index.js";
 import type { ObjectStorage, PutObjectInput, StoredObject } from "../packages/core/src/ports/object-storage.js";
 import { FileService } from "../apps/web/src/modules/files/file-service.js";
 
@@ -44,6 +45,13 @@ const sessionFor = (userId: string) => ({
   expiresAt: new Date(Date.now() + 60_000)
 });
 
+const contextFor = (session: ReturnType<typeof sessionFor>, tenantId: string, requestId: string) =>
+  createTenantContext({
+    tenantId, userId: session.userId, issuer: session.issuer,
+    platformSubject: session.subject, scopes: [], requestId,
+    expiresAt: session.expiresAt.getTime()
+  });
+
 /** API-03 文件：上传、元数据、短期下载 URL、删除与成员可见性。 */
 test("API-03 stores tenant files with object metadata and signed download URLs", {
   skip: !databaseUrl
@@ -81,6 +89,20 @@ test("API-03 stores tenant files with object metadata and signed download URLs",
     assert.equal(file.sizeBytes, body.byteLength);
     assert.equal(file.checksumSha256.length, 64);
     assert.equal(storage.objects.size, 1);
+    const ownerContext = contextFor(owner, tenantId, "req-owner-read");
+    const memberContext = contextFor(member, tenantId, "req-member-read");
+    const ownerRead = await service.readForContext(ownerContext, file.id);
+    assert.deepEqual(ownerRead.bytes, Buffer.from(body));
+    await assert.rejects(service.readForContext(ownerContext, file.id, 1),
+      (error: unknown) => error instanceof Error && "code" in error && error.code === "FILE_TOO_LARGE");
+    const stored = storage.objects.get(file.objectKey);
+    assert.ok(stored);
+    storage.objects.set(file.objectKey, { ...stored, bytes: new TextEncoder().encode("tampered") });
+    await assert.rejects(service.readForContext(ownerContext, file.id),
+      (error: unknown) => error instanceof Error && "code" in error && error.code === "FILE_INTEGRITY_FAILED");
+    storage.objects.set(file.objectKey, stored);
+    await assert.rejects(service.readForContext(memberContext, file.id),
+      (error: unknown) => error instanceof Error && "code" in error && error.code === "FILE_NOT_FOUND");
 
     // 同一租户成员可读取元数据并获取短期 URL；不返回永久 URL。
     const visible = await service.get(member, tenantId, file.id, "req-get");
@@ -93,6 +115,8 @@ test("API-03 stores tenant files with object metadata and signed download URLs",
     const personal = await service.upload(member, tenantId, {
       body, filename: "private.txt", contentType: "text/plain"
     }, "req-personal");
+    const memberRead = await service.readForContext(contextFor(member, tenantId, "req-member-own-read"), personal.id);
+    assert.deepEqual(memberRead.bytes, Buffer.from(body));
     // 租户成员可读取文件元数据；删除只允许文件所有者或 Owner/Admin。
     const ownerView = await service.get(owner, tenantId, personal.id, "req-owner-get");
     assert.equal(ownerView.originalFilename, "private.txt");

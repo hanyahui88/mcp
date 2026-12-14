@@ -124,7 +124,9 @@ function mapExecutionError(error: unknown): ToolExecutionServiceError {
 /** 授权/确认类失败记为 denied，其余执行失败记为 failure。 */
 function outcomeFor(error: ToolExecutionServiceError): ToolExecutionOutcome {
   return ["TENANT_MEMBERSHIP_REQUIRED", "TENANT_CONTEXT_INVALID", "AUTHORIZATION_DENIED",
-    "CONFIRMATION_REQUIRED", "AUTHENTICATION_REQUIRED"].includes(error.code)
+    "CONFIRMATION_REQUIRED", "AUTHENTICATION_REQUIRED", "UPSTREAM_AUTHENTICATION_REQUIRED",
+    "UPSTREAM_AUTHORIZATION_DENIED", "TRADEMARK_CREDENTIAL_SCOPE_UNSUPPORTED",
+    "TRADEMARK_CONNECTION_CREDENTIAL_POLICY_INVALID", "TRADEMARK_CONNECTION_AUTH_TYPE_INVALID"].includes(error.code)
     ? "denied"
     : "failure";
 }
@@ -263,7 +265,7 @@ export class ToolExecutionService implements ToolExecutionServicePort {
     if (connection.authType === "none") return this.options.engine.execute(execution);
     return this.options.credentials.withResolvedCredentialForContext(
       context, connection.id, connection.authType,
-      (auth) => this.options.engine.execute({ ...execution, auth })
+      (auth, metadata) => this.options.engine.execute({ ...execution, auth, credentialMetadata: metadata })
     );
   }
 

@@ -37,9 +37,9 @@ export interface ConnectorOptions {
 
 const DEFAULT_REQUEST_HEADERS = [
   "accept", "content-type", "if-match", "if-none-match",
-  "idempotency-key", "user-agent", "x-request-id"
+  "idempotency-key", "user-agent", "x-request-id", "traceparent"
 ];
-const DEFAULT_TRUSTED_HEADERS = ["authorization", "cookie", "x-api-key"];
+const DEFAULT_TRUSTED_HEADERS = ["authorization", "cookie", "x-api-key", "token"];
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const SAFE_REDIRECT_METHODS = new Set(["GET", "HEAD"]);
 const ALLOWED_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
