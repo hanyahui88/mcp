@@ -48,13 +48,15 @@
 | 项目 | 已提供值 |
 |---|---|
 | Endpoint | oss-cn-guangzhou.aliyuncs.com |
-| Region | cn-guangzhou |
+| Region | oss-cn-guangzhou |
 | Bucket | zy-file2026 |
 | Public base URL | https://zy-file2026.oss-cn-guangzhou.aliyuncs.com |
 | Presign enabled | false |
 | 配置的 presign seconds | 604800 |
 
 重要实现差异：
+
+- `ali-oss` 已启用 Signature V4（`authorizationV4: true`）；SDK 使用 OSS 专用 Region ID `oss-cn-guangzhou`。Adapter 对历史 `cn-guangzhou` 输入自动补齐 `oss-` 前缀。
 
 - SaaS packages/storage Factory 读取 STORAGE_* 环境变量，而不是用户提供的 OSS_* YAML 属性。部署系统必须显式映射。
 - 当前 OssObjectStorage.signedDownloadUrl 对有效期限制为 1–86,400 秒。用户配置的 604,800 秒（7 天）超过 Adapter 上限；签名 URL 验收使用不超过 3,600 秒的测试值，不能将该值直接传入 Adapter。
