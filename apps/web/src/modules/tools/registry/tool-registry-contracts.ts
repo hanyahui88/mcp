@@ -146,7 +146,13 @@ function validateExecutionConfig(value: unknown): Record<string, unknown> {
         (value.agencyName !== undefined && (typeof value.agencyName !== "string" || value.agencyName.length > 160)) ||
         (value.fileField !== undefined && (typeof value.fileField !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(value.fileField))) ||
         (value.typeField !== undefined && (typeof value.typeField !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(value.typeField))) ||
-        (value.fileField !== undefined && value.typeField !== undefined && value.fileField === value.typeField)) {
+        (value.fileField !== undefined && value.typeField !== undefined &&
+          value.fileField.toLowerCase() === value.typeField.toLowerCase()) ||
+        ["userId", "agencyId", "agencyName"].some((reserved) =>
+          [value.fileField, value.typeField].some((field) =>
+            typeof field === "string" && field.toLowerCase() === reserved.toLowerCase())) ||
+        value.contentType !== undefined || value.maxResponseBytes !== undefined || value.connectionId !== undefined ||
+        (value.timeoutMs !== undefined && Number(value.timeoutMs) < 250)) {
       throw new ToolRegistryValidationError("TOOL_EXECUTION_CONFIG_INVALID_TRADEMARK_ADAPTER");
     }
   } else if (["agencyId", "upstreamUserId", "agencyName", "fileField", "typeField"].some((key) => key in value)) {
@@ -191,6 +197,21 @@ export function validateToolDefinition(value: unknown): ToolDefinitionInput {
   if (executionConfig.adapter === "trademark_import" &&
       (typeof value.connectionId !== "string" || !UUID.test(value.connectionId))) {
     throw new ToolRegistryValidationError("TOOL_TRADEMARK_CONNECTION_REQUIRED");
+  }
+  if (executionConfig.adapter === "trademark_import") {
+    const properties = isRecord(inputSchema.properties) ? inputSchema.properties : {};
+    const required = Array.isArray(inputSchema.required) ? inputSchema.required : [];
+    const fileIdSchema = properties.fileId;
+    const importTypeSchema = properties.importType;
+    if (Object.keys(properties).length !== 2 ||
+        !isRecord(fileIdSchema) || fileIdSchema.type !== "string" ||
+        !isRecord(importTypeSchema) || importTypeSchema.type !== "string" ||
+        !required.includes("fileId") || !required.includes("importType") ||
+        inputSchema.additionalProperties !== false ||
+        (importTypeSchema.minLength !== undefined && Number(importTypeSchema.minLength) < 1) ||
+        (importTypeSchema.maxLength !== undefined && Number(importTypeSchema.maxLength) > 100)) {
+      throw new ToolRegistryValidationError("TOOL_TRADEMARK_INPUT_SCHEMA_INVALID");
+    }
   }
   const responseMapping = value.responseMapping === null || value.responseMapping === undefined
     ? null : value.responseMapping;
