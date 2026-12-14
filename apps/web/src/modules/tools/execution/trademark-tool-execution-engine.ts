@@ -24,16 +24,16 @@ function safeOutput(body: string, sensitiveFields: readonly string[]): string {
     parsed = JSON.parse(body);
   } catch {
     const text = body.replace(
-      /(["']?(?:access[_-]?token|refresh[_-]?token|token|password|secret|authorization|cookie)["']?\\s*[:=]\\s*["']?)[^"'\\s,}]+/gi,
+      /(["']?(?:access[_-]?token|refresh[_-]?token|token|password|secret|authorization|cookie)["']?\s*[:=]\s*["']?)[^"'\s,}]+/gi,
       "$1[REDACTED]"
     );
     return text.length > MAX_OUTPUT_CHARS
-      ? `${text.slice(0, MAX_OUTPUT_CHARS)}\\n[响应已截断]`
+      ? `${text.slice(0, MAX_OUTPUT_CHARS)}\n[响应已截断]`
       : text;
   }
   const output = JSON.stringify(sanitizeToolOutput(parsed, sensitiveFields));
   return output.length > MAX_OUTPUT_CHARS
-    ? `${output.slice(0, MAX_OUTPUT_CHARS)}\\n[响应已截断]`
+    ? `${output.slice(0, MAX_OUTPUT_CHARS)}\n[响应已截断]`
     : output;
 }
 
