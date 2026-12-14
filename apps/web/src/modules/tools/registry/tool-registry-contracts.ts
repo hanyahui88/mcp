@@ -223,7 +223,7 @@ export function validateToolDefinition(value: unknown): ToolDefinitionInput {
     throw new ToolRegistryValidationError("TOOL_POLICY_INVALID");
   }
   if (executionConfig.adapter === "trademark_import" &&
-      (value.riskLevel !== "high" || confirmationPolicy.required !== true || idempotencyPolicy.enabled === true)) {
+      (value.riskLevel !== "high" || confirmationPolicy.required !== true || idempotencyPolicy.enabled !== true)) {
     throw new ToolRegistryValidationError("TOOL_TRADEMARK_POLICY_INVALID");
   }
   rejectUnsafeMetadata(responseMapping);
