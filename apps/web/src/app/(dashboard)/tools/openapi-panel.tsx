@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Button, Card, Checkbox, Form, Input, Radio, Select, Space, Table, Tag, Typography, App } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { ApiClientError, apiGet, apiPost } from "@/lib/api-client";
@@ -28,17 +28,19 @@ export function OpenApiPanel() {
   const [busy, setBusy] = useState(false);
   const [pollError, setPollError] = useState<string | null>(null);
 
-  const loadCandidates = async (importId: string) => {
+  const loadCandidates = useCallback(async (importId: string) => {
     const data = await apiGet<{ candidates: OpenApiCandidate[] }>(`/api/v1/openapi/imports/${importId}/candidates`);
     setCandidates(data.candidates);
     setSelected(data.candidates.filter((candidate) => candidate.supported).map((candidate) => candidate.operationId));
-  };
+  }, []);
 
+  const importId = record?.importId;
+  const importStatus = record?.status;
   useEffect(() => {
-    if (!record || !["queued", "processing"].includes(record.status)) return;
+    if (!importId || !importStatus || !["queued", "processing"].includes(importStatus)) return;
     const timer = setInterval(async () => {
       try {
-        const next = await apiGet<ImportRecord>(`/api/v1/openapi/imports/${record.importId}`);
+        const next = await apiGet<ImportRecord>(`/api/v1/openapi/imports/${importId}`);
         setRecord(next);
         setPollError(null);
         if (next.status === "succeeded") {
@@ -50,7 +52,7 @@ export function OpenApiPanel() {
       }
     }, 3000);
     return () => clearInterval(timer);
-  }, [record?.importId, record?.status]);
+  }, [importId, importStatus, loadCandidates]);
 
   const visibleCandidates = useMemo(() => {
     const query = keyword.trim().toLowerCase();
