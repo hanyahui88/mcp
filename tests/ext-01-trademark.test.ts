@@ -168,6 +168,13 @@ test("registry requires a connection, high risk and one-time confirmation", () =
   assert.throws(() => validateToolDefinition(idempotent),
     (error: unknown) => error instanceof ToolRegistryValidationError &&
       error.code === "TOOL_TRADEMARK_POLICY_INVALID");
+  const unsupportedMapping = {
+    ...validTrademarkDefinition(),
+    responseMapping: { bodyFormat: "json", path: ["data"], sensitiveFields: [] }
+  };
+  assert.throws(() => validateToolDefinition(unsupportedMapping),
+    (error: unknown) => error instanceof ToolRegistryValidationError &&
+      error.code === "TOOL_TRADEMARK_RESPONSE_MAPPING_INVALID");
 });
 
 test("SaaS engine reads the tenant file and injects only trusted connection and adapter identity", async () => {
