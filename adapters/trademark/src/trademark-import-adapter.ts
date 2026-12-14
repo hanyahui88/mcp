@@ -113,8 +113,7 @@ export class TrademarkImportAdapter {
 
     const propagationHeaders: Record<string, string> = {};
     if (input.idempotencyKey !== undefined) {
-      if (!input.idempotencyKey || input.idempotencyKey.length > 200 ||
-          /[\\r\\n]/u.test(input.idempotencyKey)) {
+      if (!/^[A-Za-z0-9._:-]{1,200}$/.test(input.idempotencyKey)) {
         throw new TrademarkAdapterError("INVALID_INPUT");
       }
       propagationHeaders["idempotency-key"] = input.idempotencyKey;
