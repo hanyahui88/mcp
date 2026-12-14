@@ -104,6 +104,7 @@ export class TrademarkToolExecutionEngine implements ToolExecutionEngine {
       .update([
         input.context.tenantId,
         input.connection.id,
+        input.plan.versionId ?? input.plan.pathTemplate,
         input.plan.pathTemplate,
         fileId,
         importType
