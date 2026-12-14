@@ -108,7 +108,7 @@ Token 保存在服务端本机数据目录，不通过工具参数、Prompt 或�
   }
   ```
 
-  Connection 的认证类型使用 `custom`，Credential Secret JSON 为 `{"token":"目标仓库 Token"}`。示例中的 `agencyId`/`upstreamUserId` 是租户级静态外部业务身份，Credential 必须选择 `tenant_shared` scope 并与其匹配；若 user_first 解析到 `personal` scope，Adapter 会拒绝执行。EXT-01 不自动将 SaaS Member 映射到商标仓库用户。Connection timeout 需配置为不超过 60,000 ms；SecureHttpConnector 的安全策略将商标导入请求上限限制为 60 秒，不能沿用本地客户端 600 秒的宽松超时。Adapter 会发送稳定 `Idempotency-Key`，但只有目标仓库明确支持并持久化该 Header 才能真正去重；在真实联调确认前不得将 Tool 标记为幂等，也不得自动重试。若真实仓库导入经常超过 60 秒，应另行设计异步导入/状态查询契约，不能通过绕过 Connector 放宽超时。超时后先核对仓库是否已完成导入，再决定是否重试。
+  Connection 的认证类型使用 `custom`，Credential Secret JSON 为 `{"token":"目标仓库 Token"}`。示例中的 `agencyId`/`upstreamUserId` 是租户级静态外部业务身份，Connection 必须配置 `fallbackPolicy: user_then_tenant_shared`，Credential 必须选择 `tenant_shared` scope 并与其匹配；若 user_first 解析到 `personal` scope，Adapter 会拒绝执行。EXT-01 不自动将 SaaS Member 映射到商标仓库用户。Connection timeout 需配置为不超过 60,000 ms；SecureHttpConnector 的安全策略将商标导入请求上限限制为 60 秒，不能沿用本地客户端 600 秒的宽松超时。Adapter 会发送稳定 `Idempotency-Key`，但只有目标仓库明确支持并持久化该 Header 才能真正去重；在真实联调确认前不得将 Tool 标记为幂等，也不得自动重试。若真实仓库导入经常超过 60 秒，应另行设计异步导入/状态查询契约，不能通过绕过 Connector 放宽超时。超时后先核对仓库是否已完成导入，再决定是否重试。
 
 - 不得提交真实 Token、API Key、Cookie 或 OpenBao 凭证。
 
