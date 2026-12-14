@@ -134,10 +134,13 @@ async function testQwen(): Promise<void> {
         model,
         timeoutMs: 15000
       });
-      await assert.rejects(provider.generate({
-        messages: [{ role: "user", content: "test" }],
-        tools: []
-      }));
+      await assert.rejects(
+        provider.generate({
+          messages: [{ role: "user", content: "test" }],
+          tools: []
+        }),
+        (error: unknown) => error instanceof Error && /HTTP (401|403)/.test(error.message)
+      );
     });
   } else {
     skip("qwen", "invalid-api-key-rejected", "SET_QWEN_INVALID_KEY_TEST_1_TO_ENABLE");
