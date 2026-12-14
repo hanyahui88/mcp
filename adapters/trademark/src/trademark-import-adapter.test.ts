@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Connector, ConnectorRequest, TenantContext } from "../../../packages/core/dist/index.js";
-import { runWithRequestContext } from "@mcp/observability";
 import { TrademarkAdapterError, TrademarkImportAdapter } from "./trademark-import-adapter.js";
 
 const context = {
@@ -95,20 +94,24 @@ test("rejects multipart field collisions with identity fields before sending", a
   assert.equal(calls, 0);
 });
 
-test("propagates request ID and W3C trace context through the Connector", async () => {
+test("propagates only validated request ID and W3C trace context through the Connector", async () => {
   let captured: ConnectorRequest | undefined;
   const adapter = new TrademarkImportAdapter(connectorWith(async (request) => {
     captured = request;
     return { status: 200, body: Buffer.from("ok") };
   }));
-  await runWithRequestContext({
-    service: "test",
-    requestId: "ext01-request-123",
-    traceId: "11111111111111111111111111111111",
-    spanId: "2222222222222222",
-    traceFlags: "01"
-  }, () => adapter.importExcel(input));
+  await adapter.importExcel({
+    ...input,
+    propagationHeaders: {
+      "x-request-id": "ext01-request-123",
+      traceparent: "00-11111111111111111111111111111111-2222222222222222-01"
+    }
+  });
   assert.equal(captured?.headers?.["x-request-id"], "ext01-request-123");
   assert.equal(captured?.headers?.traceparent,
     "00-11111111111111111111111111111111-2222222222222222-01");
+  await assert.rejects(() => adapter.importExcel({
+    ...input,
+    propagationHeaders: { authorization: "Bearer attacker" }
+  }), (error: unknown) => error instanceof TrademarkAdapterError && error.code === "INVALID_INPUT");
 });
