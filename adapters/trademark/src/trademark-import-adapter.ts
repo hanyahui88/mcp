@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { getPropagationHeaders } from "@mcp/observability";
 import type { Connector, ConnectorAuthContext, TenantContext } from "../../../packages/core/dist/index.js";
 
 export interface TrademarkImportInput {
@@ -17,6 +16,7 @@ export interface TrademarkImportInput {
   readonly timeoutMs: number;
   readonly maxRequestBytes?: number;
   readonly signal?: AbortSignal;
+  readonly propagationHeaders?: Readonly<Record<string, string>>;
   readonly auth: ConnectorAuthContext;
 }
 
@@ -122,7 +122,7 @@ export class TrademarkImportAdapter {
         baseUrl: input.baseUrl,
         path: input.path,
         method: "POST",
-        headers: { ...getPropagationHeaders(), "content-type": `multipart/form-data; boundary=${boundary}` },
+        headers: { ...propagationHeaders, "content-type": `multipart/form-data; boundary=${boundary}` },
         body,
         timeoutMs: input.timeoutMs,
         maxResponseBytes: 1_048_576,
