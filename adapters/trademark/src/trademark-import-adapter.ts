@@ -61,8 +61,15 @@ function field(boundary: string, name: string, value: string): string {
 
 function multipart(input: TrademarkImportInput, boundary: string, fileName: string): Uint8Array {
   const fileField = input.fileField ?? "file";
-  if (!/^[A-Za-z0-9_-]{1,80}$/.test(fileField)) throw new TrademarkAdapterError("INVALID_INPUT");
   const typeField = input.typeField ?? "type";
+  const reservedFields = new Set(["userid", "agencyid", "agencyname"]);
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(fileField) ||
+      !/^[A-Za-z0-9_-]{1,80}$/.test(typeField) ||
+      fileField.toLowerCase() === typeField.toLowerCase() ||
+      reservedFields.has(fileField.toLowerCase()) ||
+      reservedFields.has(typeField.toLowerCase())) {
+    throw new TrademarkAdapterError("INVALID_INPUT");
+  }
   const prefix = [
     field(boundary, typeField, input.importType),
     field(boundary, "userId", input.userId),
