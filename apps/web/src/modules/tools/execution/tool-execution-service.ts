@@ -124,7 +124,8 @@ function mapExecutionError(error: unknown): ToolExecutionServiceError {
 /** 授权/确认类失败记为 denied，其余执行失败记为 failure。 */
 function outcomeFor(error: ToolExecutionServiceError): ToolExecutionOutcome {
   return ["TENANT_MEMBERSHIP_REQUIRED", "TENANT_CONTEXT_INVALID", "AUTHORIZATION_DENIED",
-    "CONFIRMATION_REQUIRED", "AUTHENTICATION_REQUIRED"].includes(error.code)
+    "CONFIRMATION_REQUIRED", "AUTHENTICATION_REQUIRED", "UPSTREAM_AUTHENTICATION_REQUIRED",
+    "UPSTREAM_AUTHORIZATION_DENIED"].includes(error.code)
     ? "denied"
     : "failure";
 }
