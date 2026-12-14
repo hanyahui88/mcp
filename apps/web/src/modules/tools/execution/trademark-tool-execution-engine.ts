@@ -67,6 +67,12 @@ export class TrademarkToolExecutionEngine implements ToolExecutionEngine {
     if (!input.auth) {
       throw new ToolExecutionServiceError("AUTHENTICATION_REQUIRED", 409, "商标仓库连接尚未配置有效凭证");
     }
+    if (input.credentialMetadata?.scope !== "tenant_shared") {
+      throw new ToolExecutionServiceError(
+        "TRADEMARK_CREDENTIAL_SCOPE_UNSUPPORTED", 409,
+        "商标导入当前要求租户共享业务凭证；逐用户凭证需先配置可信的上游用户映射"
+      );
+    }
     const fileId = input.arguments.fileId;
     const importType = input.arguments.importType;
     if (typeof fileId !== "string" || typeof importType !== "string" ||
