@@ -120,8 +120,20 @@ export class TrademarkImportAdapter {
         maxResponseBytes: 1_048_576,
         ...(input.signal ? { signal: input.signal } : {})
       }, input.auth);
-    } catch {
-      throw new TrademarkAdapterError(input.signal?.aborted ? "UPSTREAM_TIMEOUT" : "CONNECTOR_FAILURE");
+    } catch (error) {
+      const connectorCode = error && typeof error === "object" && "code" in error
+        ? String(error.code)
+        : "";
+      if (input.signal?.aborted || connectorCode === "TIMEOUT" || connectorCode === "REQUEST_ABORTED") {
+        throw new TrademarkAdapterError("UPSTREAM_TIMEOUT");
+      }
+      if (connectorCode === "RATE_LIMITED" || connectorCode === "CONCURRENCY_LIMIT") {
+        throw new TrademarkAdapterError("UPSTREAM_UNAVAILABLE");
+      }
+      if (connectorCode === "REQUEST_TOO_LARGE") {
+        throw new TrademarkAdapterError("INVALID_INPUT");
+      }
+      throw new TrademarkAdapterError("CONNECTOR_FAILURE");
     }
 
     if (response.status === 401) throw new TrademarkAdapterError("UPSTREAM_AUTHENTICATION_REQUIRED", 401);
