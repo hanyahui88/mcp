@@ -264,7 +264,7 @@ export class ToolExecutionService implements ToolExecutionServicePort {
     if (connection.authType === "none") return this.options.engine.execute(execution);
     return this.options.credentials.withResolvedCredentialForContext(
       context, connection.id, connection.authType,
-      (auth) => this.options.engine.execute({ ...execution, auth })
+      (auth, metadata) => this.options.engine.execute({ ...execution, auth, credentialMetadata: metadata })
     );
   }
 
