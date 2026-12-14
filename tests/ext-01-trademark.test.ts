@@ -109,8 +109,7 @@ test("registry rejects trademark adapter identity when it is missing or attached
 });
 
 test("registry requires a connection, high risk, one-time confirmation and no idempotency promise", () => {
-  const noConnection = validTrademarkDefinition();
-  noConnection.connectionId = null;
+  const noConnection = { ...validTrademarkDefinition(), connectionId: null };
   assert.throws(() => validateToolDefinition(noConnection),
     (error: unknown) => error instanceof ToolRegistryValidationError &&
       error.code === "TOOL_TRADEMARK_CONNECTION_REQUIRED");
