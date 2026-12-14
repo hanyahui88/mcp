@@ -37,8 +37,8 @@ IPv4 拦截未指定、私有、共享地址、环回、链路本地、文档、
 
 ## 4. Header 与凭证边界
 
-- headers 只允许配置的非敏感 Header 白名单。
-- trustedHeaders 仅由服务端凭证解析模块构造，默认仅接受 Authorization、Cookie、X-API-Key。
+- headers 只允许配置的非敏感 Header 白名单，包含 `x-request-id` 与 W3C `traceparent`，用于请求关联和链路追踪。
+- trustedHeaders 仅由服务端凭证解析模块构造，默认接受 Authorization、Cookie、X-API-Key，以及为兼容商标仓库契约新增的 `token`。`token` 只能由 custom Credential Resolver 生成，不允许出现在普通请求 Header 或 Tool 参数中。
 - 普通 Header 不允许覆盖 Host、Authorization、Cookie、Proxy-Authorization、Content-Length、Transfer-Encoding、Connection、Upgrade 等字段。
 - Host 由 Node HTTPS 栈根据已校验 URL 生成。
 - Header 名称、值长度和 CR/LF/NUL 控制字符均校验。

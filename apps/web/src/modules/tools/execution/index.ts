@@ -33,3 +33,5 @@ export type {
   ToolVersionSnapshot
 } from "./execution-types";
 export { DatabaseToolConfirmationStore, digestToolArguments } from "./confirmation-store";
+
+export { TrademarkToolExecutionEngine } from "./trademark-tool-execution-engine";

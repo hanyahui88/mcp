@@ -32,8 +32,10 @@ import {
   DatabaseToolExecutionCatalog,
   DatabaseToolConfirmationStore,
   RestToolExecutionEngine,
-  ToolExecutionService
+  ToolExecutionService,
+  TrademarkToolExecutionEngine
 } from "@/modules/tools/execution";
+import { TrademarkImportAdapter } from "../../../../adapters/trademark/dist/index.js";
 import { SecureHttpConnector } from "../../../../adapters/rest/dist/index.js";
 
 type OidcRuntime = {
@@ -121,7 +123,7 @@ let credentialRuntime: Promise<CredentialService> | undefined;
 function getCredentialService(): Promise<CredentialService> {
   credentialRuntime ??= (async () => {
     const db = getDatabase();
-    secureConnector ??= new SecureHttpConnector();
+    secureConnector ??= new SecureHttpConnector({ timeoutMs: 60_000 });
     return new CredentialService(
       db, new TenantRepository(db), await createConfiguredKeyEncryption(),
       new ConnectorCredentialValidator(secureConnector)
@@ -163,11 +165,24 @@ function getToolExecutionService(): Promise<ToolExecutionService> {
       db, new TenantRepository(db), keyEncryption, new ConnectorCredentialValidator(secureConnector)
     );
     const confirmationStore = new DatabaseToolConfirmationStore(db);
+    const trademarkConnector = new SecureHttpConnector({
+      timeoutMs: 60_000,
+      maxRequestBytes: 10_485_760,
+      maxResponseBytes: 1_048_576,
+      maxConcurrency: 2,
+      maxQueuedRequests: 10,
+      requestsPerMinute: 10
+    });
+    const trademarkAdapter = new TrademarkImportAdapter(trademarkConnector);
     return new ToolExecutionService({
       authorizer: new DatabaseToolExecutionAuthorizer(db),
       catalog: new DatabaseToolExecutionCatalog(db),
       credentials,
-      engine: new RestToolExecutionEngine(secureConnector),
+      engine: new TrademarkToolExecutionEngine(
+        new RestToolExecutionEngine(secureConnector),
+        trademarkAdapter,
+        async () => new FileService(db, new TenantRepository(db), await getObjectStorage())
+      ),
       confirmation: confirmationStore,
       confirmationIssuer: confirmationStore,
       audit: new DatabaseToolExecutionAuditWriter(db)
