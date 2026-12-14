@@ -243,7 +243,7 @@ export function ToolsView() {
         </Space>
         {([
           ["inputSchema", "参数 JSON Schema"],
-          ["executionConfig", "执行配置（REST：method/path/timeoutMs 等；商标导入：adapter/trusted agency 与 user 映射）"],
+          ["executionConfig", "执行配置（REST：method/path/timeoutMs 等；商标导入：adapter/trusted agency/user 映射；凭证必须为 tenant_shared）"],
           ["responseMapping", "响应映射（JSON 或 null）"],
           ["confirmationPolicy", "确认策略"],
           ["idempotencyPolicy", "幂等策略"]
