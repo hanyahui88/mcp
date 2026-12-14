@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Connector, ConnectorAuthContext, TenantContext } from "../../../packages/core/dist/index.js";
+import type { Connector, ConnectorAuthContext, ConnectorResponse, TenantContext } from "../../../packages/core/dist/index.js";
 
 export interface TrademarkImportInput {
   readonly context: TenantContext;
@@ -127,7 +127,7 @@ export class TrademarkImportAdapter {
       throw new TrademarkAdapterError("INVALID_INPUT");
     }
 
-    let response;
+    let response: ConnectorResponse;
     try {
       response = await this.connector.request(input.context, {
         baseUrl: input.baseUrl,
