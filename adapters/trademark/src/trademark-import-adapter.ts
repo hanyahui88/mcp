@@ -55,7 +55,7 @@ function mimeType(fileName: string): string {
 }
 
 function field(boundary: string, name: string, value: string): string {
-  if (!/^[A-Za-z0-9_-]{1,80}$/.test(name) || /[\r\n\0]/u.test(value) || value.length > 1024) {
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(name) || /[\u0000-\u001f\u007f]/u.test(value) || value.length > 1024) {
     throw new TrademarkAdapterError("INVALID_INPUT");
   }
   return `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
