@@ -107,6 +107,7 @@ export class TrademarkToolExecutionEngine implements ToolExecutionEngine {
         fileName: uploaded.file.originalName,
         bytes: uploaded.bytes,
         importType,
+        ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
         userId: config.upstreamUserId,
         agencyId: config.agencyId,
         ...(config.agencyName ? { agencyName: config.agencyName } : {}),
