@@ -67,10 +67,11 @@
 ### 2.5 自动化 Smoke 覆盖范围
 
 `bun run ext02:smoke` 提供部署网络中的直接 Adapter 验收入口：
-- OpenBao：健康与 Key metadata、合成凭证加解密、AAD 不匹配拒绝；可选使用独立受限 Token 验证权限拒绝。
-- Qwen：使用已确认的 Base URL/Model 发起真实 Chat Completion；可选验证无效 Key 返回 HTTP 401/403。
-- OSS：在本 Run ID 前缀内上传、Head、下载、SHA-256、900 秒签名 URL 下载和删除后不存在检查。
-- Auth0 不由该脚本覆盖，继续使用 `bun run auth01:sdk-client` 及本 Runbook 中的负向授权用例。
+- OpenBao：健康与 Key metadata、合成凭证加解密、AAD 不匹配拒绝、独立受限 Token 权限拒绝；配置独立验收 Key / App Token / Operator Token 后，可执行 Key Rotation、旧版本解密和 Rewrap 到新版本。
+- Qwen：使用已确认的 Base URL/Model 发起真实 Chat Completion；可选验证无效 Key、虚构 Model、错误 endpoint 和 1ms 请求超时。
+- OSS：在本 Run ID 前缀内上传、Head、下载、SHA-256、900 秒签名 URL 下载、1 秒签名 URL 过期拒绝、独立受限 RAM 身份读取拒绝和删除后不存在检查。
+- Auth0 使用独立的 `bun run auth01:negative` 检查真实租户 Discovery/JWKS、有效 Token（可选）、错误 Audience、缺失 Scope、过期 Token 和撤销后的 Access Token 观察；正向交互授权仍使用 `bun run auth01:sdk-client`。
+- 新增的负向测试入口和开关仅表示测试能力已实现；未在真实部署环境执行并取得结果前，验收矩阵仍保持待验证。
 
 脚本的 PASS 仅证明相应 Adapter 级 Smoke 用例在执行环境成功；不等于 SaaS Provider Credential/BYOK 管理链路、应用级 presign 开关、Auth0 完整授权矩阵或轮换流程已通过。未配置项为 SKIP，不能计作通过。所有矩阵项目仍以真实证据为准。
 
@@ -80,22 +81,22 @@
 
 | Provider | 验收项 | 当前状态 | 证据/备注 |
 |---|---|---|---|
-| Auth0 | Discovery、Issuer、JWKS 连通性与签名验证 | 待验证 | 历史 SDK 正向联调不覆盖本轮全部检查 |
-| Auth0 | MCP Resource Audience 与 Scope 正向/负向 | 部分已有自动化覆盖，真实部署待验证 | 记录错误 Audience、缺失 Scope 的拒绝结果 |
-| Auth0 | Token 过期、撤销和传播语义 | 待验证 | 不预设 JWT 即时撤销 |
+| Auth0 | Discovery、Issuer、JWKS 连通性与签名验证 | 待验证（测试入口已提供） | `bun run auth01:negative` 真实访问租户 Discovery/JWKS；需用户在部署环境执行 |
+| Auth0 | MCP Resource Audience 与 Scope 正向/负向 | 部分已有自动化覆盖，真实部署待验证 | `auth01:negative` 接受独立测试 Token，验证错误 Audience→401、缺失 tools:read/tools:call→403 |
+| Auth0 | Token 过期、撤销和传播语义 | 待验证 | `auth01:negative` 验证过期 Token；撤销 Refresh Token 后观察未过期 Access JWT，当前实现无在线 Introspection/denylist，可能持续有效至 exp |
 | Auth0 | 标准 MCP SDK Client 正向授权 | 已有历史正向记录 | 详见 AUTH-01 评估文档；需核对本次部署基线 |
 | Auth0 | 其他目标客户端兼容性 | 待验证 | 每个客户端独立记录版本和证据 |
 | OpenBao | 本地服务健康、未封印、Key metadata | 通过（Smoke） | `ext02-20261214115223-ba1226bd`：`transit-health-key-wrap-unwrap-aad` PASS，147ms；此结果仅覆盖脚本实际执行的本地 Transit 正向检查 |
 | OpenBao | App Token encrypt/decrypt/rewrap | 部分通过 | 本次 Transit 正向加解密/AAD 用例 PASS；独立 rewrap 与轮换后旧密文解密仍待验证 |
 | OpenBao | 错误权限被拒绝 | 通过（Smoke） | `ext02-20261214122325-03f31e69`：`restricted-token-denied` PASS，2ms；独立受限 Token 的拒绝路径已验证 |
-| OpenBao | 轮换后旧密文仍可解密、rewrap 到新版本 | 待验证 | 仅在测试 Key 上执行；operator Token 单独注入 |
+| OpenBao | 轮换后旧密文仍可解密、rewrap 到新版本 | 待验证（测试入口已提供） | 配置独立 `OPENBAO_ROTATION_TEST_KEY`、`OPENBAO_ROTATION_TEST_APP_TOKEN`、`OPENBAO_ROTATION_TEST_OPERATOR_TOKEN` 后执行；不得轮换业务 Key |
 | Qwen | 正常 Chat Completion | 通过（Smoke） | `ext02-20261214115223-ba1226bd`：`chat-completion` PASS，802ms；仅证明当前 Adapter 真实请求成功 |
-| Qwen | 无效 Key / 错误 Model / 错误 endpoint | 部分通过 | `ext02-20261214122325-03f31e69`：`invalid-api-key-rejected` PASS，89ms；错误 Model/endpoint 仍待验证 |
-| Qwen | 超时、限流/配额响应 | 待验证 | 超时可使用短 timeout；不得主动耗尽配额 |
+| Qwen | 无效 Key / 错误 Model / 错误 endpoint | 部分通过 | `ext02-20261214122325-03f31e69`：`invalid-api-key-rejected` PASS，89ms；错误 Model/endpoint 测试入口已提供，真实执行待验证 |
+| Qwen | 超时、限流/配额响应 | 待验证（超时测试入口已提供） | `QWEN_TIMEOUT_TEST=1` 验证客户端超时；真实 429/配额响应仍待供应商安全可控证据，不得主动耗尽配额 |
 | OSS | 上传、Head、下载及 SHA-256 一致 | 通过 | `ext02-20261214115223-ba1226bd`：Put 245ms、Head 49ms、Get/SHA-256 49ms，均 PASS |
-| OSS | 签名 URL 下载与过期拒绝 | 部分通过 | V4 签名创建 45ms、签名下载 226ms，均 PASS；本次未执行过期 URL 拒绝测试，仍待验证 |
+| OSS | 签名 URL 下载与过期拒绝 | 部分通过 | V4 签名创建/下载已有真实 PASS；1 秒签名过期拒绝测试入口已提供，真实执行待验证 |
 | OSS | 删除当前 Run 创建的对象 | 通过 | `delete` 51ms、`delete-verify-head` 51ms，均 PASS；仅清理本次 Run ID 前缀对象 |
-| OSS | 无权限请求被拒绝 | 待验证 | 使用单独的受限 RAM 子账号/策略 |
+| OSS | 无权限请求被拒绝 | 待验证（测试入口已提供） | 使用 `STORAGE_DENIED_ACCESS_KEY_ID` / `STORAGE_DENIED_ACCESS_KEY_SECRET` 对本 Run 对象执行 Head，预期 AccessDenied / HTTP 403 |
 | OSS | Bucket/Region/Endpoint 错误处理 | 待验证 | 使用无效测试配置，不更改真实 Bucket |
 
 
