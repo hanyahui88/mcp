@@ -560,7 +560,7 @@
 - **验收标准：** 每个启用 Provider 有成功/失败能力矩阵、网络/权限配置和运维手册。
 - **测试要求：** 真实测试租户/测试凭证端到端验证；超时、权限不足、配额、服务不可用和密钥轮换测试。
 - **前置依赖任务：** AUTH-01、BE-05、BE-08、OBJ-01。
-- **当前状态：** [ ] 待开始
+- **当前状态：** [进行中] 已确认本轮真实验收范围为 Auth0、本地部署 OpenBao Transit、Qwen 和阿里云 OSS（测试 Bucket：zy-file2026，测试对象限定 ext-02-acceptance/ 前缀）。Mock/CI 测试与真实 Provider E2E 分开记录；目前尚无本轮真实 OpenBao、Qwen、OSS 联调证据，Auth0 仅有标准 MCP SDK Client 正向联调记录，其他客户端与撤销语义仍待验证。验收矩阵与安全操作步骤见 docs/EXT-02-PROVIDER-ACCEPTANCE.md、docs/EXT-02-RUNBOOK.md。
 
 ### I. 测试、安全与质量保障
 
