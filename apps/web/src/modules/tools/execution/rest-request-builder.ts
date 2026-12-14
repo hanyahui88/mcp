@@ -186,6 +186,7 @@ export function createExecutionPlan(tool: ExecutableTool): RestExecutionPlan {
     throw invalidExecutionConfig("商标 Adapter 配置字段不能用于 REST 工具");
   }
   return {
+    versionId: tool.versionId,
     adapter,
     ...(trademark ? { trademark } : {}),
     method: normalizeMethod(config.method),
