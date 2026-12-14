@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { Connector, ConnectorRequest, TenantContext } from "../../../packages/core/src/index.js";
+import type { Connector, ConnectorRequest, TenantContext } from "../../../packages/core/dist/index.js";
 import { TrademarkAdapterError, TrademarkImportAdapter } from "./trademark-import-adapter.js";
 
 const context = {
