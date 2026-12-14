@@ -108,6 +108,32 @@ test("registry rejects trademark adapter identity when it is missing or attached
       error.code === "TOOL_TRADEMARK_ADAPTER_NAME_MISMATCH");
 });
 
+test("registry requires a connection, high risk, one-time confirmation and no idempotency promise", () => {
+  const noConnection = validTrademarkDefinition();
+  noConnection.connectionId = null;
+  assert.throws(() => validateToolDefinition(noConnection),
+    (error: unknown) => error instanceof ToolRegistryValidationError &&
+      error.code === "TOOL_TRADEMARK_CONNECTION_REQUIRED");
+
+  const lowRisk = validTrademarkDefinition();
+  lowRisk.riskLevel = "low";
+  assert.throws(() => validateToolDefinition(lowRisk),
+    (error: unknown) => error instanceof ToolRegistryValidationError &&
+      error.code === "TOOL_TRADEMARK_POLICY_INVALID");
+
+  const noConfirmation = validTrademarkDefinition();
+  noConfirmation.confirmationPolicy = { required: false };
+  assert.throws(() => validateToolDefinition(noConfirmation),
+    (error: unknown) => error instanceof ToolRegistryValidationError &&
+      error.code === "TOOL_TRADEMARK_POLICY_INVALID");
+
+  const idempotent = validTrademarkDefinition();
+  idempotent.idempotencyPolicy = { enabled: true };
+  assert.throws(() => validateToolDefinition(idempotent),
+    (error: unknown) => error instanceof ToolRegistryValidationError &&
+      error.code === "TOOL_TRADEMARK_POLICY_INVALID");
+});
+
 test("SaaS engine reads the tenant file and injects only trusted connection and adapter identity", async () => {
   let captured: Record<string, unknown> | undefined;
   let reads = 0;
