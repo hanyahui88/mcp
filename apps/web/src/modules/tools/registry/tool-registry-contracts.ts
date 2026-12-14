@@ -219,6 +219,11 @@ export function validateToolDefinition(value: unknown): ToolDefinitionInput {
   if (responseMapping !== null && !isRecord(responseMapping)) {
     throw new ToolRegistryValidationError("TOOL_RESPONSE_MAPPING_INVALID");
   }
+  if (executionConfig.adapter === "trademark_import" && responseMapping !== null &&
+      ((responseMapping.bodyFormat !== undefined && responseMapping.bodyFormat !== "auto") ||
+        (responseMapping.path !== undefined && responseMapping.path !== null))) {
+    throw new ToolRegistryValidationError("TOOL_TRADEMARK_RESPONSE_MAPPING_INVALID");
+  }
   if (!isRecord(confirmationPolicy) || !isRecord(idempotencyPolicy)) {
     throw new ToolRegistryValidationError("TOOL_POLICY_INVALID");
   }
