@@ -14,6 +14,7 @@ interface ToolRow {
   description: string;
   riskLevel: "low" | "medium" | "high";
   status: "draft" | "published" | "disabled" | "deprecated";
+  ownerScope?: "platform" | "tenant";
   managed: boolean;
   connectionId: string | null;
 }
@@ -65,13 +66,8 @@ export function ToolsView() {
 
   const load = useCallback(async () => {
     try {
-      const data = await apiGet<{ tenantTools: ToolRow[]; discoverableTools: ToolRow[] }>("/api/v1/tools");
-      const merged = new Map<string, ToolRow>();
-      for (const row of data.tenantTools ?? []) merged.set(row.id, { ...row, managed: true });
-      for (const row of data.discoverableTools ?? []) {
-        if (!merged.has(row.id)) merged.set(row.id, { ...row, managed: false });
-      }
-      setRows([...merged.values()]);
+      const data = await apiGet<{ items: Array<Omit<ToolRow, "managed">> }>("/api/v1/tools");
+      setRows(data.items.map((row) => ({ ...row, managed: row.ownerScope === "tenant" })));
       setError(null);
     } catch (cause) { setError(errorMessage(cause, "工具加载失败")); }
   }, []);
