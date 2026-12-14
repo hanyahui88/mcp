@@ -65,6 +65,12 @@ export class TrademarkToolExecutionEngine implements ToolExecutionEngine {
     if (!config) {
       throw new ToolExecutionServiceError("TOOL_EXECUTION_CONFIG_INVALID", 400, "商标 Adapter 配置不完整");
     }
+    if (input.connection.fallbackPolicy !== "user_then_tenant_shared") {
+      throw new ToolExecutionServiceError(
+        "TRADEMARK_CONNECTION_CREDENTIAL_POLICY_INVALID", 409,
+        "商标导入 Connection 必须允许租户共享凭证回退"
+      );
+    }
     if (!input.auth) {
       throw new ToolExecutionServiceError("AUTHENTICATION_REQUIRED", 409, "商标仓库连接尚未配置有效凭证");
     }
