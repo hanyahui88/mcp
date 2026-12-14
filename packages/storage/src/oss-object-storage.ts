@@ -134,8 +134,11 @@ export interface OssClientConfig {
 
 /** 生产 OSS 客户端；凭证由 Secret Manager/KMS 解析后注入。 */
 export function createOssClient(config: OssClientConfig): OssClientLike {
+  // V4 签名要求使用 OSS 专用 Region ID；兼容历史 STORAGE_REGION（如 cn-guangzhou）。
+  const region = config.region.startsWith("oss-") ? config.region : `oss-${config.region}`;
   return new OSS({
-    region: config.region,
+    region,
+    authorizationV4: true,
     bucket: config.bucket,
     accessKeyId: config.accessKeyId,
     accessKeySecret: config.accessKeySecret,
