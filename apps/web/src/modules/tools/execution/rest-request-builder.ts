@@ -171,8 +171,16 @@ export function createExecutionPlan(tool: ExecutableTool): RestExecutionPlan {
       ...(typeof config.fileField === "string" ? { fileField: config.fileField } : {}),
       ...(typeof config.typeField === "string" ? { typeField: config.typeField } : {})
     };
-    if (String(config.method).toUpperCase() !== "POST") {
-      throw invalidExecutionConfig("商标导入 Adapter 仅支持 POST");
+    const fileField = String(config.fileField ?? "file").toLowerCase();
+    const typeField = String(config.typeField ?? "type").toLowerCase();
+    if (String(config.method).toUpperCase() !== "POST" ||
+        fileField === typeField ||
+        ["userid", "agencyid", "agencyname"].includes(fileField) ||
+        ["userid", "agencyid", "agencyname"].includes(typeField) ||
+        config.contentType !== undefined || config.maxResponseBytes !== undefined ||
+        config.connectionId !== undefined ||
+        (config.timeoutMs !== undefined && (Number(config.timeoutMs) < 250 || Number(config.timeoutMs) > 60_000))) {
+      throw invalidExecutionConfig("商标导入 Adapter 执行配置不合法");
     }
   } else if (["agencyId", "upstreamUserId", "agencyName", "fileField", "typeField"].some((key) => key in config)) {
     throw invalidExecutionConfig("商标 Adapter 配置字段不能用于 REST 工具");
