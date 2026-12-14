@@ -49,10 +49,34 @@ Web/Worker 注入 CREDENTIAL_ENCRYPTION_PROVIDER=openbao-transit、OPENBAO_ADDR�
 
 测试正常短对话、无效 Key、错误 Model/endpoint、短 timeout 下的超时错误和 429/配额错误映射。不得故意耗尽真实账户配额。检查日志无 Key，且 Credential 回调结束后已清零的 Provider 实例不能继续认证。tests/be-08-providers.test.ts 主要是 Mock 测试，不是 Qwen 厂商 E2E。
 
-## 5. Auth0
+## 5. 自动化 Smoke Script
+
+在部署网络内执行以下命令；不要将环境变量值写入命令历史、终端回显或日志：
+
+```bash
+bun run ext02:smoke
+```
+
+脚本从当前进程环境读取配置，逐项输出脱敏的 PASS/FAIL/SKIP、Run ID 和耗时：
+
+| Provider | 必需环境变量 | 可选负向测试 |
+|---|---|---|
+| OpenBao | OPENBAO_ADDR、OPENBAO_TOKEN、OPENBAO_TRANSIT_KEY | OPENBAO_DENIED_TEST_TOKEN（需为预期无权读取 Transit Key 的独立测试 Token） |
+| Qwen | QWEN_API_KEY | QWEN_BASE_URL、QWEN_MODEL、QWEN_TIMEOUT_MS、QWEN_INVALID_KEY_TEST=1 |
+| OSS | STORAGE_PROVIDER=oss、STORAGE_BUCKET、STORAGE_REGION、STORAGE_ACCESS_KEY_ID、STORAGE_ACCESS_KEY_SECRET | STORAGE_ENDPOINT |
+
+Qwen 默认使用已确认的 Base URL 和 Model ID：`https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1`、`qwen3.8-flash`。QWEN_API_KEY 仅供该脚本直接验证 Provider Adapter；这不等于 SaaS BYOK 的 Provider Credential 已配置或已通过验证。SaaS BYOK 必须另行通过管理端录入凭证并发起真实 SaaS 请求。
+
+OpenBao Smoke 使用随机生成的合成 Credential Context 验证 Transit 加解密与 AAD 隔离，不会创建或修改业务凭证。脚本不自动轮换 Key；轮换必须按上节流程由 Operator 单独执行。
+
+OSS Smoke 只在 `ext-02-acceptance/<run-id>/` 下创建唯一对象，验证上传、Head、下载、SHA-256、900 秒签名 URL 下载，并在 finally 中删除本次对象、Head 确认不存在。若进程被强制终止，需根据输出 Run ID 手工核对并清理该前缀，禁止清理其他 Run ID。
+
+未配置的 Provider 显示 SKIP，不会伪装成 PASS。脚本退出码为 1 表示至少一项 FAIL；SKIP 不计为通过。Auth0 继续使用 `bun run auth01:sdk-client`，并按下一节执行授权负向场景。
+
+## 6. Auth0
 
 验证 Discovery issuer、JWKS、真实 Access Token 的 aud 与 MCP Resource 匹配、tools:read/tools:call Scope。正向调用 tools/list 和受控 Tool；错误 Audience、缺失 Scope、过期 Token 必须拒绝。分别记录每个客户端版本和注册方式。记录 Access Token 撤销传播语义，不得把 Logout 等同于 JWT 即时撤销。标准 SDK 测试入口为 bun run auth01:sdk-client；环境变量以 scripts/auth01/standard-sdk-client.ts 实现为准。历史正向记录见 docs/AUTH-01-PROVIDER-EVALUATION.md。
 
-## 6. 结果与清理
+## 7. 结果与清理
 
 在 docs/EXT-02-PROVIDER-ACCEPTANCE.md 更新逐项状态、时间、脱敏响应、证据位置和清理结果。只保留非秘密证据；删除本 Run ID 创建的 OSS 对象，或记录保留原因。恢复临时 timeout/presign 配置并撤销临时负向测试凭证。没有真实证据的项目保持待验证。
