@@ -223,6 +223,7 @@ SaaS 模式的商标业务能力由 Web Tool Registry 和 ToolExecutionService �
 
 - 当前首批真实验收范围：Auth0、本地部署 OpenBao Transit、Qwen、阿里云 OSS。Mock/CI Adapter 测试不等于真实 Provider E2E；逐项状态和证据以 EXT-02 验收矩阵为准。
 - SaaS ObjectStorage Factory 使用 STORAGE_PROVIDER、STORAGE_BUCKET、STORAGE_REGION、STORAGE_ENDPOINT、STORAGE_ACCESS_KEY_ID、STORAGE_ACCESS_KEY_SECRET。既有服务的 OSS_* YAML 属性不会被该 Factory 自动读取，部署层必须显式映射；禁止把真实凭证提交到仓库。
+- 阿里云 OSS 使用 `ali-oss` Signature V4（`authorizationV4: true`）；SDK Region 必须是 OSS 专用格式（如 `oss-cn-guangzhou`）。Adapter 会将历史 `cn-guangzhou` 自动规范化为 `oss-cn-guangzhou`，新部署配置应直接使用 OSS 专用 Region ID。
 - 本轮 OSS 测试 Bucket 为 zy-file2026，测试对象必须位于 ext-02-acceptance/ 前缀。仅删除本轮创建的对象。ObjectStorage Adapter 的签名 URL 有效期上限为 86,400 秒；7 天（604,800 秒）配置超出该上限，不能直接用于 SaaS Adapter。
 - EXT-02 OSS Smoke 按 Put、Head、Get/SHA-256、签名 URL 生成/下载、Delete 和删除验证分别输出结果；清理重试独立记录。RAM 权限按 `docs/EXT-02-RUNBOOK.md` 限定到 `ext-02-acceptance/` 前缀，禁止通过 Bucket 全权限或公共读绕过失败。
 - Qwen SaaS BYOK 通过 Provider 配置和 Provider Credential 管理；不要把独立 Runtime 的 QWEN_API_KEY 环境变量误认为 SaaS Provider Credential 已配置。Qwen Base URL 必须使用用户百炼工作空间和地域实际提供的兼容 API 地址。
