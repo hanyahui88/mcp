@@ -152,6 +152,7 @@ export interface TrademarkExecutionConfig {
 }
 
 export interface RestExecutionPlan {
+  readonly versionId?: string;
   readonly adapter: "rest" | "trademark_import";
   readonly trademark?: TrademarkExecutionConfig;
   readonly method: ConnectorHttpMethod;
