@@ -97,12 +97,14 @@ export class FileService {
    * 重新校验租户成员、文件所有权、Provider、大小和 SHA-256；
    * 文件正文只在服务端 Adapter 生命周期内使用，不进入 MCP 参数或模型上下文。
    */
-  async readForContext(context: TenantContext, fileId: string): Promise<{
+  async readForContext(context: TenantContext, fileId: string, maxBytes = MAX_FILE_BYTES): Promise<{
     file: { originalName: string; contentType: string; sizeBytes: number };
     bytes: Buffer;
   }> {
     assertTenantContextActive(context);
-    if (!UUID.test(fileId)) throw new TenantAccessError("VALIDATION_FAILED", 400);
+    if (!UUID.test(fileId) || !Number.isInteger(maxBytes) || maxBytes < 1 || maxBytes > MAX_FILE_BYTES) {
+      throw new TenantAccessError("VALIDATION_FAILED", 400);
+    }
     const session: PlatformSession = {
       sessionId: context.requestId,
       userId: context.userId,
@@ -122,6 +124,9 @@ export class FileService {
     }
     if (record.sizeBytes <= 0 || record.sizeBytes > MAX_FILE_BYTES) {
       throw new TenantAccessError("FILE_SIZE_INVALID", 422);
+    }
+    if (record.sizeBytes > maxBytes) {
+      throw new TenantAccessError("FILE_TOO_LARGE", 413);
     }
     const stored = await this.storage.get(record.objectKey);
     const bytes = Buffer.from(stored.body);
