@@ -37,11 +37,11 @@ export class TrademarkAdapterError extends Error {
 }
 
 function safeFileName(value: string): string {
-  const name = value.replaceAll("\\", "/").split("/").at(-1) ?? "";
-  if (!name || name.length > 255 || /[\r\n\0"]/u.test(name)) {
+  if (!value || value.length > 255 || value.includes("/") || value.includes("\\") ||
+      /[\r\n\0"]/u.test(value) || value === "." || value === "..") {
     throw new TrademarkAdapterError("INVALID_INPUT");
   }
-  return name;
+  return value;
 }
 
 function mimeType(fileName: string): string {
