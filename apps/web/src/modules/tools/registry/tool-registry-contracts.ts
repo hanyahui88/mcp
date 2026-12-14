@@ -140,13 +140,13 @@ function validateExecutionConfig(value: unknown): Record<string, unknown> {
     throw new ToolRegistryValidationError("TOOL_EXECUTION_CONFIG_INVALID_ADAPTER");
   }
   if (value.adapter === "trademark_import") {
-    if (value.method !== "POST" || typeof value.path !== "string" ||
+    if (typeof value.method !== "string" || value.method.toUpperCase() !== "POST" || typeof value.path !== "string" ||
         typeof value.agencyId !== "string" || !value.agencyId.trim() || value.agencyId.length > 160 ||
         typeof value.upstreamUserId !== "string" || !value.upstreamUserId.trim() || value.upstreamUserId.length > 160 ||
         (value.agencyName !== undefined && (typeof value.agencyName !== "string" || value.agencyName.length > 160)) ||
         (value.fileField !== undefined && (typeof value.fileField !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(value.fileField))) ||
         (value.typeField !== undefined && (typeof value.typeField !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(value.typeField))) ||
-        value.fileField === value.typeField) {
+        (value.fileField !== undefined && value.typeField !== undefined && value.fileField === value.typeField)) {
       throw new ToolRegistryValidationError("TOOL_EXECUTION_CONFIG_INVALID_TRADEMARK_ADAPTER");
     }
   } else if (["agencyId", "upstreamUserId", "agencyName", "fileField", "typeField"].some((key) => key in value)) {
