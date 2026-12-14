@@ -118,7 +118,11 @@ test("OBJ-01 OSS adapter isolates ali-oss differences behind the same port", asy
         meta: object.meta
       };
     },
-    signatureUrl: (key, options) => `https://oss.example.test/${key}?expires=${options.expires}`,
+    signatureUrlV4: async (method, expires, request, key) => {
+      assert.equal(method, "GET");
+      assert.equal(request, undefined);
+      return `https://oss.example.test/${key}?method=${method}&expires=${expires}&signature=OSS4`;
+    },
     initMultipartUpload: async () => ({ uploadId: "oss-upload" }),
     uploadPart: async () => ({ etag: "oss-part" }),
     completeMultipartUpload: async () => ({}),
@@ -130,7 +134,10 @@ test("OBJ-01 OSS adapter isolates ali-oss differences behind the same port", asy
   assert.equal(stored.checksumSha256, sha(body));
   assert.equal(Buffer.from((await storage.get("a/oss.txt")).body).toString(), "oss body");
   assert.equal(await storage.head("missing"), null);
-  assert.match(await storage.signedDownloadUrl("a/oss.txt", 60), /expires=60$/);
+  assert.match(
+    await storage.signedDownloadUrl("a/oss.txt", 60),
+    /method=GET&expires=60&signature=OSS4$/
+  );
   await storage.delete("a/oss.txt");
   assert.equal(await storage.head("a/oss.txt"), null);
 });
