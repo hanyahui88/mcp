@@ -36,9 +36,10 @@ test("builds multipart request and preserves file bytes and server-owned identit
     captured = request;
     return { status: 200, body: Buffer.from("imported") };
   }));
-  const result = await adapter.importExcel(input);
+  const result = await adapter.importExcel({ ...input, idempotencyKey: "ext01-idempotency-key" });
   assert.equal(result.body, "imported");
   assert.equal(captured?.method, "POST");
+  assert.equal(captured?.headers?.["idempotency-key"], "ext01-idempotency-key");
   assert.match(captured?.headers?.["content-type"] ?? "", /^multipart\/form-data; boundary=/);
   const body = Buffer.from(captured?.body as Uint8Array).toString("utf8");
   assert.match(body, /name="type"\r\n\r\n中圆商标/);
