@@ -188,6 +188,10 @@ export function validateToolDefinition(value: unknown): ToolDefinitionInput {
   if ((executionConfig.adapter === "trademark_import") !== trademarkTool) {
     throw new ToolRegistryValidationError("TOOL_TRADEMARK_ADAPTER_NAME_MISMATCH");
   }
+  if (executionConfig.adapter === "trademark_import" &&
+      (typeof value.connectionId !== "string" || !UUID.test(value.connectionId))) {
+    throw new ToolRegistryValidationError("TOOL_TRADEMARK_CONNECTION_REQUIRED");
+  }
   const responseMapping = value.responseMapping === null || value.responseMapping === undefined
     ? null : value.responseMapping;
   const confirmationPolicy = value.confirmationPolicy;
@@ -197,6 +201,10 @@ export function validateToolDefinition(value: unknown): ToolDefinitionInput {
   }
   if (!isRecord(confirmationPolicy) || !isRecord(idempotencyPolicy)) {
     throw new ToolRegistryValidationError("TOOL_POLICY_INVALID");
+  }
+  if (executionConfig.adapter === "trademark_import" &&
+      (value.riskLevel !== "high" || confirmationPolicy.required !== true || idempotencyPolicy.enabled === true)) {
+    throw new ToolRegistryValidationError("TOOL_TRADEMARK_POLICY_INVALID");
   }
   rejectUnsafeMetadata(responseMapping);
   rejectUnsafeMetadata(confirmationPolicy);
