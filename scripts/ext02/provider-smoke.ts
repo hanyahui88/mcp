@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { QwenProvider } from "../../adapters/model-providers/src/qwen.js";
 import {
   OpenBaoTransitAdapter,
@@ -39,6 +39,7 @@ function safeError(error: unknown): string {
   const status = /HTTP (\d{3})/.exec(message)?.[1];
   if (status) return `HTTP_${status}`;
   if (/AccessDenied/i.test(message)) return "ACCESS_DENIED";
+  if (/EXPIRED_SIGNATURE_NOT_REJECTED/.test(message)) return "EXPIRED_SIGNATURE_ACCEPTED";
   if (/NoSuchBucket/i.test(message)) return "BUCKET_NOT_FOUND";
   if (/InvalidAccessKeyId/i.test(message)) return "INVALID_ACCESS_KEY_ID";
   if (/SignatureDoesNotMatch/i.test(message)) return "SIGNATURE_MISMATCH";
@@ -63,6 +64,14 @@ async function runCase(provider: string, name: string, action: () => Promise<voi
 
 function skip(provider: string, name: string, reason: string): void {
   results.push({ provider, case: name, status: "SKIP", durationMs: 0, detail: reason });
+}
+
+function isOssAccessDenied(error: unknown): boolean {
+  if (error && typeof error === "object") {
+    const value = error as { status?: unknown; statusCode?: unknown; code?: unknown };
+    if (value.status === 403 || value.statusCode === 403 || value.code === "AccessDenied") return true;
+  }
+  return error instanceof Error && /AccessDenied|HTTP 403/i.test(error.message);
 }
 
 async function testOpenBao(): Promise<void> {
@@ -120,6 +129,67 @@ async function testOpenBao(): Promise<void> {
   } else {
     skip("openbao", "restricted-token-denied", "OPENBAO_DENIED_TEST_TOKEN_NOT_SET");
   }
+
+  const rotationKey = process.env.OPENBAO_ROTATION_TEST_KEY?.trim();
+  const rotationAppToken = process.env.OPENBAO_ROTATION_TEST_APP_TOKEN?.trim();
+  const rotationOperatorToken = process.env.OPENBAO_ROTATION_TEST_OPERATOR_TOKEN?.trim();
+  if (rotationKey && rotationAppToken && rotationOperatorToken) {
+    await runCase("openbao", "key-rotation-old-decrypt-rewrap-new-version", async () => {
+      assert.notEqual(
+        rotationKey,
+        process.env.OPENBAO_TRANSIT_KEY?.trim(),
+        "Rotation tests must use a dedicated key, never the application credential key"
+      );
+      const config = parseOpenBaoTransitConfig({
+        ...process.env,
+        OPENBAO_TOKEN: rotationAppToken,
+        OPENBAO_TRANSIT_KEY: rotationKey
+      }, process.env.NODE_ENV ?? "development");
+      const adapter = new OpenBaoTransitAdapter(config);
+      const operatorToken = rotationOperatorToken;
+      assert.notEqual(operatorToken, rotationAppToken);
+      const context: CredentialKeyContext = {
+        tenantId: randomUUID(),
+        connectionId: randomUUID(),
+        credentialId: randomUUID(),
+        credentialScope: "tenant_shared",
+        ownerUserId: null
+      };
+      const dek = randomBytes(32);
+      let oldDek: Buffer | undefined;
+      let oldDekAfterRotation: Buffer | undefined;
+      let newDek: Buffer | undefined;
+      try {
+        const before = await adapter.getKeyInfo();
+        const wrappedBefore = await adapter.wrapKey(dek, context);
+        assert.equal(wrappedBefore.keyVersion, `v${before.latestVersion}`);
+        oldDek = await adapter.unwrapKey(wrappedBefore, context);
+        assert.deepEqual(oldDek, dek);
+
+        const after = await adapter.rotateKey(operatorToken);
+        assert.ok(after.latestVersion > before.latestVersion, "OpenBao key version did not advance");
+
+        oldDekAfterRotation = await adapter.unwrapKey(wrappedBefore, context);
+        assert.deepEqual(oldDekAfterRotation, dek, "Ciphertext from the previous key version must remain decryptable");
+
+        const rewrapped = await adapter.rewrapKey(wrappedBefore, context);
+        assert.equal(rewrapped.keyVersion, `v${after.latestVersion}`);
+        newDek = await adapter.unwrapKey(rewrapped, context);
+        assert.deepEqual(newDek, dek, "Rewrapped DEK must decrypt to the original bytes");
+      } finally {
+        dek.fill(0);
+        oldDek?.fill(0);
+        oldDekAfterRotation?.fill(0);
+        newDek?.fill(0);
+      }
+    });
+  } else {
+    skip(
+      "openbao",
+      "key-rotation-old-decrypt-rewrap-new-version",
+      "SET_OPENBAO_ROTATION_TEST_KEY_APP_TOKEN_AND_OPERATOR_TOKEN"
+    );
+  }
 }
 
 async function testQwen(): Promise<void> {
@@ -165,6 +235,54 @@ async function testQwen(): Promise<void> {
     });
   } else {
     skip("qwen", "invalid-api-key-rejected", "SET_QWEN_INVALID_KEY_TEST_1_TO_ENABLE");
+  }
+
+  if (process.env.QWEN_INVALID_MODEL_TEST === "1") {
+    await runCase("qwen", "invalid-model-rejected", async () => {
+      const provider = new QwenProvider({
+        apiKey,
+        baseUrl,
+        model: `ext02-invalid-model-${randomUUID()}`,
+        timeoutMs: 15000
+      });
+      await assert.rejects(
+        provider.generate({ messages: [{ role: "user", content: "test" }], tools: [] }),
+        (error: unknown) => error instanceof Error && /HTTP (400|404|422)/.test(error.message)
+      );
+    });
+  } else {
+    skip("qwen", "invalid-model-rejected", "SET_QWEN_INVALID_MODEL_TEST_1_TO_ENABLE");
+  }
+
+  if (process.env.QWEN_INVALID_ENDPOINT_TEST === "1") {
+    await runCase("qwen", "invalid-endpoint-rejected", async () => {
+      const invalidBase = new URL(baseUrl);
+      invalidBase.pathname = `${invalidBase.pathname.replace(/\\/$/, "")}/__ext02_invalid_endpoint__`;
+      const provider = new QwenProvider({
+        apiKey,
+        baseUrl: invalidBase.toString(),
+        model,
+        timeoutMs: 15000
+      });
+      await assert.rejects(
+        provider.generate({ messages: [{ role: "user", content: "test" }], tools: [] }),
+        (error: unknown) => error instanceof Error && /HTTP (400|404|405)/.test(error.message)
+      );
+    });
+  } else {
+    skip("qwen", "invalid-endpoint-rejected", "SET_QWEN_INVALID_ENDPOINT_TEST_1_TO_ENABLE");
+  }
+
+  if (process.env.QWEN_TIMEOUT_TEST === "1") {
+    await runCase("qwen", "request-timeout", async () => {
+      const provider = new QwenProvider({ apiKey, baseUrl, model, timeoutMs: 1 });
+      await assert.rejects(
+        provider.generate({ messages: [{ role: "user", content: "test" }], tools: [] }),
+        (error: unknown) => error instanceof Error && /timeout|abort/i.test(`${error.name} ${error.message}`)
+      );
+    });
+  } else {
+    skip("qwen", "request-timeout", "SET_QWEN_TIMEOUT_TEST_1_TO_ENABLE");
   }
 }
 
@@ -266,6 +384,35 @@ async function testOss(): Promise<void> {
         });
       } else {
         skip("oss", "presign-download", "PRESIGN_CREATE_FAILED");
+      }
+
+      await stage("presign-expired-rejected", async () => {
+        const expiredUrl = await storage.signedDownloadUrl(key, 1);
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        const response = await fetch(expiredUrl, {
+          method: "GET",
+          redirect: "error",
+          signal: AbortSignal.timeout(10000)
+        });
+        await response.body?.cancel();
+        if (response.status !== 403) {
+          throw new Error("EXPIRED_SIGNATURE_NOT_REJECTED");
+        }
+      });
+
+      const deniedAccessKeyId = process.env.STORAGE_DENIED_ACCESS_KEY_ID?.trim();
+      const deniedAccessKeySecret = process.env.STORAGE_DENIED_ACCESS_KEY_SECRET?.trim();
+      if (deniedAccessKeyId && deniedAccessKeySecret) {
+        await stage("restricted-ram-read-denied", async () => {
+          const deniedClient = createOssClient({
+            ...config,
+            accessKeyId: deniedAccessKeyId,
+            accessKeySecret: deniedAccessKeySecret
+          });
+          await assert.rejects(deniedClient.head(key), isOssAccessDenied);
+        });
+      } else {
+        skip("oss", "restricted-ram-read-denied", "STORAGE_DENIED_ACCESS_KEY_ID_AND_SECRET_NOT_SET");
       }
 
     }
