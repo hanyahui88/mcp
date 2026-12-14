@@ -146,13 +146,12 @@ function validateExecutionConfig(value: unknown): Record<string, unknown> {
         (value.agencyName !== undefined && (typeof value.agencyName !== "string" || value.agencyName.length > 160)) ||
         (value.fileField !== undefined && (typeof value.fileField !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(value.fileField))) ||
         (value.typeField !== undefined && (typeof value.typeField !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(value.typeField))) ||
-        (value.fileField !== undefined && value.typeField !== undefined &&
-          value.fileField.toLowerCase() === value.typeField.toLowerCase()) ||
-        ["userId", "agencyId", "agencyName"].some((reserved) =>
-          [value.fileField, value.typeField].some((field) =>
-            typeof field === "string" && field.toLowerCase() === reserved.toLowerCase())) ||
+        String(value.fileField ?? "file").toLowerCase() === String(value.typeField ?? "type").toLowerCase() ||
+        ["userid", "agencyid", "agencyname"].some((reserved) =>
+          [value.fileField ?? "file", value.typeField ?? "type"].some((field) =>
+            typeof field === "string" && field.toLowerCase() === reserved)) ||
         value.contentType !== undefined || value.maxResponseBytes !== undefined || value.connectionId !== undefined ||
-        (value.timeoutMs !== undefined && Number(value.timeoutMs) < 250)) {
+        (value.timeoutMs !== undefined && (Number(value.timeoutMs) < 250 || Number(value.timeoutMs) > 60_000))) {
       throw new ToolRegistryValidationError("TOOL_EXECUTION_CONFIG_INVALID_TRADEMARK_ADAPTER");
     }
   } else if (["agencyId", "upstreamUserId", "agencyName", "fileField", "typeField"].some((key) => key in value)) {
