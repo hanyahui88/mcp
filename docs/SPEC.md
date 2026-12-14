@@ -1824,22 +1824,13 @@ SaaS API 必须随 Next.js 应用统一启动。
 - 系统设置。
 - 监控指标。
 
-## PR #16：商标 Adapter 迁移
+## 商标 Adapter 迁移要求
 
-标题：
+SaaS 商标业务应保留现有商标仓库能力，并接入统一 Adapter、Business Connection、凭证解析、ToolExecutionService、审计和错误处理边界。业务系统继续负责最终业务角色与数据权限；平台不得把 SaaS 租户角色映射为商标仓库授权，也不得让模型提供上游身份、Base URL 或认证凭证。
 
-`refactor(trademark): migrate existing trademark service to standard Adapter`
+商标导入的具体输入、文件读取、凭证范围、高风险确认、Connector 限制和幂等语义，以 `docs/TECHNICAL-DESIGN.md` 第 25 节及 [ADR-017](./ADR/ADR-017-trademark-adapter.md) 为准。独立本地模式继续兼容既有 `import_trademark_excel` 流程。
 
-范围：
-
-- 现有商标业务迁移。
-- BusinessConnection。
-- 统一凭证注入。
-- ToolExecutionEngine。
-- 统一审计。
-- 全链路回归测试。
-
-上述 PR 是计划，不代表已实现或已合并。
+**实现与验收状态：** 本要求已由 EXT-01 / PR #63 合并实现。代码验收已完成；真实商标仓库凭证、租户级上游身份映射及上游是否遵守 `Idempotency-Key`，仍需真实业务环境联调。当前测试证据和未完成项以 `docs/DEVELOPMENT-PLAN.md` 的 EXT-01 条目为准。
 
 每个 PR 必须独立验收，不能为了完成后续任务而跳过前置安全能力。
 
