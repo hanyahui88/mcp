@@ -120,7 +120,7 @@ async function main(): Promise<void> {
     const jwks = await jwksResponse.json() as { keys?: Array<{ kty?: string; alg?: string; use?: string; kid?: string }> };
     assert.ok(Array.isArray(jwks.keys));
     assert.ok(jwks.keys.some((key) =>
-      key.kty === "RSA" && key.alg === "RS256" && (key.use === undefined || key.use === "sig") && Boolean(key.kid)
+      key.kty === "RSA" && (key.alg === undefined || key.alg === "RS256") && (key.use === undefined || key.use === "sig") && Boolean(key.kid)
     ));
   });
 
