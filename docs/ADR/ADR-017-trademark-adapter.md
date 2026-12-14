@@ -16,7 +16,7 @@
 
 1. 保留 `apps/mcp-server/src/warehouse-client.ts`、本地 FileStorage 和 `import_trademark_excel` 作为独立本地兼容模式，不将其接入 SaaS。
 2. 新建 `adapters/trademark`，通过 `@mcp/core` 的 Connector Port 发起商标仓库 Multipart 请求；Base URL 来自 Business Connection，认证 Header 只能来自 Credential Resolver。
-3. SaaS 通过 Tool Registry 发布 `trademark.import_excel`。执行配置必须显式声明 `adapter: trademark_import`，且绑定租户 Business Connection。该工具为高风险写操作，必须使用服务端一次性确认记录。Adapter 会发送由租户、Connection、路径、fileId 和 importType 派生的确定性 `Idempotency-Key`；在真实仓库确认会遵守该 Header 前，Tool 仍保持 `idempotencyPolicy.enabled: false`，不向 MCP 客户端宣称可安全重试。
+3. SaaS 通过 Tool Registry 发布 `trademark.import_excel`。执行配置必须显式声明 `adapter: trademark_import`，且绑定租户 Business Connection。该工具为高风险写操作，必须使用服务端一次性确认记录。Adapter 会发送由租户、Connection、不可变 Tool Version、路径、fileId 和 importType 派生的确定性 `Idempotency-Key`；在真实仓库确认会遵守该 Header 前，Tool 仍保持 `idempotencyPolicy.enabled: false`，不向 MCP 客户端宣称可安全重试。
 4. `fileId` 和 `importType` 是唯一模型输入。商标仓库 `agencyId`、`upstreamUserId`、请求路径和 multipart 字段名均来自已发布 Tool Version 的可信配置，不允许模型覆盖。
 5. SaaS 文件通过 Web FileService 的内部执行入口读取：重新校验当前租户成员状态、文件所有权、文件状态、Provider、大小和 SHA-256，然后由 ObjectStorage Port 读取对象。文件正文只在 Web 服务端和商标 Adapter 的调用生命周期内存在，不通过签名 URL 回流、不放入 MCP 参数/模型上下文/审计日志。
 6. 商标 Adapter 使用受限 Multipart 编码，经专用 SecureHttpConnector 调用上游；写请求不自动重试或跟随重定向。请求大小上限 10 MiB，单文件限制 9,000,000 字节；专用 Connector 限制并发 2、队列 10、每租户 10 次/分钟，超时上限 60 秒。
