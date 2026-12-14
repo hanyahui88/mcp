@@ -166,3 +166,15 @@ SaaS 模式的商标业务能力由 Web Tool Registry 和 ToolExecutionService �
 - Ant Design 的消息提示必须通过 `App.useApp()` 获取上下文实例；禁止使用静态 `message.success/error`，避免静态函数无法读取 ConfigProvider 动态主题。
 - Spin 加载提示使用 `description`；Space 纵向布局使用 `orientation="vertical"`；Alert 标题使用 `title`，不再使用已弃用属性。
 - Dashboard 侧栏在响应式断点收起时必须保留可访问的折叠/展开触发器；不能仅设置 `collapsedWidth={0}` 而隐藏导航入口。
+
+
+## SaaS Tool Registry 管理端（FE-04）
+
+- `/tools` 展示当前租户自有 Tool Draft/Published/Disabled/Deprecated，以及当前租户可发现的公共工具；公共工具只提供查看和受控测试，不显示租户级发布、禁用或回滚操作。
+- 新建和编辑 Draft 使用 `POST /api/v1/tools`、`GET /api/v1/tools/{toolId}` 与 `PATCH /api/v1/tools/{toolId}`。每次 Draft 修订追加不可变 Tool Version；已发布/禁用工具不能通过 Draft 编辑接口修改。
+- 参数 JSON Schema、执行配置、响应映射、确认策略和幂等策略必须通过 Tool Registry 服务端白名单校验。执行配置不接受 Base URL、Authorization、Cookie、Token 或其他凭证字段；Base URL 和受保护 Header 始终由服务端业务连接及凭证解析器提供。
+- 发布通过 `POST /api/v1/tools/{toolId}/publish` 明确指定版本；界面在确认前展示版本、风险等级、确认策略和发布影响。禁用通过 `POST /api/v1/tools/{toolId}/disable` 撤销当前发布记录。
+- 版本列表来自 `GET /api/v1/tools/{toolId}`。回滚通过 `POST /api/v1/tools/{toolId}/rollback` 重新发布选定历史快照，不改写既有版本记录。
+- 受控测试通过 `POST /api/v1/tools/{toolId}/test`，当前 API 仅允许测试已发布工具；测试请求只包含业务参数，服务端仍通过 ToolExecutionService 重新执行授权和参数校验。
+- OpenAPI 导入成功后，通过 `GET /api/v1/openapi/imports/{importId}/candidates` 获取候选；管理端支持关键词筛选、支持状态筛选、批量选择可支持操作，并通过 `POST /api/v1/openapi/imports/{importId}/selection` 保存所选 operationId。随后调用 `POST /api/v1/openapi/imports/{importId}/drafts` 生成/复用 Draft。
+- OpenAPI 候选只允许选择本次导入产生的 operationId；不支持的操作不可勾选。导入和 Draft 生成不会自动发布，必须在工具列表中单独审核并发布。
