@@ -14,6 +14,7 @@ interface ToolRow {
   description: string;
   riskLevel: "low" | "medium" | "high";
   status: "draft" | "published" | "disabled" | "deprecated";
+  managed: boolean;
   connectionId: string | null;
 }
 interface ToolVersion {
@@ -66,7 +67,10 @@ export function ToolsView() {
     try {
       const data = await apiGet<{ tenantTools: ToolRow[]; discoverableTools: ToolRow[] }>("/api/v1/tools");
       const merged = new Map<string, ToolRow>();
-      for (const row of [...(data.tenantTools ?? []), ...(data.discoverableTools ?? [])]) merged.set(row.id, row);
+      for (const row of data.tenantTools ?? []) merged.set(row.id, { ...row, managed: true });
+      for (const row of data.discoverableTools ?? []) {
+        if (!merged.has(row.id)) merged.set(row.id, { ...row, managed: false });
+      }
       setRows([...merged.values()]);
       setError(null);
     } catch (cause) { setError(errorMessage(cause, "工具加载失败")); }
@@ -200,9 +204,9 @@ export function ToolsView() {
     { title: "状态", dataIndex: "status", render: (value: string) =>
       <Tag color={value === "published" ? "green" : value === "disabled" ? "red" : "default"}>{value}</Tag> },
     { title: "操作", render: (_, row) => <Space wrap>
-      {row.status === "draft" ? <Button size="small" onClick={() => void openEditor(row)}>编辑</Button> : null}
-      {row.status === "draft" || row.status === "disabled" ? <Button size="small" type="primary" onClick={() => publish(row)}>发布</Button> : null}
-      {row.status === "published" ? <Button size="small" danger onClick={() => disable(row)}>禁用</Button> : null}
+      {row.managed && row.status === "draft" ? <Button size="small" onClick={() => void openEditor(row)}>编辑</Button> : null}
+      {row.managed && (row.status === "draft" || row.status === "disabled") ? <Button size="small" type="primary" onClick={() => publish(row)}>发布</Button> : null}
+      {row.managed && row.status === "published" ? <Button size="small" danger onClick={() => disable(row)}>禁用</Button> : null}
       {row.status === "published" ? <Button size="small" onClick={() => { setTesting(row); setTestArguments("{}"); }}>测试</Button> : null}
       <Button size="small" onClick={() => void loadHistory(row)}>版本</Button>
     </Space> }
@@ -259,7 +263,7 @@ export function ToolsView() {
           { title: "版本", dataIndex: "version", render: (value: number) => `v${value}` },
           { title: "创建时间", dataIndex: "createdAt", render: (value?: string) => value ? new Date(value).toLocaleString() : "—" },
           { title: "参数 Schema", render: (_, row) => <Typography.Text code>{JSON.stringify(row.inputSchema).slice(0, 90)}</Typography.Text> },
-          { title: "操作", render: (_, row) => <Button size="small" type="primary" onClick={() => void rollback(row)}>回滚并发布</Button> }
+          { title: "操作", render: (_, row) => historyTarget?.managed ? <Button size="small" type="primary" onClick={() => void rollback(row)}>回滚并发布</Button> : <Typography.Text type="secondary">公共工具由平台维护</Typography.Text> }
         ]} />
     </Modal>
     <Modal title={testing ? `测试工具 · ${testing.namespace}.${testing.externalName}` : "测试工具"}
