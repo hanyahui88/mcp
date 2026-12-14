@@ -42,7 +42,7 @@ const input = {
     pathTemplate: "/warehouse/warehouse/batchImport",
     contentType: "application/json",
     confirmationRequired: true,
-    idempotencyEnabled: true,
+    idempotencyEnabled: false,
     responseMapping: { bodyFormat: "auto", path: null, sensitiveFields: [] }
   },
   connection: {
@@ -57,7 +57,6 @@ const input = {
     fileId: "44444444-4444-4444-8444-444444444444",
     importType: "中圆商标"
   },
-  idempotencyKey: "ext01-idempotency-key",
   auth: { headers: { token: "must-not-be-returned" } },
   credentialMetadata: { credentialId: "77777777-7777-4777-8777-777777777777", scope: "tenant_shared" }
 } as unknown as RestToolExecutionInput;
@@ -88,7 +87,7 @@ function validTrademarkDefinition() {
     },
     responseMapping: null,
     confirmationPolicy: { required: true },
-    idempotencyPolicy: { enabled: true }
+    idempotencyPolicy: { enabled: false }
   };
 }
 
@@ -141,10 +140,10 @@ test("execution plan preserves the trusted trademark adapter configuration", () 
   assert.equal(plan.trademark?.upstreamUserId, "warehouse-user");
   assert.equal(plan.pathTemplate, "/warehouse/warehouse/batchImport");
   assert.equal(plan.confirmationRequired, true);
-  assert.equal(plan.idempotencyEnabled, true);
+  assert.equal(plan.idempotencyEnabled, false);
 });
 
-test("registry requires a connection, high risk, one-time confirmation and idempotency policy", () => {
+test("registry requires a connection, high risk and one-time confirmation", () => {
   const noConnection = { ...validTrademarkDefinition(), connectionId: null };
   assert.throws(() => validateToolDefinition(noConnection),
     (error: unknown) => error instanceof ToolRegistryValidationError &&
@@ -162,9 +161,9 @@ test("registry requires a connection, high risk, one-time confirmation and idemp
     (error: unknown) => error instanceof ToolRegistryValidationError &&
       error.code === "TOOL_TRADEMARK_POLICY_INVALID");
 
-  const noIdempotency = validTrademarkDefinition();
-  noIdempotency.idempotencyPolicy = { enabled: false };
-  assert.throws(() => validateToolDefinition(noIdempotency),
+  const idempotent = validTrademarkDefinition();
+  idempotent.idempotencyPolicy = { enabled: true };
+  assert.throws(() => validateToolDefinition(idempotent),
     (error: unknown) => error instanceof ToolRegistryValidationError &&
       error.code === "TOOL_TRADEMARK_POLICY_INVALID");
 });
