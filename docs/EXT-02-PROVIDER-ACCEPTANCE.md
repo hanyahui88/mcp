@@ -87,10 +87,10 @@
 | Auth0 | 其他目标客户端兼容性 | 待验证 | 每个客户端独立记录版本和证据 |
 | OpenBao | 本地服务健康、未封印、Key metadata | 通过（Smoke） | `ext02-20261214115223-ba1226bd`：`transit-health-key-wrap-unwrap-aad` PASS，147ms；此结果仅覆盖脚本实际执行的本地 Transit 正向检查 |
 | OpenBao | App Token encrypt/decrypt/rewrap | 部分通过 | 本次 Transit 正向加解密/AAD 用例 PASS；独立 rewrap 与轮换后旧密文解密仍待验证 |
-| OpenBao | 错误权限被拒绝 | 待验证（本次 SKIP） | `OPENBAO_DENIED_TEST_TOKEN_NOT_SET`；需配置独立受限测试 Token 后重测 |
+| OpenBao | 错误权限被拒绝 | 通过（Smoke） | `ext02-20261214122325-03f31e69`：`restricted-token-denied` PASS，2ms；独立受限 Token 的拒绝路径已验证 |
 | OpenBao | 轮换后旧密文仍可解密、rewrap 到新版本 | 待验证 | 仅在测试 Key 上执行；operator Token 单独注入 |
 | Qwen | 正常 Chat Completion | 通过（Smoke） | `ext02-20261214115223-ba1226bd`：`chat-completion` PASS，802ms；仅证明当前 Adapter 真实请求成功 |
-| Qwen | 无效 Key / 错误 Model / 错误 endpoint | 待验证（无效 Key 本次 SKIP） | `SET_QWEN_INVALID_KEY_TEST_1_TO_ENABLE`；错误 Model/endpoint 也未在本次 Smoke 覆盖 |
+| Qwen | 无效 Key / 错误 Model / 错误 endpoint | 部分通过 | `ext02-20261214122325-03f31e69`：`invalid-api-key-rejected` PASS，89ms；错误 Model/endpoint 仍待验证 |
 | Qwen | 超时、限流/配额响应 | 待验证 | 超时可使用短 timeout；不得主动耗尽配额 |
 | OSS | 上传、Head、下载及 SHA-256 一致 | 通过 | `ext02-20261214115223-ba1226bd`：Put 245ms、Head 49ms、Get/SHA-256 49ms，均 PASS |
 | OSS | 签名 URL 下载与过期拒绝 | 部分通过 | V4 签名创建 45ms、签名下载 226ms，均 PASS；本次未执行过期 URL 拒绝测试，仍待验证 |
@@ -100,6 +100,8 @@
 
 
 ## 4. 本次真实 Smoke 证据
+
+本节按执行批次保留证据；较早批次不因后续重测而删除，最新结果见 4.4。
 
 ### 4.1 执行摘要
 
@@ -136,6 +138,34 @@
 - Qwen 正常 Chat Completion 已通过；无效 Key 用例因未启用而 SKIP；错误 Model/endpoint、超时和限流/配额仍待验证。
 - Auth0 不在本次 Smoke 脚本覆盖范围内，仍按 AUTH-01 与 Runbook 单独验收。
 - 终端提示 `.env.local not found. Continuing without it.`，但本次已执行的 Provider 请求结果如上；该提示本身不计作测试失败，也不作为配置完整性的证明。
+
+### 4.4 第二次真实 Smoke（最新）
+
+| 字段 | 内容 |
+|---|---|
+| Run ID | `ext02-20261214122325-03f31e69` |
+| Execution date | 2026-12-14（终端输出未提供时区时间） |
+| Command | `bun run ext02:smoke` |
+| Result | **11 PASS / 0 FAIL / 0 SKIP** |
+| Evidence source | 用户提供的部署环境终端 Smoke 输出；未将 Mock/CI 结果计入本次真实联调 |
+| Environment note | 终端提示 `.env.local not found. Continuing without it.`；该提示不影响本次 11 项实际结果，也不证明环境变量文件存在 |
+| Cleanup | OSS `delete` 与 `delete-verify-head` 均 PASS；脚本验证本 Run ID 测试对象删除后不存在 |
+
+| Provider | Case | Result | Duration |
+|---|---|---|---|
+| OpenBao | `transit-health-key-wrap-unwrap-aad` | PASS | 96ms |
+| OpenBao | `restricted-token-denied` | PASS | 2ms |
+| Qwen | `chat-completion` | PASS | 1185ms |
+| Qwen | `invalid-api-key-rejected` | PASS | 89ms |
+| OSS | `put` | PASS | 269ms |
+| OSS | `head` | PASS | 50ms |
+| OSS | `get-checksum` | PASS | 55ms |
+| OSS | `presign-create` | PASS | 26ms |
+| OSS | `presign-download` | PASS | 234ms |
+| OSS | `delete` | PASS | 55ms |
+| OSS | `delete-verify-head` | PASS | 52ms |
+
+本批次确认 OpenBao 受限 Token 权限拒绝和 Qwen 无效 API Key 拒绝两项负向用例通过；此前对应的 SKIP 已由本次真实执行覆盖。OSS 完整对象生命周期和签名下载再次通过。签名 URL 过期拒绝、OSS 受限 RAM 权限、错误 Bucket/Region/Endpoint、OpenBao 独立 rewrap/Key rotation、Qwen 错误 Model/endpoint/超时/限流，以及 Auth0 仍未完成。
 
 ## 5. 完成标准
 
