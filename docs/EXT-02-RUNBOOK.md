@@ -16,11 +16,13 @@
 
 SaaS Storage Factory 读取以下环境变量，而不是用户 YAML 中的 OSS_*：
 
+OSS Node.js SDK 使用 Signature V4。`STORAGE_REGION` 应填写 OSS 专用地域 ID（例如 `oss-cn-guangzhou`）；代码为兼容历史 `cn-guangzhou` 配置，会在创建 SDK Client 时自动补齐 `oss-` 前缀。
+
 | 环境变量 | 测试值 |
 |---|---|
 | STORAGE_PROVIDER | oss |
 | STORAGE_BUCKET | zy-file2026 |
-| STORAGE_REGION | cn-guangzhou |
+| STORAGE_REGION | oss-cn-guangzhou |
 | STORAGE_ENDPOINT | oss-cn-guangzhou.aliyuncs.com |
 | STORAGE_ACCESS_KEY_ID | Secret Manager 注入 |
 | STORAGE_ACCESS_KEY_SECRET | Secret Manager 注入 |
