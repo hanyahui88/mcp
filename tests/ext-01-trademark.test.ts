@@ -57,7 +57,8 @@ const input = {
     fileId: "44444444-4444-4444-8444-444444444444",
     importType: "中圆商标"
   },
-  auth: { headers: { token: "must-not-be-returned" } }
+  auth: { headers: { token: "must-not-be-returned" } },
+  credentialMetadata: { credentialId: "77777777-7777-4777-8777-777777777777", scope: "tenant_shared" }
 } as unknown as RestToolExecutionInput;
 
 function validTrademarkDefinition() {
@@ -199,6 +200,26 @@ test("SaaS engine reads the tenant file and injects only trusted connection and 
   assert.equal(result.isError, false);
   assert.match(String(result.output), /"success":true/);
   assert.doesNotMatch(String(result.output), /must-not-be-returned/);
+});
+
+test("SaaS engine rejects personal credentials until per-user warehouse identity mapping exists", async () => {
+  let reads = 0;
+  const files = {
+    readForContext: async () => { reads += 1; throw new Error("must not read"); }
+  } as unknown as FileService;
+  const adapter = { importExcel: async () => ({ status: 200, body: "" }) } as unknown as TrademarkImportAdapter;
+  const engine = new TrademarkToolExecutionEngine(
+    { execute: async () => ({ output: "rest", isError: false }) },
+    adapter,
+    async () => files
+  );
+  await assert.rejects(() => engine.execute({
+    ...input,
+    credentialMetadata: { credentialId: "77777777-7777-4777-8777-777777777777", scope: "personal" }
+  }),
+  (error: unknown) => error instanceof ToolExecutionServiceError &&
+    error.code === "TRADEMARK_CREDENTIAL_SCOPE_UNSUPPORTED");
+  assert.equal(reads, 0);
 });
 
 test("SaaS engine fails closed before file access when no resolved credential exists", async () => {
