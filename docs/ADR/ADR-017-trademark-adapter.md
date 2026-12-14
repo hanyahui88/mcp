@@ -34,7 +34,7 @@
 - 可选 `agencyName`、`fileField`、`typeField`
 - 可选 `timeoutMs`
 
-Tool 输入 Schema 仅声明 `fileId`（UUID）与 `importType`（1–100 字符）。`agencyId` 和 `upstreamUserId` 当前是租户级静态外部身份映射，不实现 SaaS Member 到商标仓库用户的自动映射；Credential 必须使用 `tenant_shared` scope 并与该外部用户身份匹配；当前若解析到 `personal` scope，Adapter 会 fail-closed。若上游要求逐成员授权，需另行设计可信身份映射后再启用，不得用平台 Member ID 或角色猜测上游身份。不得在 Tool 配置、Skill 或参数中保存 Token、Cookie、Authorization 或 API Key。
+Tool 输入 Schema 仅声明 `fileId`（UUID）与 `importType`（1–100 字符）。`agencyId` 和 `upstreamUserId` 当前是租户级静态外部身份映射，不实现 SaaS Member 到商标仓库用户的自动映射；Connection 必须使用 `fallbackPolicy: user_then_tenant_shared`，Credential 必须使用 `tenant_shared` scope 并与该外部用户身份匹配；当前若解析到 `personal` scope，Adapter 会 fail-closed。若上游要求逐成员授权，需另行设计可信身份映射后再启用，不得用平台 Member ID 或角色猜测上游身份。不得在 Tool 配置、Skill 或参数中保存 Token、Cookie、Authorization 或 API Key。
 
 Connection 使用 `custom` 认证时，凭证内容可为 `{"token":"..." }`；`token` 仅作为 Credential Resolver 生成的可信认证 Header，Connector 仍执行 URL/DNS/SSRF、Header、请求大小、超时、限流和并发校验。
 
