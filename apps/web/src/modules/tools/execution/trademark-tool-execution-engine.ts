@@ -1,4 +1,5 @@
 import { DomainError } from "@mcp/core";
+import { getPropagationHeaders } from "@mcp/observability";
 import { ToolExecutionServiceError } from "./tool-execution-errors";
 import { sanitizeToolOutput } from "./result-sanitizer";
 import type { RestToolExecutionInput, ToolExecutionEngine } from "./execution-types";
@@ -107,6 +108,7 @@ export class TrademarkToolExecutionEngine implements ToolExecutionEngine {
         ...(config.typeField ? { typeField: config.typeField } : {}),
         timeoutMs: Math.min(input.plan.timeoutMs ?? input.connection.timeoutMs, input.connection.timeoutMs, 60_000),
         maxRequestBytes: 10_485_760,
+        propagationHeaders: getPropagationHeaders(),
         auth: input.auth
       });
       return {
