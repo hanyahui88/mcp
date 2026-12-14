@@ -46,14 +46,21 @@ function hasControlCharacters(value: string): boolean {
   return false;
 }
 
+function hasControlCharacter(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
 function safeFileName(value: string): string {
   if (!value || value.length > 255 || value.includes("/") || value.includes("\\") ||
-      hasControlCharacters(value) || value.includes('"') || value === "." || value === "..") {
+      hasControlCharacter(value) || value.includes('"') || value === "." || value === "..") {
     throw new TrademarkAdapterError("INVALID_INPUT");
   }
   return value;
 }
-
 function mimeType(fileName: string): string {
   const lower = fileName.toLowerCase();
   if (lower.endsWith(".zip")) return "application/zip";
