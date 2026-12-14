@@ -8,7 +8,12 @@ export const runtime = "nodejs";
 export async function GET(request: NextRequest) {
   return withTenantApi(request, async ({ session, tenantId, requestId }) =>
     withToolRegistryRuntime(async ({ registry }) =>
-      apiOk({ items: await registry.discover(session, tenantId, requestId) }, requestId)));
+      apiOk(await registry.listTenantTools(session, tenantId, requestId).then(({ tenantTools, discoverableTools }) => {
+        const items = new Map<string, (typeof tenantTools)[number] | (typeof discoverableTools)[number]>();
+        for (const tool of tenantTools) items.set(tool.id, tool);
+        for (const tool of discoverableTools) if (!items.has(tool.id)) items.set(tool.id, tool);
+        return { items: [...items.values()] };
+      }), requestId)));
 }
 
 export async function POST(request: NextRequest) {
