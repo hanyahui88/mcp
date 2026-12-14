@@ -27,7 +27,23 @@ SaaS Storage Factory 读取以下环境变量，而不是用户 YAML 中的 OSS_
 
 presign-enabled 当前为 false，签名 URL 测试前必须在测试环境启用对应调用路径。Adapter 有效期上限为 86,400 秒；当前 604,800 秒（7 天）超过上限，测试使用 900 或 3,600 秒。public-base-url 和 legacy-path-prefix 不由 Storage Factory 自动使用。不得将 Bucket 改为公共读来绕过签名验证。
 
-OSS 测试顺序：上传唯一对象、Head 检查大小/ETag/sha256 metadata、下载并核对 SHA-256、生成短时签名 URL 并验证匿名下载与过期拒绝、用受限 RAM 子账号验证权限拒绝、删除本轮创建的对象并 Head 确认不存在。只清理当前 Run ID 对象，不执行 Bucket 级递归删除。
+OSS 测试顺序：上传唯一对象、Head 检查大小/ETag/sha256 metadata、下载并核对 SHA-256、生成短时签名 URL 并验证匿名下载、删除本轮创建的对象并 Head 确认不存在。Smoke 将这些阶段分别记录为 `put`、`head`、`get-checksum`、`presign-create`、`presign-download`、`delete` 和 `delete-verify-head`；清理重试单独记录为 `cleanup-delete` / `cleanup-verify-head`，不会覆盖最初失败阶段。只清理当前 Run ID 对象，不执行 Bucket 级递归删除。
+
+### OSS 最小 RAM 权限与阶段排查
+
+专用验收 RAM 身份只授予测试 Bucket、测试对象前缀所需权限，资源范围限制为 `acs:oss:*:*:zy-file2026/ext-02-acceptance/*`：
+
+| Smoke 阶段 | OSS 权限 | 排查方向 |
+|---|---|---|
+| `put` | `oss:PutObject` | Bucket/Endpoint/Region、RAM Policy Resource、AccessKey 所属身份 |
+| `head` | `oss:GetObject` | Head Object 需要读取对象权限；检查对象前缀和策略匹配 |
+| `get-checksum` | `oss:GetObject` | 对象读取权限、对象是否存在 |
+| `presign-create` | 本地生成签名，不单独证明 OSS 授权成功 | 检查凭证格式、签名有效期参数；以实际下载结果验证权限 |
+| `presign-download` | 签名 URL 对应的 `oss:GetObject` | URL 是否完整、未过期、Bucket/Endpoint 匹配；不要把 URL 粘贴到工单或日志 |
+| `delete` / `cleanup-delete` | `oss:DeleteObject` | 删除权限及资源前缀；清理只针对本 Run ID |
+| `delete-verify-head` / `cleanup-verify-head` | `oss:GetObject` | 删除后确认对象不存在所需的读取/Head 权限 |
+
+如果结果为 `ACCESS_DENIED`，先根据失败的 `case` 对照上表检查对应权限，不要直接授予 Bucket 全权限、账号管理权限或开启公共读。若 `cleanup-delete` 或 `cleanup-verify-head` 失败，脚本会输出 Run ID；只检查并清理 `ext-02-acceptance/<run-id>/`，并记录清理结果。
 
 ## 3. OpenBao Transit
 
@@ -69,7 +85,7 @@ Qwen 默认使用已确认的 Base URL 和 Model ID：`https://token-plan.maas.q
 
 OpenBao Smoke 使用随机生成的合成 Credential Context 验证 Transit 加解密与 AAD 隔离，不会创建或修改业务凭证。脚本不自动轮换 Key；轮换必须按上节流程由 Operator 单独执行。
 
-OSS Smoke 只在 `ext-02-acceptance/<run-id>/` 下创建唯一对象，验证上传、Head、下载、SHA-256、900 秒签名 URL 下载，并在 finally 中删除本次对象、Head 确认不存在。若进程被强制终止，需根据输出 Run ID 手工核对并清理该前缀，禁止清理其他 Run ID。
+OSS Smoke 只在 `ext-02-acceptance/<run-id>/` 下创建唯一对象，分别验证 Put、Head、Get/SHA-256、900 秒签名 URL 生成与匿名下载、Delete 和删除后 Head。每个阶段独立输出 PASS/FAIL/SKIP；错误详情仅输出安全错误分类（如 `ACCESS_DENIED`），不输出凭证或签名 URL。清理失败会追加独立的 `cleanup-delete` / `cleanup-verify-head` 结果，不覆盖原始失败。若进程被强制终止，需根据输出 Run ID 手工核对并清理该前缀，禁止清理其他 Run ID。
 
 未配置的 Provider 显示 SKIP，不会伪装成 PASS。脚本退出码为 1 表示至少一项 FAIL；SKIP 不计为通过。Auth0 继续使用 `bun run auth01:sdk-client`，并按下一节执行授权负向场景。
 

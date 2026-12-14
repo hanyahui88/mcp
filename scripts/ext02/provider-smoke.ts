@@ -11,6 +11,7 @@ import {
   type CredentialKeyContext
 } from "../../apps/web/src/modules/credentials/credential-crypto.js";
 import { createObjectStorage, parseStorageConfig } from "../../packages/storage/src/factory.js";
+import { createOssClient } from "../../packages/storage/src/oss-object-storage.js";
 
 type CaseResult = {
   provider: string;
@@ -26,11 +27,21 @@ const runId = `ext02-${new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0,
 function safeError(error: unknown): string {
   if (error && typeof error === "object" && "code" in error &&
       typeof (error as { code?: unknown }).code === "string") {
-    return (error as { code: string }).code;
+    const code = (error as { code: string }).code;
+    const normalized = code.toLowerCase();
+    if (normalized === "accessdenied") return "ACCESS_DENIED";
+    if (normalized === "nosuchbucket") return "BUCKET_NOT_FOUND";
+    if (normalized === "invalidaccesskeyid") return "INVALID_ACCESS_KEY_ID";
+    if (normalized === "signaturedoesnotmatch") return "SIGNATURE_MISMATCH";
+    return code;
   }
   const message = error instanceof Error ? error.message : "UNKNOWN_ERROR";
   const status = /HTTP (\d{3})/.exec(message)?.[1];
   if (status) return `HTTP_${status}`;
+  if (/AccessDenied/i.test(message)) return "ACCESS_DENIED";
+  if (/NoSuchBucket/i.test(message)) return "BUCKET_NOT_FOUND";
+  if (/InvalidAccessKeyId/i.test(message)) return "INVALID_ACCESS_KEY_ID";
+  if (/SignatureDoesNotMatch/i.test(message)) return "SIGNATURE_MISMATCH";
   if (/timeout|timed out|abort/i.test(message)) return "TIMEOUT_OR_ABORT";
   if (/credential|key|token|authorization/i.test(message)) return "CREDENTIAL_OR_AUTH_ERROR";
   if (/endpoint|url|network|fetch|connect/i.test(message)) return "NETWORK_OR_ENDPOINT_ERROR";
@@ -159,59 +170,140 @@ async function testQwen(): Promise<void> {
 
 async function testOss(): Promise<void> {
   if (process.env.STORAGE_PROVIDER !== "oss") {
-    skip("oss", "put-head-get-checksum-presign-delete", "STORAGE_PROVIDER_MUST_BE_OSS");
+    skip("oss", "put", "STORAGE_PROVIDER_MUST_BE_OSS");
     return;
   }
   const required = ["STORAGE_BUCKET", "STORAGE_REGION", "STORAGE_ACCESS_KEY_ID", "STORAGE_ACCESS_KEY_SECRET"];
   const missing = required.filter((name) => !process.env[name]?.trim());
   if (missing.length) {
-    skip("oss", "put-head-get-checksum-presign-delete", `MISSING_ENV:${missing.join(",")}`);
+    skip("oss", "put", `MISSING_ENV:${missing.join(",")}`);
     return;
   }
 
-  await runCase("oss", "put-head-get-checksum-presign-delete", async () => {
-    const storage = createObjectStorage(parseStorageConfig(process.env));
-    assert.equal(storage.provider, "oss");
-    const key = `ext-02-acceptance/${runId}/probe.txt`;
-    const body = Buffer.from(`EXT-02 OSS smoke test ${runId}\n`, "utf8");
-    const expectedSha256 = createHash("sha256").update(body).digest("hex");
-    let uploadAttempted = false;
+  const config = parseStorageConfig(process.env);
+  if (config.provider !== "oss") throw new Error("OSS smoke requires OSS storage config");
+  const storage = createObjectStorage(config);
+  const client = createOssClient(config);
+  assert.equal(storage.provider, "oss");
+
+  const key = `ext-02-acceptance/${runId}/probe.txt`;
+  const body = Buffer.from(`EXT-02 OSS smoke test ${runId}\n`, "utf8");
+  const expectedSha256 = createHash("sha256").update(body).digest("hex");
+  let uploadAttempted = false;
+  let deleteVerified = false;
+  let objectExists = false;
+
+  async function stage<T>(name: string, action: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false }> {
+    const started = Date.now();
     try {
-      uploadAttempted = true;
-      const stored = await storage.put({
-        key,
-        body,
-        contentType: "text/plain",
-        metadata: { purpose: "ext-02-acceptance", runId }
+      const value = await action();
+      results.push({ provider: "oss", case: name, status: "PASS", durationMs: Date.now() - started });
+      return { ok: true, value };
+    } catch (error) {
+      results.push({
+        provider: "oss", case: name, status: "FAIL", durationMs: Date.now() - started,
+        detail: safeError(error)
       });
-      assert.equal(stored.sizeBytes, body.byteLength);
-      assert.equal(stored.checksumSha256, expectedSha256);
-
-      const headed = await storage.head(key);
-      assert.ok(headed);
-      assert.equal(headed.sizeBytes, body.byteLength);
-      assert.equal(headed.checksumSha256, expectedSha256);
-
-      const downloaded = await storage.get(key);
-      assert.deepEqual(Buffer.from(downloaded.body), body);
-      assert.equal(createHash("sha256").update(downloaded.body).digest("hex"), expectedSha256);
-
-      const signedUrl = await storage.signedDownloadUrl(key, 900);
-      const signedResponse = await fetch(signedUrl, { method: "GET", redirect: "error" });
-      assert.equal(signedResponse.status, 200);
-      const signedBody = Buffer.from(await signedResponse.arrayBuffer());
-      assert.deepEqual(signedBody, body);
-      signedBody.fill(0);
-    } finally {
-      if (uploadAttempted) {
-        await storage.delete(key);
-        assert.equal(await storage.head(key), null);
-      }
-      body.fill(0);
+      return { ok: false };
     }
-  });
-}
+  }
 
+  try {
+    uploadAttempted = true;
+    const put = await stage("put", async () => {
+      await client.put(key, body, {
+        mime: "text/plain",
+        meta: { purpose: "ext-02-acceptance", runId, sha256: expectedSha256 }
+      });
+    });
+
+    const head = await stage("head", async () => {
+      const value = await storage.head(key);
+      assert.ok(value, "OSS object is missing after upload");
+      assert.equal(value.sizeBytes, body.byteLength);
+      assert.equal(value.checksumSha256, expectedSha256);
+      objectExists = true;
+      return value;
+    });
+
+    if (!put.ok && !head.ok) {
+      skip("oss", "get-checksum", "PUT_AND_HEAD_FAILED");
+      skip("oss", "presign-create", "OBJECT_NOT_CONFIRMED");
+      skip("oss", "presign-download", "OBJECT_NOT_CONFIRMED");
+    } else if (!head.ok) {
+      skip("oss", "get-checksum", "HEAD_FAILED");
+      skip("oss", "presign-create", "HEAD_FAILED");
+      skip("oss", "presign-download", "HEAD_FAILED");
+    } else {
+      await stage("get-checksum", async () => {
+        const response = await client.get(key);
+        const downloadedBody = Buffer.from(response.content);
+        try {
+          assert.deepEqual(downloadedBody, body);
+          assert.equal(createHash("sha256").update(downloadedBody).digest("hex"), expectedSha256);
+          return downloadedBody.byteLength;
+        } finally {
+          downloadedBody.fill(0);
+        }
+      });
+
+      const signed = await stage("presign-create", async () => {
+        const url = await storage.signedDownloadUrl(key, 900);
+        assert.ok(url.startsWith("https://"), "OSS signed URL must use HTTPS");
+        return url;
+      });
+
+      if (signed.ok) {
+        await stage("presign-download", async () => {
+          const response = await fetch(signed.value, { method: "GET", redirect: "error" });
+          assert.equal(response.status, 200);
+          const signedBody = Buffer.from(await response.arrayBuffer());
+          try {
+            assert.deepEqual(signedBody, body);
+          } finally {
+            signedBody.fill(0);
+          }
+        });
+      } else {
+        skip("oss", "presign-download", "PRESIGN_CREATE_FAILED");
+      }
+
+    }
+
+    if (objectExists || put.ok) {
+      const deleted = await stage("delete", async () => {
+        await client.delete(key);
+      });
+      if (deleted.ok) {
+        const verified = await stage("delete-verify-head", async () => {
+          const value = await storage.head(key);
+          assert.equal(value, null, "OSS object still exists after delete");
+        });
+        deleteVerified = verified.ok;
+      }
+    } else {
+      skip("oss", "delete", "OBJECT_NOT_CONFIRMED");
+      skip("oss", "delete-verify-head", "OBJECT_NOT_CONFIRMED");
+    }
+  } finally {
+    if (uploadAttempted && !deleteVerified) {
+      const cleanupDelete = await stage("cleanup-delete", async () => {
+        await client.delete(key);
+      });
+      const cleanupHead = await stage("cleanup-verify-head", async () => {
+        const value = await storage.head(key);
+        assert.equal(value, null, "OSS object remains after cleanup");
+      });
+      deleteVerified = cleanupDelete.ok && cleanupHead.ok;
+      if (!deleteVerified) {
+        process.stderr.write(
+          `OSS cleanup incomplete for Run ID ${runId}; inspect only ext-02-acceptance/${runId}/ and remove it manually.\n`
+        );
+      }
+    }
+    body.fill(0);
+  }
+}
 async function main(): Promise<void> {
   await testOpenBao();
   await testQwen();

@@ -224,6 +224,7 @@ SaaS 模式的商标业务能力由 Web Tool Registry 和 ToolExecutionService �
 - 当前首批真实验收范围：Auth0、本地部署 OpenBao Transit、Qwen、阿里云 OSS。Mock/CI Adapter 测试不等于真实 Provider E2E；逐项状态和证据以 EXT-02 验收矩阵为准。
 - SaaS ObjectStorage Factory 使用 STORAGE_PROVIDER、STORAGE_BUCKET、STORAGE_REGION、STORAGE_ENDPOINT、STORAGE_ACCESS_KEY_ID、STORAGE_ACCESS_KEY_SECRET。既有服务的 OSS_* YAML 属性不会被该 Factory 自动读取，部署层必须显式映射；禁止把真实凭证提交到仓库。
 - 本轮 OSS 测试 Bucket 为 zy-file2026，测试对象必须位于 ext-02-acceptance/ 前缀。仅删除本轮创建的对象。ObjectStorage Adapter 的签名 URL 有效期上限为 86,400 秒；7 天（604,800 秒）配置超出该上限，不能直接用于 SaaS Adapter。
+- EXT-02 OSS Smoke 按 Put、Head、Get/SHA-256、签名 URL 生成/下载、Delete 和删除验证分别输出结果；清理重试独立记录。RAM 权限按 `docs/EXT-02-RUNBOOK.md` 限定到 `ext-02-acceptance/` 前缀，禁止通过 Bucket 全权限或公共读绕过失败。
 - Qwen SaaS BYOK 通过 Provider 配置和 Provider Credential 管理；不要把独立 Runtime 的 QWEN_API_KEY 环境变量误认为 SaaS Provider Credential 已配置。Qwen Base URL 必须使用用户百炼工作空间和地域实际提供的兼容 API 地址。
 - OpenBao Token 仅注入 Web/Worker 可信进程；MCP Server 不得获得该 Token。生产环境不得通过放宽 TLS、Transit Key 属性或权限策略来通过验收。
 - `bun run ext02:smoke` 默认依次加载仓库根目录 `.env` 与 `apps/web/.env`，便于复用 Web 部署配置；同名变量由后加载的 `apps/web/.env` 覆盖，Shell 已导出的变量优先级最高。真实凭证不得提交到仓库。
