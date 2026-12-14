@@ -94,8 +94,17 @@ async function testOpenBao(): Promise<void> {
         ...process.env,
         OPENBAO_TOKEN: process.env.OPENBAO_DENIED_TEST_TOKEN
       }, process.env.NODE_ENV ?? "development");
-      const adapter = new OpenBaoTransitAdapter(config);
-      await assert.rejects(adapter.getKeyInfo());
+      const endpoint = `${config.address}/v1/${config.mountPath}/keys/${encodeURIComponent(config.keyName)}`;
+      const response = await fetch(endpoint, {
+        method: "GET",
+        redirect: "error",
+        signal: AbortSignal.timeout(config.timeoutMs),
+        headers: {
+          "x-vault-token": config.token,
+          ...(config.namespace ? { "x-vault-namespace": config.namespace } : {})
+        }
+      });
+      assert.equal(response.status, 403);
     });
   } else {
     skip("openbao", "restricted-token-denied", "OPENBAO_DENIED_TEST_TOKEN_NOT_SET");
