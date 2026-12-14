@@ -8,6 +8,7 @@ export interface TrademarkImportInput {
   readonly fileName: string;
   readonly bytes: Uint8Array;
   readonly importType: string;
+  readonly idempotencyKey?: string;
   readonly userId: string;
   readonly agencyId: string;
   readonly agencyName?: string;
@@ -111,6 +112,13 @@ export class TrademarkImportAdapter {
     }
 
     const propagationHeaders: Record<string, string> = {};
+    if (input.idempotencyKey !== undefined) {
+      if (!input.idempotencyKey || input.idempotencyKey.length > 200 ||
+          /[\\r\\n]/u.test(input.idempotencyKey)) {
+        throw new TrademarkAdapterError("INVALID_INPUT");
+      }
+      propagationHeaders["idempotency-key"] = input.idempotencyKey;
+    }
     for (const [name, value] of Object.entries(input.propagationHeaders ?? {})) {
       const normalized = name.toLowerCase();
       if (!value || /[\\r\\n]/u.test(value) ||
