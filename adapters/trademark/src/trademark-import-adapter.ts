@@ -56,11 +56,12 @@ function field(boundary: string, name: string, value: string): string {
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(name) || /[\r\n\0]/u.test(value) || value.length > 1024) {
     throw new TrademarkAdapterError("INVALID_INPUT");
   }
-  return `--BOUNDARY\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
+  return `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
 }
 
 function multipart(input: TrademarkImportInput, boundary: string, fileName: string): Uint8Array {
   const fileField = input.fileField ?? "file";
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(fileField)) throw new TrademarkAdapterError("INVALID_INPUT");
   const typeField = input.typeField ?? "type";
   const prefix = [
     field(boundary, typeField, input.importType),
