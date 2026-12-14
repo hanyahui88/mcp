@@ -29,7 +29,7 @@ function safeError(error: unknown): string {
     return (error as { code: string }).code;
   }
   const message = error instanceof Error ? error.message : "UNKNOWN_ERROR";
-  const status = /HTTP (\\d{3})/.exec(message)?.[1];
+  const status = /HTTP (\d{3})/.exec(message)?.[1];
   if (status) return `HTTP_${status}`;
   if (/timeout|timed out|abort/i.test(message)) return "TIMEOUT_OR_ABORT";
   if (/credential|key|token|authorization/i.test(message)) return "CREDENTIAL_OR_AUTH_ERROR";
