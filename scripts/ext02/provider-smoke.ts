@@ -103,11 +103,12 @@ async function testOpenBao(): Promise<void> {
 }
 
 async function testQwen(): Promise<void> {
-  const apiKey = process.env.QWEN_API_KEY?.trim();
-  if (!apiKey) {
+  const rawApiKey = process.env.QWEN_API_KEY?.trim();
+  if (!rawApiKey) {
     skip("qwen", "chat-completion", "QWEN_API_KEY_NOT_SET");
     return;
   }
+  const apiKey = Buffer.from(rawApiKey, "utf8");
   const baseUrl = process.env.QWEN_BASE_URL?.trim() ||
     "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1";
   const model = process.env.QWEN_MODEL?.trim() || "qwen3.8-flash";
@@ -124,7 +125,7 @@ async function testQwen(): Promise<void> {
     });
     assert.equal(response.finishReason, "stop");
     assert.ok(response.content?.trim());
-  });
+  }).finally(() => apiKey.fill(0));
 
   if (process.env.QWEN_INVALID_KEY_TEST === "1") {
     await runCase("qwen", "invalid-api-key-rejected", async () => {
