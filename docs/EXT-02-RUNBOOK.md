@@ -37,7 +37,7 @@ Web/Worker 注入 CREDENTIAL_ENCRYPTION_PROVIDER=openbao-transit、OPENBAO_ADDR�
 
 ## 4. Qwen 百炼
 
-通过 SaaS Provider 管理端配置 qwen、百炼实际开通的 Model、控制台给出的 Workspace/Region OpenAI-compatible Base URL，并通过 Provider Credential 安全录入测试 Key。不要猜测 Workspace ID/Region/Model，也不要将独立 Runtime 的 QWEN_API_KEY 当成 SaaS Credential 已绑定的证据。
+通过 SaaS Provider 管理端配置 qwen，并通过 Provider Credential 安全录入测试 Key。当前确认的测试配置如下：\n\n| 项目 | 测试值 |\n|---|---|\n| OpenAI-compatible Base URL | https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1 |\n| Model ID | qwen3.8-flash |\n| API Key | 仅由 Secret Manager/Provider Credential 注入，不记录在文档中 |\n\n不要猜测或替换已确认的 Workspace/Region endpoint，也不要将独立 Runtime 的 QWEN_API_KEY 当成 SaaS Credential 已绑定的证据。
 
 测试正常短对话、无效 Key、错误 Model/endpoint、短 timeout 下的超时错误和 429/配额错误映射。不得故意耗尽真实账户配额。检查日志无 Key，且 Credential 回调结束后已清零的 Provider 实例不能继续认证。tests/be-08-providers.test.ts 主要是 Mock 测试，不是 Qwen 厂商 E2E。
 
