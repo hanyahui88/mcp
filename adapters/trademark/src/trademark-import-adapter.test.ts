@@ -66,3 +66,30 @@ test("rejects invalid filename and oversized payload before connector call", asy
     (error: unknown) => error instanceof TrademarkAdapterError && error.code === "INVALID_INPUT");
   assert.equal(calls, 0);
 });
+
+test("maps Connector timeout and rate limiting to stable adapter errors", async () => {
+  const timeoutConnector: Connector = {
+    request: async () => { throw Object.assign(new Error("timeout"), { code: "TIMEOUT" }); }
+  };
+  await assert.rejects(() => new TrademarkImportAdapter(timeoutConnector).importExcel(input),
+    (error: unknown) => error instanceof TrademarkAdapterError && error.code === "UPSTREAM_TIMEOUT");
+
+  const limitedConnector: Connector = {
+    request: async () => { throw Object.assign(new Error("limited"), { code: "RATE_LIMITED" }); }
+  };
+  await assert.rejects(() => new TrademarkImportAdapter(limitedConnector).importExcel(input),
+    (error: unknown) => error instanceof TrademarkAdapterError && error.code === "UPSTREAM_UNAVAILABLE");
+});
+
+test("rejects multipart field collisions with identity fields before sending", async () => {
+  let calls = 0;
+  const adapter = new TrademarkImportAdapter(connectorWith(async () => {
+    calls += 1;
+    return { status: 200, body: Buffer.alloc(0) };
+  }));
+  await assert.rejects(() => adapter.importExcel({ ...input, fileField: "type" }),
+    (error: unknown) => error instanceof TrademarkAdapterError && error.code === "INVALID_INPUT");
+  await assert.rejects(() => adapter.importExcel({ ...input, typeField: "agencyId" }),
+    (error: unknown) => error instanceof TrademarkAdapterError && error.code === "INVALID_INPUT");
+  assert.equal(calls, 0);
+});
