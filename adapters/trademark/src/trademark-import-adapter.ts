@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Connector, ConnectorAuthContext, TenantContext } from "../../../packages/core/src/index.js";
+import type { Connector, ConnectorAuthContext, TenantContext } from "../../../packages/core/dist/index.js";
 
 export interface TrademarkImportInput {
   readonly context: TenantContext;
@@ -52,7 +52,7 @@ function mimeType(fileName: string): string {
   return "application/octet-stream";
 }
 
-function field(name: string, value: string): string {
+function field(boundary: string, name: string, value: string): string {
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(name) || /[\r\n\0]/u.test(value) || value.length > 1024) {
     throw new TrademarkAdapterError("INVALID_INPUT");
   }
@@ -63,11 +63,11 @@ function multipart(input: TrademarkImportInput, boundary: string, fileName: stri
   const fileField = input.fileField ?? "file";
   const typeField = input.typeField ?? "type";
   const prefix = [
-    field(typeField, input.importType),
-    field("userId", input.userId),
-    field("agencyId", input.agencyId),
-    ...(input.agencyName ? [field("agencyName", input.agencyName)] : [])
-  ].join("").replaceAll("BOUNDARY", boundary);
+    field(boundary, typeField, input.importType),
+    field(boundary, "userId", input.userId),
+    field(boundary, "agencyId", input.agencyId),
+    ...(input.agencyName ? [field(boundary, "agencyName", input.agencyName)] : [])
+  ].join("");
   const fileHeader = `--${boundary}\r\nContent-Disposition: form-data; name="${fileField}"; filename="${fileName}"\r\nContent-Type: ${mimeType(fileName)}\r\n\r\n`;
   const suffix = `\r\n--${boundary}--\r\n`;
   return Buffer.concat([
