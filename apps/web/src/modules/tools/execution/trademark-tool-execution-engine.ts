@@ -74,6 +74,12 @@ export class TrademarkToolExecutionEngine implements ToolExecutionEngine {
     if (!input.auth) {
       throw new ToolExecutionServiceError("AUTHENTICATION_REQUIRED", 409, "商标仓库连接尚未配置有效凭证");
     }
+    if (input.connection.authType !== "custom" || !input.auth.headers.token) {
+      throw new ToolExecutionServiceError(
+        "TRADEMARK_CONNECTION_AUTH_TYPE_INVALID", 409,
+        "商标仓库 Connection 必须使用 custom 认证并配置 token Header"
+      );
+    }
     if (input.credentialMetadata?.scope !== "tenant_shared") {
       throw new ToolExecutionServiceError(
         "TRADEMARK_CREDENTIAL_SCOPE_UNSUPPORTED", 409,
