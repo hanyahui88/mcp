@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { DomainError } from "@mcp/core";
 import { getPropagationHeaders } from "@mcp/observability";
 import { ToolExecutionServiceError } from "./tool-execution-errors";
@@ -99,6 +100,16 @@ export class TrademarkToolExecutionEngine implements ToolExecutionEngine {
       throw new ToolExecutionServiceError("FILE_TOO_LARGE", 413, "商标导入文件超过 Adapter 请求大小限制");
     }
 
+    const idempotencyKey = createHash("sha256")
+      .update([
+        input.context.tenantId,
+        input.connection.id,
+        input.plan.pathTemplate,
+        fileId,
+        importType
+      ].join("\\0"))
+      .digest("hex");
+
     try {
       const result = await this.adapter.importExcel({
         context: input.context,
@@ -107,7 +118,7 @@ export class TrademarkToolExecutionEngine implements ToolExecutionEngine {
         fileName: uploaded.file.originalName,
         bytes: uploaded.bytes,
         importType,
-        ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+        idempotencyKey,
         userId: config.upstreamUserId,
         agencyId: config.agencyId,
         ...(config.agencyName ? { agencyName: config.agencyName } : {}),
