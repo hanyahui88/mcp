@@ -57,7 +57,7 @@ Web/Worker 注入 CREDENTIAL_ENCRYPTION_PROVIDER=openbao-transit、OPENBAO_ADDR�
 bun run ext02:smoke
 ```
 
-脚本从当前进程环境读取配置，逐项输出脱敏的 PASS/FAIL/SKIP、Run ID 和耗时：
+脚本通过根目录 `bun run ext02:smoke` 启动，默认依次加载仓库根目录 `.env` 和 `apps/web/.env`；同名变量以 `apps/web/.env` 为准，当前 Shell 已导出的环境变量优先级最高。脚本逐项输出脱敏的 PASS/FAIL/SKIP、Run ID 和耗时：
 
 | Provider | 必需环境变量 | 可选负向测试 |
 |---|---|---|
