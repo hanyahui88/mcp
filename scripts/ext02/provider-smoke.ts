@@ -215,7 +215,7 @@ async function testQwen(): Promise<void> {
     });
     assert.equal(response.finishReason, "stop");
     assert.ok(response.content?.trim());
-  }).finally(() => apiKey.fill(0));
+  });
 
   if (process.env.QWEN_INVALID_KEY_TEST === "1") {
     await runCase("qwen", "invalid-api-key-rejected", async () => {
@@ -257,7 +257,7 @@ async function testQwen(): Promise<void> {
   if (process.env.QWEN_INVALID_ENDPOINT_TEST === "1") {
     await runCase("qwen", "invalid-endpoint-rejected", async () => {
       const invalidBase = new URL(baseUrl);
-      invalidBase.pathname = `${invalidBase.pathname.replace(/\\/$/, "")}/__ext02_invalid_endpoint__`;
+      invalidBase.pathname = `${invalidBase.pathname.replace(/\/$/, "")}/__ext02_invalid_endpoint__`;
       const provider = new QwenProvider({
         apiKey,
         baseUrl: invalidBase.toString(),
@@ -284,6 +284,7 @@ async function testQwen(): Promise<void> {
   } else {
     skip("qwen", "request-timeout", "SET_QWEN_TIMEOUT_TEST_1_TO_ENABLE");
   }
+  apiKey.fill(0);
 }
 
 async function testOss(): Promise<void> {
