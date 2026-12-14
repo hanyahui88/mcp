@@ -194,7 +194,7 @@ test("SaaS engine reads the tenant file and injects only trusted connection and 
   assert.equal(reads, 1);
   assert.equal(captured?.userId, "warehouse-user");
   assert.equal(captured?.agencyId, "agency-1");
-  assert.equal(captured?.idempotencyKey, "ext01-idempotency-key");
+  assert.match(String(captured?.idempotencyKey), /^[a-f0-9]{64}$/);
   assert.equal(captured?.baseUrl, "https://warehouse.example");
   assert.equal(captured?.fileName, "导入商标.xlsx");
   assert.equal(Buffer.from(captured?.bytes as Uint8Array).toString(), "excel-bytes");
