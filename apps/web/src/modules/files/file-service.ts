@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { ObjectStorage } from "@mcp/core";
+import { createHash } from "node:crypto";
+import { assertTenantContextActive, type ObjectStorage, type TenantContext } from "@mcp/core";
 import {
   FileRepository,
   QuotaRepository,
@@ -85,11 +86,59 @@ export class FileService {
 
   async get(session: PlatformSession, tenantId: string, fileId: string, requestId: string) {
     if (!UUID.test(fileId)) throw new TenantAccessError("VALIDATION_FAILED", 400);
-    await this.tenantService.authorize(session, tenantId, requestId);
+    const { actor } = await this.tenantService.authorize(session, tenantId, requestId);
     const [record] = await withTenantContext(this.database, tenantId, (tx) =>
       new FileRepository(tx, tenantId).getById(fileId));
-    if (!record || record.status === "deleted") throw new TenantAccessError("FILE_NOT_FOUND", 404);
+    if (!record || record.status !== "available") throw new TenantAccessError("FILE_NOT_FOUND", 404);
+    assertVisible(actor, record);
     return publicFile(record as unknown as Record<string, unknown>);
+  }
+
+  /**
+   * 统一工具执行的内部文件读取入口。
+   * 重新校验租户成员、文件所有权、Provider、大小和 SHA-256；
+   * 文件正文只在服务端 Adapter 生命周期内使用，不进入 MCP 参数或模型上下文。
+   */
+  async readForContext(context: TenantContext, fileId: string): Promise<{
+    file: { originalName: string; contentType: string; sizeBytes: number };
+    bytes: Buffer;
+  }> {
+    assertTenantContextActive(context);
+    if (!UUID.test(fileId)) throw new TenantAccessError("VALIDATION_FAILED", 400);
+    const session: PlatformSession = {
+      sessionId: context.requestId,
+      userId: context.userId,
+      issuer: context.issuer,
+      subject: context.platformSubject,
+      displayName: "",
+      emailSnapshot: null,
+      expiresAt: new Date(context.expiresAt)
+    };
+    const { actor } = await this.tenantService.authorize(session, context.tenantId, context.requestId);
+    const [record] = await withTenantContext(this.database, context.tenantId, (tx) =>
+      new FileRepository(tx, context.tenantId).getById(fileId));
+    if (!record || record.status !== "available") throw new TenantAccessError("FILE_NOT_FOUND", 404);
+    assertVisible(actor, record);
+    if (record.storageProvider !== this.requireStorageProvider()) {
+      throw new TenantAccessError("STORAGE_PROVIDER_MISMATCH", 409);
+    }
+    if (record.sizeBytes <= 0 || record.sizeBytes > MAX_FILE_BYTES) {
+      throw new TenantAccessError("FILE_SIZE_INVALID", 422);
+    }
+    const stored = await this.storage.get(record.objectKey);
+    const bytes = Buffer.from(stored.body);
+    const checksum = createHash("sha256").update(bytes).digest("hex");
+    if (bytes.byteLength !== record.sizeBytes || checksum !== record.checksumSha256) {
+      throw new TenantAccessError("FILE_INTEGRITY_FAILED", 422);
+    }
+    return {
+      file: {
+        originalName: record.originalFilename,
+        contentType: record.contentType,
+        sizeBytes: bytes.byteLength
+      },
+      bytes
+    };
   }
 
   /** 短期下载 URL；每次请求都重新校验租户成员与文件归属。 */
