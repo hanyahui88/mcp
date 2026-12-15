@@ -174,6 +174,10 @@ MCP Server 自身需要发布 Protected Resource Metadata（RFC 9728）；Author
 - 本阶段不把 Auth0 Management API Audience 当作 MCP Resource，也不启用开放 DCR。
 
 
+## 7.1 Auth0 Discovery / JWKS 真实检查（2026-12-15）
+
+用户提供的 `bun run auth01:negative` 输出显示 `discovery-issuer-jwks` PASS（911ms）：Auth0 Discovery 的 Issuer 与配置精确匹配，JWKS HTTPS 端点可访问且包含符合脚本要求的 RSA signing key/kid。其余 6 项因未配置独立测试 Token 而 SKIP，因此本次没有完成真实 Access Token Audience、Scope、过期或撤销验证。该检查只证明 Discovery/JWKS 连通和密钥结构，不等同于 JWT 签名验收或完整 Resource Server E2E。
+
 ## 7. 标准 MCP SDK Client 真实联调进展（2026-12-11）
 
 用户在独立 Auth0 测试租户中完成标准 MCP SDK Client 正向联调，结果如下：
