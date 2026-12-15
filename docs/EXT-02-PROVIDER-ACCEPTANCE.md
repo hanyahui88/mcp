@@ -89,7 +89,7 @@
 | OpenBao | 本地服务健康、未封印、Key metadata | 通过（Smoke） | `ext02-20261214115223-ba1226bd`：`transit-health-key-wrap-unwrap-aad` PASS，147ms；此结果仅覆盖脚本实际执行的本地 Transit 正向检查 |
 | OpenBao | App Token encrypt/decrypt/rewrap | 部分通过 | 本次 Transit 正向加解密/AAD 用例 PASS；独立 rewrap 与轮换后旧密文解密仍待验证 |
 | OpenBao | 错误权限被拒绝 | 通过（Smoke） | `ext02-20261214122325-03f31e69`：`restricted-token-denied` PASS，2ms；独立受限 Token 的拒绝路径已验证 |
-| OpenBao | 轮换后旧密文仍可解密、rewrap 到新版本 | 失败（真实 Smoke） | `ext02-20261215013934-7f2b8ca7`：`key-rotation-old-decrypt-rewrap-new-version` FAIL，51ms，脱敏错误 `KEY_UNAVAILABLE`；当前错误映射未暴露失败阶段/HTTP 状态，需核对专用 App/Operator Token 权限与测试 Key metadata；不得轮换业务 Key |
+| OpenBao | 轮换后旧密文仍可解密、rewrap 到新版本 | 延期处理（已失败，待后续排查） | 本轮暂不处理。保留 `ext02-20261215013934-7f2b8ca7`：`key-rotation-old-decrypt-rewrap-new-version` FAIL，51ms，脱敏错误 `KEY_UNAVAILABLE`；恢复处理时再定位失败阶段并核对专用 App/Operator Token 权限与测试 Key metadata；不得轮换业务 Key |
 | Qwen | 正常 Chat Completion | 通过（Smoke） | `ext02-20261214115223-ba1226bd`：`chat-completion` PASS，802ms；仅证明当前 Adapter 真实请求成功 |
 | Qwen | 无效 Key / 错误 Model / 错误 endpoint | 通过（Adapter Smoke） | `ext02-20261215013934-7f2b8ca7`：无效 API Key 92ms、无效 Model 103ms、错误 endpoint 103ms，均 PASS；仅证明当前 Adapter 级错误拒绝 |
 | Qwen | 超时、限流/配额响应 | 部分通过 | `ext02-20261215013934-7f2b8ca7`：`request-timeout` PASS，8ms；真实 429/配额响应仍待供应商安全可控证据，不得主动耗尽配额 |
@@ -167,6 +167,9 @@
 | OSS | `delete-verify-head` | PASS | 52ms |
 
 本批次确认 OpenBao 受限 Token 权限拒绝和 Qwen 无效 API Key 拒绝两项负向用例通过；此前对应的 SKIP 已由本次真实执行覆盖。OSS 完整对象生命周期和签名下载再次通过。签名 URL 过期拒绝、OSS 受限 RAM 权限、错误 Bucket/Region/Endpoint、OpenBao 独立 rewrap/Key rotation、Qwen 错误 Model/endpoint/超时/限流，以及 Auth0 仍未完成。
+
+
+**延期事项：** OpenBao 独立 Key Rotation/Rewrap 本轮暂缓处理。最近真实失败证据为 Run ID `ext02-20261215013934-7f2b8ca7`，用例 `key-rotation-old-decrypt-rewrap-new-version`，`KEY_UNAVAILABLE`（51ms）。该项保持未通过、待后续排查；不阻塞本轮转向 QA-01，也不得轮换业务 Key。
 
 ## 5. 完成标准
 
