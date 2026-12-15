@@ -89,14 +89,14 @@
 | OpenBao | 本地服务健康、未封印、Key metadata | 通过（Smoke） | `ext02-20261214115223-ba1226bd`：`transit-health-key-wrap-unwrap-aad` PASS，147ms；此结果仅覆盖脚本实际执行的本地 Transit 正向检查 |
 | OpenBao | App Token encrypt/decrypt/rewrap | 部分通过 | 本次 Transit 正向加解密/AAD 用例 PASS；独立 rewrap 与轮换后旧密文解密仍待验证 |
 | OpenBao | 错误权限被拒绝 | 通过（Smoke） | `ext02-20261214122325-03f31e69`：`restricted-token-denied` PASS，2ms；独立受限 Token 的拒绝路径已验证 |
-| OpenBao | 轮换后旧密文仍可解密、rewrap 到新版本 | 待验证（测试入口已提供） | 配置独立 `OPENBAO_ROTATION_TEST_KEY`、`OPENBAO_ROTATION_TEST_APP_TOKEN`、`OPENBAO_ROTATION_TEST_OPERATOR_TOKEN` 后执行；不得轮换业务 Key |
+| OpenBao | 轮换后旧密文仍可解密、rewrap 到新版本 | 失败（真实 Smoke） | `ext02-20261215013934-7f2b8ca7`：`key-rotation-old-decrypt-rewrap-new-version` FAIL，51ms，脱敏错误 `KEY_UNAVAILABLE`；当前错误映射未暴露失败阶段/HTTP 状态，需核对专用 App/Operator Token 权限与测试 Key metadata；不得轮换业务 Key |
 | Qwen | 正常 Chat Completion | 通过（Smoke） | `ext02-20261214115223-ba1226bd`：`chat-completion` PASS，802ms；仅证明当前 Adapter 真实请求成功 |
-| Qwen | 无效 Key / 错误 Model / 错误 endpoint | 部分通过 | `ext02-20261214122325-03f31e69`：`invalid-api-key-rejected` PASS，89ms；错误 Model/endpoint 测试入口已提供，真实执行待验证 |
-| Qwen | 超时、限流/配额响应 | 待验证（超时测试入口已提供） | `QWEN_TIMEOUT_TEST=1` 验证客户端超时；真实 429/配额响应仍待供应商安全可控证据，不得主动耗尽配额 |
+| Qwen | 无效 Key / 错误 Model / 错误 endpoint | 通过（Adapter Smoke） | `ext02-20261215013934-7f2b8ca7`：无效 API Key 92ms、无效 Model 103ms、错误 endpoint 103ms，均 PASS；仅证明当前 Adapter 级错误拒绝 |
+| Qwen | 超时、限流/配额响应 | 部分通过 | `ext02-20261215013934-7f2b8ca7`：`request-timeout` PASS，8ms；真实 429/配额响应仍待供应商安全可控证据，不得主动耗尽配额 |
 | OSS | 上传、Head、下载及 SHA-256 一致 | 通过 | `ext02-20261214115223-ba1226bd`：Put 245ms、Head 49ms、Get/SHA-256 49ms，均 PASS |
-| OSS | 签名 URL 下载与过期拒绝 | 部分通过 | V4 签名创建/下载已有真实 PASS；1 秒签名过期拒绝测试入口已提供，真实执行待验证 |
+| OSS | 签名 URL 下载与过期拒绝 | 通过（Adapter Smoke） | `ext02-20261215013934-7f2b8ca7`：签名创建/下载 PASS；`presign-expired-rejected` PASS，2551ms，过期 URL 被拒绝 |
 | OSS | 删除当前 Run 创建的对象 | 通过 | `delete` 51ms、`delete-verify-head` 51ms，均 PASS；仅清理本次 Run ID 前缀对象 |
-| OSS | 无权限请求被拒绝 | 待验证（测试入口已提供） | 使用 `STORAGE_DENIED_ACCESS_KEY_ID` / `STORAGE_DENIED_ACCESS_KEY_SECRET` 对本 Run 对象执行 Head，预期 AccessDenied / HTTP 403 |
+| OSS | 无权限请求被拒绝 | 通过（Adapter Smoke） | `ext02-20261215013934-7f2b8ca7`：`restricted-ram-read-denied` PASS，97ms；独立受限 RAM 身份读取被拒绝 |
 | OSS | Bucket/Region/Endpoint 错误处理 | 待验证 | 使用无效测试配置，不更改真实 Bucket |
 
 
@@ -191,3 +191,35 @@
 | Response | HTTP 状态/稳定错误码/耗时，不含请求秘密 |
 | Evidence | 脱敏日志、测试报告或截图存放位置 |
 | Cleanup | 测试对象/临时配置清理结果 |
+
+
+### 4.5 第三次真实 Smoke（2026-12-15）
+
+| 字段 | 内容 |
+|---|---|
+| Run ID | `ext02-20261215013934-7f2b8ca7` |
+| Execution date | 2026-12-15（终端输出未提供具体时区时间） |
+| Command | `bun run ext02:smoke` |
+| Result | **16 PASS / 1 FAIL / 0 SKIP** |
+| Evidence source | 用户提供的部署环境终端输出；未将 Mock/CI 结果计入真实联调 |
+| Environment note | `.env.local not found. Continuing without it.` 是环境文件提示；实际执行结果以各用例状态为准 |
+| OSS cleanup | `delete` 与 `delete-verify-head` 均 PASS；脚本验证本 Run ID 对象删除后不存在 |
+
+| Provider | Case | Result | Duration / Detail |
+|---|---|---|---|
+| OpenBao | `transit-health-key-wrap-unwrap-aad` | PASS | 159ms |
+| OpenBao | `restricted-token-denied` | PASS | 2ms |
+| OpenBao | `key-rotation-old-decrypt-rewrap-new-version` | FAIL | 51ms；`KEY_UNAVAILABLE`，脚本当前无法定位失败阶段 |
+| Qwen | `chat-completion` | PASS | 1278ms |
+| Qwen | `invalid-api-key-rejected` | PASS | 92ms |
+| Qwen | `invalid-model-rejected` | PASS | 103ms |
+| Qwen | `invalid-endpoint-rejected` | PASS | 103ms |
+| Qwen | `request-timeout` | PASS | 8ms |
+| OSS | `put` / `head` / `get-checksum` | PASS | 294ms / 50ms / 48ms |
+| OSS | `presign-create` / `presign-download` | PASS | 26ms / 269ms |
+| OSS | `presign-expired-rejected` | PASS | 2551ms |
+| OSS | `restricted-ram-read-denied` | PASS | 97ms |
+| OSS | `delete` / `delete-verify-head` | PASS | 51ms / 46ms |
+
+本批次新增确认 Qwen 错误 Model、错误 endpoint、客户端超时均通过；OSS 签名过期拒绝及受限 RAM 读取拒绝均通过。OpenBao Key Rotation/Rewrap 是唯一失败项，错误为 `KEY_UNAVAILABLE`，目前证据不能判断发生于 Key metadata read、App Token encrypt/decrypt/rewrap、Operator rotate 或轮换后 metadata read。Auth0 另行执行 `bun run auth01:negative`：Discovery/Issuer/JWKS PASS；有效 Token、错误 Audience、缺失 Scope、过期 Token、撤销 Token 共 6 项 SKIP，均因对应 Token 环境变量未设置，不能计作通过。
+
