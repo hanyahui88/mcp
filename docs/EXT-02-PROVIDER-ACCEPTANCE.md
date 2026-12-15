@@ -169,7 +169,7 @@
 本批次确认 OpenBao 受限 Token 权限拒绝和 Qwen 无效 API Key 拒绝两项负向用例通过；此前对应的 SKIP 已由本次真实执行覆盖。OSS 完整对象生命周期和签名下载再次通过。签名 URL 过期拒绝、OSS 受限 RAM 权限、错误 Bucket/Region/Endpoint、OpenBao 独立 rewrap/Key rotation、Qwen 错误 Model/endpoint/超时/限流，以及 Auth0 仍未完成。
 
 
-**延期事项：** OpenBao 独立 Key Rotation/Rewrap 本轮暂缓处理。最近真实失败证据为 Run ID `ext02-20261215013934-7f2b8ca7`，用例 `key-rotation-old-decrypt-rewrap-new-version`，`KEY_UNAVAILABLE`（51ms）。该项保持未通过、待后续排查；不阻塞本轮转向 QA-01，也不得轮换业务 Key。
+**延期事项：** OpenBao 独立 Key Rotation/Rewrap 本轮暂缓处理。最近真实失败证据为 Run ID `ext02-20261215013934-7f2b8ca7`，用例 `key-rotation-old-decrypt-rewrap-new-version`，`KEY_UNAVAILABLE`（51ms）。该项保持未通过、待后续排查；按用户指示暂不处理，不阻塞本轮继续推进 EXT-02 的 Auth0 真实 Token 与客户端兼容性验收，也不得轮换业务 Key。
 
 
 
