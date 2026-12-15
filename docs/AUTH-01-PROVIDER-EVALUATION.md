@@ -203,3 +203,10 @@ PR #29 已合并，Required CI Gate Run #316 全绿。新增本地自动化负�
 **撤销能力限制：** 当前 Resource Server 没有在线 Introspection，也没有本地 JWT denylist / 授权撤销状态存储。已签发且未过期的自包含 JWT 在当前设计下可能持续有效至过期。即时撤销尚未实现和验证，必须单独设计撤销机制、缓存窗口及 fail-closed 策略，并在独立 Auth0 测试租户中进行真实 E2E。
 
 AUTH-01 继续保持进行中，不得标记为整体完成或生产就绪。
+
+
+## 7.2 Auth0 Discovery / JWKS 复测（2026-12-15）
+
+用户再次运行 `bun run auth01:negative`，结果为 1 PASS / 0 FAIL / 6 SKIP / 0 KNOWN_LIMITATION。`discovery-issuer-jwks` PASS（1875ms）；其余有效 Token、错误 Audience、缺失 `tools:read`、缺失 `tools:call`、过期 Token、撤销 Token 六项均因相应环境变量未设置而 SKIP。测试 Issuer 为 `https://dev-qg1cg01knc5rb7g3.us.auth0.com/`，Resource 为 `http://127.0.0.1:8081/mcp`。
+
+本次属于对 Discovery/JWKS 的再次真实连通性检查，不是新的 Access Token 验证。`.env.local not found` 仅是环境文件加载提示；六项 SKIP 的直接原因是测试 Token 环境变量未设置。Audience、Scope、过期与撤销语义仍待真实 Token 验收，AUTH-01 继续保持进行中。
