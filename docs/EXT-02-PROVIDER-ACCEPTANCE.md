@@ -21,7 +21,7 @@
 
 - AUTH-01 已有标准 MCP SDK Client 正向真实 OAuth 联调记录；具体历史记录见 docs/AUTH-01-PROVIDER-EVALUATION.md。
 - 该记录不等于所有客户端兼容性通过，也不证明即时撤销 JWT 已实现。
-- 本轮需补验 Discovery/Issuer/JWKS、Audience、Scope、错误 Token 拒绝、撤销/过期语义，以及 Claude Code、Claude Desktop、ChatGPT（如纳入本次实际部署客户端）的逐客户端结果。
+- Discovery/Issuer/JWKS 已完成三次真实连通性检查；Auth0 真实 Token 的 Audience、Scope、错误 Token 拒绝、撤销/过期语义按用户指示暂时暂停，保留已有 SKIP 证据，后续恢复时再验。当前继续推进 Claude Code、Claude Desktop、ChatGPT 的逐客户端兼容性验收。
 - 不得将 ID Token 当作 MCP Access Token；不得把 Auth0 Management API Audience 当作 MCP Resource。
 
 ### 2.2 OpenBao Transit（本地部署）
@@ -82,8 +82,8 @@
 | Provider | 验收项 | 当前状态 | 证据/备注 |
 |---|---|---|---|
 | Auth0 | Discovery、Issuer、JWKS 连通性与密钥结构 | 通过（真实端点检查） | 2026-12-15 `bun run auth01:negative`：`discovery-issuer-jwks` PASS，911ms；该脚本检查 Discovery Issuer 精确匹配、JWKS HTTPS 连通及 RSA/kid 结构，不等同于真实 Access Token 签名验证 |
-| Auth0 | MCP Resource Audience 与 Scope 正向/负向 | 部分通过（本地自动化 + 历史 SDK 正向）；真实负向待验证 | 2026-12-15 `auth01:negative` 中有效 Token、错误 Audience、缺失 tools:read、缺失 tools:call 均 SKIP（对应 Token 未设置）；历史标准 SDK 正向结果见 AUTH-01 评估文档 |
-| Auth0 | Token 过期、撤销和传播语义 | 待验证（本轮未执行） | 2026-12-15 `expired-access-token-rejected` 与 `revoked-access-token-observation` 均 SKIP（对应 Token 未设置）；后续需区分本地 MCP 授权撤销与 Auth0 Grant/Refresh Token Family 撤销 |
+| Auth0 | MCP Resource Audience 与 Scope 正向/负向 | 暂停（待恢复） | 本地自动化 + 历史标准 SDK 正向记录保留；真实 Token 用例未执行，最近三次 `auth01:negative` 均为 6 SKIP。按用户指示暂缓，不计为通过；恢复时重新准备独立测试凭证。 |
+| Auth0 | Token 过期、撤销和传播语义 | 暂停（待恢复） | 最近一次 `expired-access-token-rejected` 与 `revoked-access-token-observation` 均 SKIP；按用户指示暂缓。恢复时需区分本地 MCP 授权撤销与 Auth0 Grant/Refresh Token Family 撤销。 |
 | Auth0 | 标准 MCP SDK Client 正向授权 | 已有历史正向记录 | 详见 AUTH-01 评估文档；需核对本次部署基线 |
 | Auth0 | 其他目标客户端兼容性 | 待验证 | 每个客户端独立记录版本和证据 |
 | OpenBao | 本地服务健康、未封印、Key metadata | 通过（Smoke） | `ext02-20261214115223-ba1226bd`：`transit-health-key-wrap-unwrap-aad` PASS，147ms；此结果仅覆盖脚本实际执行的本地 Transit 正向检查 |
@@ -257,3 +257,12 @@
 
 本批次新增确认 Qwen 错误 Model、错误 endpoint、客户端超时均通过；OSS 签名过期拒绝及受限 RAM 读取拒绝均通过。OpenBao Key Rotation/Rewrap 是唯一失败项，错误为 `KEY_UNAVAILABLE`，目前证据不能判断发生于 Key metadata read、App Token encrypt/decrypt/rewrap、Operator rotate 或轮换后 metadata read。Auth0 另行执行 `bun run auth01:negative`：Discovery/Issuer/JWKS PASS；有效 Token、错误 Audience、缺失 Scope、过期 Token、撤销 Token 共 6 项 SKIP，均因对应 Token 环境变量未设置，不能计作通过。
 
+
+
+### 4.8 Auth0 Discovery / JWKS 第三次检查及 Token 测试暂停（2026-12-15）
+
+用户再次运行 `bun run auth01:negative`，本次结果为 **1 PASS / 0 FAIL / 6 SKIP / 0 KNOWN_LIMITATION**。`discovery-issuer-jwks` PASS（1590ms）；有效 Access Token、错误 Audience、缺失 `tools:read`、缺失 `tools:call`、过期 Token、撤销 Token 六项均因对应环境变量未设置而 SKIP。Issuer 为 `https://dev-qg1cg01knc5rb7g3.us.auth0.com/`，Resource 为 `http://127.0.0.1:8081/mcp`。
+
+本次只增加一次 Discovery/Issuer/JWKS 连通性检查证据；不构成真实 Access Token 验证。用户已明确要求暂停 Auth0 真实 Token 测试，本阶段不再要求配置或执行这些 Token 用例。Audience、Scope、过期与撤销项目保持未通过/待恢复，不得将 SKIP 计为 PASS。
+
+**后续顺序：** 暂时跳过 Auth0 Token 负向验收，继续 EXT-02 的 Claude Code、Claude Desktop、ChatGPT 逐客户端兼容性验证。每个客户端独立记录版本/构建号、操作系统、Streamable HTTP、注册路径、授权、`tools/list`、只读 `ping` 和实际执行的负向结果。一个客户端通过不能代替其他客户端通过；未取得用户真实客户端结果前保持待验证。
