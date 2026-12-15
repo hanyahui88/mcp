@@ -196,6 +196,12 @@
 
 本次仅证明 Auth0 Discovery/Issuer/JWKS 端点及密钥结构可访问；没有真实 Access Token 被 Resource Server 验证，不能据此宣称 Audience、Scope、过期或撤销验收通过。下一轮需配置独立测试 Token 后重新执行。
 
+### 4.7 Auth0 Discovery / JWKS 复测（2026-12-15）
+
+用户再次提供 `bun run auth01:negative` 输出，结果为 1 PASS / 0 FAIL / 6 SKIP / 0 KNOWN_LIMITATION。`discovery-issuer-jwks` 再次 PASS（1875ms）；有效 Access Token、错误 Audience、缺失 `tools:read`、缺失 `tools:call`、过期 Token、撤销 Token 六项仍因对应环境变量未设置而 SKIP。Issuer 与 Resource 配置分别为 `https://dev-qg1cg01knc5rb7g3.us.auth0.com/` 和 `http://127.0.0.1:8081/mcp`。
+
+`.env.local not found` 是 Node.js 环境文件加载提示；脚本实际报告的六个 Token 环境变量未设置，才是这些用例 SKIP 的直接原因。本次复测仅再次确认 Discovery/Issuer/JWKS 端点和密钥结构可访问，没有增加真实 Token 验证证据；不得将 SKIP 计为通过。
+
 ## 5. 完成标准
 
 - Auth0、OpenBao、Qwen、OSS 的启用能力均有真实部署证据。
