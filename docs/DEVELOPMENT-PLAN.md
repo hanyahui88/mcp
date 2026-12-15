@@ -560,7 +560,7 @@
 - **验收标准：** 每个启用 Provider 有成功/失败能力矩阵、网络/权限配置和运维手册。
 - **测试要求：** 真实测试租户/测试凭证端到端验证；超时、权限不足、配额、服务不可用和密钥轮换测试。
 - **前置依赖任务：** AUTH-01、BE-05、BE-08、OBJ-01。
-- **当前状态：** [进行中] 已确认本轮真实验收范围为 Auth0、本地部署 OpenBao Transit、Qwen 和阿里云 OSS（测试 Bucket：zy-file2026，测试对象限定 ext-02-acceptance/ 前缀）。2026-12-15 最新真实 Adapter Smoke（Run ID：`ext02-20261215013934-7f2b8ca7`）为 16 PASS / 1 FAIL / 0 SKIP：Qwen 正向、无效 Key/Model/endpoint、客户端超时均通过；OSS 对象生命周期、V4 签名下载、过期拒绝、受限 RAM 读取拒绝均通过；OpenBao 健康与受限 Token 拒绝通过，但独立 Key Rotation/Rewrap 失败（`KEY_UNAVAILABLE`），待定位失败阶段及专用 Token/Key metadata 权限。Auth0 `auth01:negative` Discovery/Issuer/JWKS 通过，其余 6 项因测试 Token 未配置而 SKIP；标准 MCP SDK 历史正向记录、Claude Code、Claude Desktop、ChatGPT 逐客户端兼容性及完整撤销语义仍待本轮核验。Mock/CI 与真实 Provider E2E 分开记录。验收矩阵与操作步骤见 docs/EXT-02-PROVIDER-ACCEPTANCE.md、docs/EXT-02-RUNBOOK.md。
+- **当前状态：** [进行中] 已确认本轮真实验收范围为 Auth0、本地部署 OpenBao Transit、Qwen 和阿里云 OSS（测试 Bucket：zy-file2026，测试对象限定 ext-02-acceptance/ 前缀）。2026-12-15 最新真实 Adapter Smoke（Run ID：`ext02-20261215013934-7f2b8ca7`）为 16 PASS / 1 FAIL / 0 SKIP：Qwen 正向、无效 Key/Model/endpoint、客户端超时均通过；OSS 对象生命周期、V4 签名下载、过期拒绝、受限 RAM 读取拒绝均通过；OpenBao 健康与受限 Token 拒绝通过，但独立 Key Rotation/Rewrap 失败（`KEY_UNAVAILABLE`），本轮明确延期，保留失败证据，后续单独排查；暂不作为当前 QA-01 推进的阻塞项。Auth0 `auth01:negative` Discovery/Issuer/JWKS 通过，其余 6 项因测试 Token 未配置而 SKIP；标准 MCP SDK 历史正向记录、Claude Code、Claude Desktop、ChatGPT 逐客户端兼容性及完整撤销语义仍待本轮核验。Mock/CI 与真实 Provider E2E 分开记录。验收矩阵与操作步骤见 docs/EXT-02-PROVIDER-ACCEPTANCE.md、docs/EXT-02-RUNBOOK.md。
 
 ### I. 测试、安全与质量保障
 
