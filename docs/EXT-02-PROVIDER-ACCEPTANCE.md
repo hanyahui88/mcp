@@ -81,9 +81,9 @@
 
 | Provider | 验收项 | 当前状态 | 证据/备注 |
 |---|---|---|---|
-| Auth0 | Discovery、Issuer、JWKS 连通性与签名验证 | 待验证（测试入口已提供） | `bun run auth01:negative` 真实访问租户 Discovery/JWKS；需用户在部署环境执行 |
-| Auth0 | MCP Resource Audience 与 Scope 正向/负向 | 部分已有自动化覆盖，真实部署待验证 | `auth01:negative` 接受独立测试 Token，验证错误 Audience→401、缺失 tools:read/tools:call→403 |
-| Auth0 | Token 过期、撤销和传播语义 | 待验证 | `auth01:negative` 验证过期 Token；撤销 Refresh Token 后观察未过期 Access JWT，当前实现无在线 Introspection/denylist，可能持续有效至 exp |
+| Auth0 | Discovery、Issuer、JWKS 连通性与密钥结构 | 通过（真实端点检查） | 2026-12-15 `bun run auth01:negative`：`discovery-issuer-jwks` PASS，911ms；该脚本检查 Discovery Issuer 精确匹配、JWKS HTTPS 连通及 RSA/kid 结构，不等同于真实 Access Token 签名验证 |
+| Auth0 | MCP Resource Audience 与 Scope 正向/负向 | 部分通过（本地自动化 + 历史 SDK 正向）；真实负向待验证 | 2026-12-15 `auth01:negative` 中有效 Token、错误 Audience、缺失 tools:read、缺失 tools:call 均 SKIP（对应 Token 未设置）；历史标准 SDK 正向结果见 AUTH-01 评估文档 |
+| Auth0 | Token 过期、撤销和传播语义 | 待验证（本轮未执行） | 2026-12-15 `expired-access-token-rejected` 与 `revoked-access-token-observation` 均 SKIP（对应 Token 未设置）；后续需区分本地 MCP 授权撤销与 Auth0 Grant/Refresh Token Family 撤销 |
 | Auth0 | 标准 MCP SDK Client 正向授权 | 已有历史正向记录 | 详见 AUTH-01 评估文档；需核对本次部署基线 |
 | Auth0 | 其他目标客户端兼容性 | 待验证 | 每个客户端独立记录版本和证据 |
 | OpenBao | 本地服务健康、未封印、Key metadata | 通过（Smoke） | `ext02-20261214115223-ba1226bd`：`transit-health-key-wrap-unwrap-aad` PASS，147ms；此结果仅覆盖脚本实际执行的本地 Transit 正向检查 |
@@ -170,6 +170,31 @@
 
 
 **延期事项：** OpenBao 独立 Key Rotation/Rewrap 本轮暂缓处理。最近真实失败证据为 Run ID `ext02-20261215013934-7f2b8ca7`，用例 `key-rotation-old-decrypt-rewrap-new-version`，`KEY_UNAVAILABLE`（51ms）。该项保持未通过、待后续排查；不阻塞本轮转向 QA-01，也不得轮换业务 Key。
+
+
+
+### 4.6 Auth0 真实 Discovery / JWKS 检查（2026-12-15）
+
+| 字段 | 内容 |
+|---|---|
+| Command | `bun run auth01:negative` |
+| Result | **1 PASS / 0 FAIL / 6 SKIP / 0 KNOWN_LIMITATION** |
+| Evidence source | 用户提供的部署环境终端输出 |
+| Issuer | `https://dev-qg1cg01knc5rb7g3.us.auth0.com/`（公开 Issuer URL） |
+| Resource | `http://127.0.0.1:8081/mcp` |
+| Environment note | `.env.local not found` 仅为环境文件提示；Discovery/JWKS 请求实际成功 |
+
+| Case | Result | Duration / Detail |
+|---|---|---|
+| `discovery-issuer-jwks` | PASS | 911ms；Issuer 精确匹配，Discovery 与 JWKS 成功响应，存在符合预期的 RSA signing key/kid |
+| `valid-access-token-tools-list` | SKIP | `MCP_AUTH_VALID_ACCESS_TOKEN_NOT_SET` |
+| `wrong-audience-token-rejected` | SKIP | `MCP_AUTH_WRONG_AUDIENCE_TOKEN_NOT_SET` |
+| `missing-tools-read-scope-rejected` | SKIP | `MCP_AUTH_MISSING_READ_SCOPE_TOKEN_NOT_SET` |
+| `missing-tools-call-scope-rejected` | SKIP | `MCP_AUTH_MISSING_CALL_SCOPE_TOKEN_NOT_SET` |
+| `expired-access-token-rejected` | SKIP | `MCP_AUTH_EXPIRED_TOKEN_NOT_SET` |
+| `revoked-access-token-observation` | SKIP | `MCP_AUTH_REVOKED_ACCESS_TOKEN_NOT_SET` |
+
+本次仅证明 Auth0 Discovery/Issuer/JWKS 端点及密钥结构可访问；没有真实 Access Token 被 Resource Server 验证，不能据此宣称 Audience、Scope、过期或撤销验收通过。下一轮需配置独立测试 Token 后重新执行。
 
 ## 5. 完成标准
 
