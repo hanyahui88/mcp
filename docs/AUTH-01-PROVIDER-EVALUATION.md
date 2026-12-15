@@ -3,7 +3,7 @@
 - 评估日期：2026-12-10
 - 基线：`docs/SPEC.md` V2.7、`docs/TECHNICAL-DESIGN.md` V2.7
 - MCP 协议参考：2026-07-28 Authorization / Client Registration
-- 状态：Auth0 测试租户与 MCP API 基础配置已由用户确认；资源服务器正向验证与负向自动化测试均已通过 CI；标准 MCP SDK Client 正向真实 OAuth 联调已通过；真实客户端负向测试、撤销语义和其他客户端兼容性仍待验证
+- 状态：Auth0 测试租户与 MCP API 基础配置已由用户确认；资源服务器自动化测试通过 CI；标准 MCP SDK Client 正向真实 OAuth 联调已通过；真实 Token 负向测试按用户指示暂时暂停；Claude Code、Claude Desktop、ChatGPT 逐客户端兼容性仍待验证
 - 结论边界：本文件是供应商能力初筛，不代表任何供应商已通过本项目真实联调。
 
 ## 1. 重要协议更新
@@ -210,3 +210,12 @@ AUTH-01 继续保持进行中，不得标记为整体完成或生产就绪。
 用户再次运行 `bun run auth01:negative`，结果为 1 PASS / 0 FAIL / 6 SKIP / 0 KNOWN_LIMITATION。`discovery-issuer-jwks` PASS（1875ms）；其余有效 Token、错误 Audience、缺失 `tools:read`、缺失 `tools:call`、过期 Token、撤销 Token 六项均因相应环境变量未设置而 SKIP。测试 Issuer 为 `https://dev-qg1cg01knc5rb7g3.us.auth0.com/`，Resource 为 `http://127.0.0.1:8081/mcp`。
 
 本次属于对 Discovery/JWKS 的再次真实连通性检查，不是新的 Access Token 验证。`.env.local not found` 仅是环境文件加载提示；六项 SKIP 的直接原因是测试 Token 环境变量未设置。Audience、Scope、过期与撤销语义仍待真实 Token 验收，AUTH-01 继续保持进行中。
+
+
+## 7.3 Auth0 Discovery / JWKS 第三次检查及 Token 测试暂停（2026-12-15）
+
+用户第三次运行 `bun run auth01:negative`，结果为 1 PASS / 0 FAIL / 6 SKIP / 0 KNOWN_LIMITATION。Discovery/Issuer/JWKS 用例 PASS（1590ms）；有效 Access Token、错误 Audience、缺失 `tools:read`、缺失 `tools:call`、过期 Token、撤销 Token 六项仍因对应环境变量未设置而 SKIP。该结果仅再次证明 Discovery/JWKS 端点连通和密钥结构可访问，不证明真实 Access Token 验证通过。
+
+用户已明确要求暂停 Auth0 真实 Token 测试。Audience、Scope、过期与撤销语义保留为待恢复事项；当前不要求继续准备或执行 Token 负向用例，也不得将 SKIP 计作通过。
+
+下一步转向 Claude Code、Claude Desktop、ChatGPT 逐客户端真实兼容性验收。每个客户端单独记录准确版本/构建号、操作系统、Streamable HTTP、注册路径、授权结果、`tools/list`、只读 `ping` 和实际执行的负向结果。没有真实客户端证据的项目保持待验证；标准 SDK 历史正向结果不能替代真实客户端结果。
